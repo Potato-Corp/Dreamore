@@ -1,0 +1,38 @@
+{
+ "material": "purple",
+ "source": [
+  "05_crystal_row_peridot"
+ ],
+ "colors": [
+  {
+   "hex": "#79584b",
+   "share": 0.191,
+   "luma": 94.1
+  },
+  {
+   "hex": "#b05cbc",
+   "share": 0.115,
+   "luma": 116.8
+  },
+  {
+   "hex": "#9b858b",
+   "share": 0.113,
+   "luma": 138.1
+  },
+  {
+   "hex": "#da83e4",
+   "share": 0.186,
+   "luma": 156.5
+  },
+  {
+   "hex": "#f2b1f3",
+   "share": 0.215,
+   "luma": 195.6
+  },
+  {
+   "hex": "#fde2fd",
+   "share": 0.18,
+   "luma": 233.7
+  }
+ ]
+}

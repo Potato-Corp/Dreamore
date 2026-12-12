@@ -1,0 +1,28 @@
+{
+ "material": "sky",
+ "source": [
+  "01_floating_amethyst"
+ ],
+ "colors": [
+  {
+   "hex": "#2c70e2",
+   "share": 0.425,
+   "luma": 105.8
+  },
+  {
+   "hex": "#3176ea",
+   "share": 0.262,
+   "luma": 111.7
+  },
+  {
+   "hex": "#3b7ef0",
+   "share": 0.307,
+   "luma": 120.0
+  },
+  {
+   "hex": "#9fc5f6",
+   "share": 0.006,
+   "luma": 192.5
+  }
+ ]
+}

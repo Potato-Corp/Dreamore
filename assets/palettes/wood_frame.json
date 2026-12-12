@@ -1,0 +1,33 @@
+{
+ "material": "wood_frame",
+ "source": [
+  "03_basic_mine_entrance"
+ ],
+ "colors": [
+  {
+   "hex": "#7e5610",
+   "share": 0.252,
+   "luma": 89.4
+  },
+  {
+   "hex": "#a07923",
+   "share": 0.387,
+   "luma": 123.1
+  },
+  {
+   "hex": "#d5b861",
+   "share": 0.103,
+   "luma": 183.9
+  },
+  {
+   "hex": "#acc9dc",
+   "share": 0.165,
+   "luma": 196.2
+  },
+  {
+   "hex": "#adf852",
+   "share": 0.093,
+   "luma": 220.1
+  }
+ ]
+}

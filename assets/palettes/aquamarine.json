@@ -1,0 +1,38 @@
+{
+ "material": "aquamarine",
+ "source": [
+  "05_crystal_row_peridot"
+ ],
+ "colors": [
+  {
+   "hex": "#57452f",
+   "share": 0.28,
+   "luma": 71.2
+  },
+  {
+   "hex": "#926c4a",
+   "share": 0.308,
+   "luma": 113.6
+  },
+  {
+   "hex": "#53a9a1",
+   "share": 0.026,
+   "luma": 150.1
+  },
+  {
+   "hex": "#bdac8f",
+   "share": 0.064,
+   "luma": 173.5
+  },
+  {
+   "hex": "#93d6de",
+   "share": 0.122,
+   "luma": 200.3
+  },
+  {
+   "hex": "#e8f6f1",
+   "share": 0.2,
+   "luma": 242.7
+  }
+ ]
+}

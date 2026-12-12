@@ -1,0 +1,38 @@
+{
+ "material": "opal",
+ "source": [
+  "02_opal_tooltip"
+ ],
+ "colors": [
+  {
+   "hex": "#482f1f",
+   "share": 0.097,
+   "luma": 51.2
+  },
+  {
+   "hex": "#82694b",
+   "share": 0.127,
+   "luma": 108.1
+  },
+  {
+   "hex": "#7c829b",
+   "share": 0.251,
+   "luma": 130.5
+  },
+  {
+   "hex": "#a3a4ae",
+   "share": 0.068,
+   "luma": 164.5
+  },
+  {
+   "hex": "#cfd2d8",
+   "share": 0.349,
+   "luma": 209.8
+  },
+  {
+   "hex": "#f8f9fa",
+   "share": 0.108,
+   "luma": 248.9
+  }
+ ]
+}

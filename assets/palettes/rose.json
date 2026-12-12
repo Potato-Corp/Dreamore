@@ -1,0 +1,38 @@
+{
+ "material": "rose",
+ "source": [
+  "05_crystal_row_peridot"
+ ],
+ "colors": [
+  {
+   "hex": "#4d3428",
+   "share": 0.161,
+   "luma": 56.4
+  },
+  {
+   "hex": "#90684d",
+   "share": 0.212,
+   "luma": 110.6
+  },
+  {
+   "hex": "#b49682",
+   "share": 0.084,
+   "luma": 154.9
+  },
+  {
+   "hex": "#edadb9",
+   "share": 0.127,
+   "luma": 187.5
+  },
+  {
+   "hex": "#efe3e5",
+   "share": 0.202,
+   "luma": 229.7
+  },
+  {
+   "hex": "#fdf9f9",
+   "share": 0.213,
+   "luma": 249.9
+  }
+ ]
+}

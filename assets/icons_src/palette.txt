@@ -1,0 +1,91 @@
+# Общая палитра иконок: символ  #цвет  имя. Точка — прозрачный пиксель.
+# Цифры 1-8 зарезервированы под слоты шаблонов (их цвет задаёт вариант через @ramp/@color).
+# Свет сверху-слева: в рампах порядок светлый -> тёмный.
+
+# Дерево (как дерево мира: тёплые волнистые полосы, assets/palettes/wood_frame.json)
+w #4a2f0a wood_deep
+W #7e5610 wood_shadow
+o #a07923 wood_base
+O #d5b861 wood_light
+y #ecd79a wood_hi
+
+# Камень (серый как стены шахты)
+s #3e434c stone_deep
+S #5f6672 stone_shadow
+g #8a919c stone_base
+G #b9c0ca stone_light
+
+# Белый блик
+M #ffffff white
+
+# Сталь / железо / серебро (палитра железа в gems.rs)
+i #1e293b steel_deep
+I #64748b steel_base
+m #cbd5e1 steel_light
+
+# Золото
+u #5c3409 gold_deep
+U #f59e0b gold_base
+n #fde68a gold_light
+
+# Пирит
+p #d97706 pyrite_base
+P #facc15 pyrite_light
+
+# Рубин
+r #450a0a ruby_deep
+R #dc2626 ruby_base
+e #f87171 ruby_light
+
+# Изумруд
+v #052e16 emerald_deep
+V #16a34a emerald_base
+E #4ade80 emerald_light
+
+# Танзанит
+t #2e0654 tanzanite_deep
+T #7e22ce tanzanite_base
+z #d946ef tanzanite_light
+
+# Лазурит
+l #091540 lapis_deep
+L #1d4ed8 lapis_base
+c #38bdf8 lapis_light
+C #e0f2fe lapis_hi
+
+# Уголь
+k #0b0b0d coal_deep
+K #2e3036 coal_base
+q #5b5e66 coal_light
+Q #a3a8b2 coal_hi
+
+# Свинец
+d #5b6472 lead_base
+D #9aa5b4 lead_light
+
+# Трава
+f #1e5a26 plant_deep
+F #3a9a3a plant_base
+h #8fd65a plant_light
+
+# Солома / пшеница / верёвка
+a #a87a26 straw_shadow
+A #e2b84e straw_base
+x #f6e2a0 straw_light
+
+# Земля
+b #4a2e1a dirt_deep
+B #7a4e2e dirt_base
+j #a8744a dirt_light
+
+# Песок
+J #d9b46e sand_base
+Z #f3e2ae sand_light
+
+# Огонь
+X #7a2e1c ember_deep
+N #e8603a fire_base
+H #ffb347 fire_light
+
+# Стекло
+Y #6fc8de glass_edge

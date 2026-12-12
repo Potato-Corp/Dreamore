@@ -1,0 +1,162 @@
+#![enable(implicit_some)]
+// Кристаллы (src/crystal.rs, шейдер assets/shaders/crystal_pixel.wesl). Перечитывается на ходу.
+// Цвета взяты из assets/palettes/*.json (вырезки из docs/reference) и описаний пользователя, подобраны на глаз.
+(
+    // Множитель света перед разрезанием на полосы (как light_scale в materials.ron).
+    light_scale: 1.0,
+    // Доля общего дизеринга (pixel.ron) на кристаллах: полный даёт «значки» из точек на гранях.
+    dither_scale: 0.5,
+    // В шахте свет слабее: свой множитель (как у rock_mine).
+    mine_light: 2.5,
+    // Цвет тумана снаружи (в шахте — чёрный).
+    outdoor_fog: "#a8dcf0",
+    // Сколько ступеней палитры добавляет «внутреннее свечение» к кончику (ступенчато, 3 шага).
+    inner_glow: 1.0,
+    // Ободок по краю силуэта (френель): сила подмеса цвета rim, 2 ступени.
+    rim_strength: 0.85,
+    // Бегущий блик: ширина полосы (доля друзы), период пробега (сек, свой у каждой друзы), сила.
+    glint_width: 0.09,
+    glint_period: (2.0, 5.0),
+    glint_strength: 0.75,
+    // Скорость переливов.
+    iris_speed: 0.2,
+    // Контур: толщина (м, ~1 пиксель картинки с 1–1,5 м) и во сколько раз темнее основного цвета (ramp[1]).
+    outline_width: 0.008,
+    outline_dark: 0.7,
+    // Искры «+»: в секунду на друзу (случайно в этих пределах), ×near_boost вблизи (near м)
+    // или когда смотришь прямо на друзу. Дальше cull м — нет искр.
+    sparkle_rate: (1.0, 3.0),
+    sparkle_near: 3.0,
+    sparkle_near_boost: 2.5,
+    sparkle_cull: 25.0,
+    sparkle_cap: 256,
+    // Время жизни искры (с), доля больших и одиночных точек-мерцаний.
+    sparkle_life: (0.35, 0.9),
+    sparkle_big: 0.1,
+    sparkle_dot: 0.3,
+    // Подсветка друзы в шахте: сила и дальность цветной лампы.
+    mine_glow_intensity: 3000.0,
+    mine_glow_range: 3.0,
+    kinds: {
+        // ТОЛЬКО настоящие минералы (вымышленные — потом, с сюжетом и биомами).
+        // ramp: 4 ступени от тёмной нижней грани до светлой верхней; rim — ободок; glow — ниже этой
+        // ступени не темнеет (виден в шахте); base — подставка из materials.ron (у жеоды — корка).
+        // Форма призм: count, tilt, tip (кончик), size, slim (толщина), length, flat (сплющенность), sides.
+        // Эффекты: iris/iris_mix/iris_spots/iris_view — перелив; flash/flash_fill — вспышки под углом
+        // (iris: 0 основной, 1 второй, 2 край, 3 редкая середина); ramp2+zone/zone_width — зона по высоте
+        // (zone_diagonal — по диагонали); ramp3+zone2 — третий этаж; rings — кольца ramp2; piece_split —
+        // доля кусков ramp2; alexandrite — ramp2 в тёплом свете; fibers/cat_eye — тигровый глаз;
+        // inner — своё свечение к кончику; ore — 2 цвета вкраплений руды; outline: false — без контура.
+
+        // Аметист: жеода — чёрная корка, белый слой, кристаллы внутри.
+        "amethyst":   (shape: Geode, ramp: ["#3d2373", "#914ab7", "#d2bdf3", "#f9e6fe"], rim: "#f9e6fe", glow: 0.6, base: "geode_shell", count: (130, 160), sparkle: "#f2d9ff", light: "#b874d6"),
+        "aquamarine": (shape: Prism, ramp: ["#1f6f78", "#53a9a1", "#93d6de", "#e8f6f1"], rim: "#e8f6f1", glow: 0.6, base: "crystal_base_warm", count: (3, 5), sparkle: "#d8fbff", light: "#93d6de"),
+        "peridot":    (shape: Prism, ramp: ["#2f7a3a", "#6cb95e", "#ace192", "#e4fdd1"], rim: "#e4fdd1", glow: 0.6, base: "crystal_base", count: (4, 6), sparkle: "#efffdc", light: "#ace192"),
+        "rose":       (shape: Prism, ramp: ["#a8606e", "#edadb9", "#efe3e5", "#fdf9f9"], rim: "#ffffff", glow: 0.6, base: "crystal_base", count: (5, 7), sparkle: "#ffffff", light: "#edadb9"),
+        "topaz":      (shape: Prism, ramp: ["#7a3410", "#c8641e", "#f0a040", "#ffe0a8"], rim: "#ffe8c0", glow: 0.6, base: "crystal_base", count: (3, 5), tip: 0.55, sparkle: "#fff0d0", light: "#f0a040"),
+        // Аметрин: низ цитриновый (ramp2), верх аметистовый, переход золото -> смесь -> фиолетовый.
+        "ametrine":   (shape: Prism, ramp: ["#4a2478", "#8a48b8", "#c89ae8", "#f4e4ff"], ramp2: ["#8a4a10", "#d08a20", "#f0c050", "#fff0b8"], zone: 0.5, zone_width: 0.45,
+                       rim: "#fbefff", glow: 0.6, base: "crystal_base", count: (4, 6), sparkle: "#fff4e0", light: "#c89ae8"),
+        "opal":       (shape: Opal, ramp: ["#6d7896", "#9aa6c4", "#cdd6ea", "#f8f9fa"], rim: "#ffffff", glow: 0.8, base: "crystal_base", count: (1, 1),
+                       iris: ["#9fc3ff", "#c5b3ff", "#ffc7e6", "#fff1c2", "#c4f5d6", "#a8ecff"], iris_mix: 0.35, iris_spots: 2.5, iris_view: 1.3, ore: ["#9fc3ff", "#f8f9fa"], sparkle: "#ffffff", light: "#cfd2d8"),
+        // Висмут: воронки, вся поверхность — радуга оксидной плёнки по углу взгляда и ступенькам.
+        "bismuth":    (shape: Bismuth, ramp: ["#3a3f4a", "#707784", "#b7bec9", "#eef2f6"], rim: "#e0f7fa", glow: 0.8, count: (2, 4),
+                       iris: ["#1a237e", "#311b92", "#d500f9", "#f50057", "#ff9100", "#ffd600", "#00b8d4", "#00e5ff"], iris_mix: 1.0, iris_spots: 0.8, iris_view: 2.5,
+                       ore: ["#d500f9", "#ffd600"], sparkle: "#ffffff", light: "#00e5ff"),
+        // Лабрадорит в стене шахты (окатанные камни с синими и золотыми переливами) — пользователю нравится, не менять.
+        "labradorite": (shape: Rounded, ramp: ["#1c2228", "#2e3842", "#4a5866", "#7a8a98"], rim: "#9fb4c8", glow: 0.8, count: (1, 3), outline: false,
+                       iris: ["#2a3440", "#1e5fd0", "#2f7fd8", "#2a3440", "#d8a838", "#2a3440"], iris_mix: 0.65, iris_spots: 1.2, iris_view: 1.6,
+                       ore: ["#1d7bf5", "#00e5ff"], sparkle: "#cfe6ff", light: "#3a7fe0"),
+        // Лабрадорит-образец: сколотый самородок на глыбе; 80% тёмный камень, под углом вспыхивают окна.
+        "labradorite_nugget": (shape: Nugget, ramp: ["#14171c", "#1f242d", "#3b4252", "#566073"], rim: "#3b4252", glow: 0.3, base: "crystal_base",
+                       iris: ["#0051ff", "#00e5ff", "#00c853", "#ffb300"], flash: 0.13, flash_fill: 0.75, sparkle: "#cfe6ff", light: "#1d7bf5"),
+
+        // --- выходы руды (src/crystal/outcrops.rs), docs/archive/MINERALS.md, этап 2 ---
+        "galena":         (shape: Outcrop, ramp: ["#2a303a", "#5c6673", "#8a95a3", "#ccd6e2"], rim: "#ffffff", glow: 0.2, inner: 0.0, base: "ore_host_dark", sparkle: "#ffffff", sparkle_k: 1.8, light: "#c8d4e4"),
+        "aragonite":      (shape: Outcrop, ramp: ["#a89a8e", "#d8cdc2", "#f2ebe2", "#ffffff"], rim: "#ffffff", glow: 0.8, base: "ore_host_pale", outline: false, sparkle: "#ffffff", light: "#fff2e2"),
+        "aragonite_pink": (shape: Outcrop, ramp: ["#9a4a34", "#d8805e", "#f6b496", "#ffe6d8"], rim: "#fff0e6", glow: 0.8, base: "ore_host_pale", outline: false, sparkle: "#ffe6d8", light: "#f6b496"),
+        "torbernite":     (shape: Outcrop, ramp: ["#0e5a18", "#2aa02c", "#6ada3e", "#d8ffa0"], rim: "#e8ffc0", glow: 1.4, inner: 0.5, base: "ore_host_dark", sparkle: "#e0ffb0", sparkle_k: 0.8, light: "#84e84a"),
+        "scheelite":      (shape: Outcrop, ramp: ["#8a4208", "#cf7a14", "#f4ac3c", "#ffe6a8"], rim: "#fff2cc", glow: 0.7, inner: 0.6, base: "ore_host_grey", sparkle: "#fff2cc", light: "#f4ac3c"),
+        "coal":           (shape: Outcrop, ramp: ["#0c0c10", "#1e2026", "#3a3e48", "#7c8494"], rim: "#9aa2b2", glow: 0.2, inner: 0.0, base: "ore_host_grey", sparkle: "#c8d0e0", sparkle_k: 0.4, light: "#6a7080"),
+
+        // --- минералы шахты игры (camp::underground::crystal_kind), 2026-11-21 ---
+        // Рубин: короткие толстые красные призмы. Изумруд: шестигранные столбики. Танзанит: сине-фиолетовый.
+        "ruby":       (shape: Prism, ramp: ["#5a0a14", "#a8162a", "#e8384a", "#ffc0c8"], rim: "#ffd8dc", glow: 0.6, count: (2, 4), slim: 1.4, length: 0.7, tip: 0.5, sparkle: "#ffd0d8", light: "#e8384a"),
+        "emerald":    (shape: Prism, ramp: ["#0a3a1e", "#14783a", "#2cc060", "#b8f5cc"], rim: "#d8ffe4", glow: 0.6, count: (3, 5), sides: 6, tip: 0.2, sparkle: "#e0ffe8", light: "#2cc060"),
+        "tanzanite":  (shape: Prism, ramp: ["#1e0e5a", "#4a2aa8", "#8a6ae0", "#e0d4ff"], rim: "#ece4ff", glow: 0.6, count: (3, 5), sparkle: "#f0e8ff", light: "#8a6ae0"),
+        // Самородное серебро: серый металлический самородок с белыми бликами.
+        "silver":     (shape: Nugget, ramp: ["#3a404a", "#7a8494", "#bcc6d4", "#f4f8fc"], rim: "#ffffff", glow: 0.3, sparkle: "#ffffff", light: "#bcc6d4"),
+        // Лазурит: окатанные тёмно-синие камни с золотыми крапинками пирита.
+        "lapis":      (shape: Rounded, ramp: ["#0a1450", "#16288a", "#2a48c8", "#6a8ae8"], rim: "#8aa8f0", glow: 0.4, count: (1, 3), outline: false,
+                       iris: ["#16288a", "#e8c040", "#16288a", "#2a48c8"], flash: 0.08, flash_fill: 0.5, sparkle: "#ffe8a0", light: "#2a48c8"),
+
+        // --- новые (2026-11-21), по фото пользователя ---
+        // Чёрный опал: тёмный овал, крупные яркие пятна синего, красного, зелёного, оранжевого.
+        "black_opal": (shape: Opal, ramp: ["#14181f", "#20262f", "#323a46", "#4a5464"], rim: "#4a5464", glow: 0.4, base: "crystal_base",
+                       iris: ["#1d6bff", "#ff2a3c", "#18e060", "#ff9a1a"], flash: 0.3, flash_fill: 0.85, flash_cell: 2.0, ore: ["#ff2a3c", "#1d6bff"], sparkle: "#ff8a9a", light: "#1d6bff"),
+        // Александрит: толстый короткий кристалл, наполовину утоплен в блестящую бурую породу («почти жеода»).
+        // В шахте изумрудно-бирюзовый, в тёплом свете (факел, солнце) — малиново-пурпурный.
+        "alexandrite": (shape: Prism, ramp: ["#0b4a3c", "#14806a", "#36c0a0", "#b8f5e4"], ramp2: ["#3a0a4a", "#6a1a8a", "#a040c0", "#e0b0f0"], alexandrite: true,
+                       count: (1, 2), sides: 6, slim: 1.8, length: 0.55, tip: 0.35, size: 1.2, sink: 0.05,
+                       rim: "#e8fff8", glow: 0.6, base: "alex_matrix", base_size: 1.0, sparkle: "#ffffff", light: "#36c0a0"),
+        // Флюорит: срез с волнистыми слоями снизу вверх — фиолетовый, синий, бирюзовый, зелёный, светлый.
+        "fluorite":   (shape: Slab, layers: true, ramp: ["#3a2a6e", "#6a5ab0", "#a898e0", "#ece8ff"], rim: "#f0e8ff", glow: 0.6, base: "crystal_base",
+                       bands: ["#3a1a6e", "#6a3ab0", "#2a3a8a", "#9a4ab0", "#1a8a8a", "#2ac0a0", "#40d0b0", "#d8c8f0"], zig: 0.05,
+                       ore: ["#6a3ab0", "#2ac0a0"], sparkle_k: 0.5, sparkle: "#ffffff", light: "#2ac0a0"),
+        // Малахит: окатанные «пузыри» без глыбы, концентрические кольца тёмного и светлого зелёного.
+        "malachite":  (shape: Rounded, count: (3, 5), ramp: ["#0a5a2e", "#14884a", "#2cb868", "#7ae0a8"], rim: "#7ae0a8", glow: 0.5,
+                       bands: ["#04381c", "#0a6a34", "#14a050", "#3ad080", "#0a5a2e", "#2cb868"], band_repeat: 2.5, zig: 0.03,
+                       sparkle_k: 0.4, sparkle: "#b8ffd8", light: "#2cb868"),
+        // Тигровый глаз: один гладкий кругляш без глыбы, шелковистые волокна и бегущая полоска света.
+        "tigers_eye": (shape: Rounded, count: (1, 1), ramp: ["#3a2008", "#7a4a14", "#b8822c", "#e8c068"], rim: "#ffe8a0", glow: 0.5,
+                       fibers: 22.0, cat_eye: 0.12, ore: ["#7a4a14", "#e8c068"], sparkle_k: 0.4, sparkle: "#fff0c0", light: "#b8822c"),
+        // Крокоит: жеода, из которой торчат тонкие иглы кислотного красно-оранжевого цвета.
+        "crocoite":   (shape: Geode, ramp: ["#7a1404", "#d03a08", "#ff6a1a", "#ffb070"], rim: "#ffc890", glow: 0.7, base: "geode_shell_brown", band: "crocoite_band",
+                       count: (70, 90), slim: 0.5, length: 3.0, tip: 1.5, sides: 4, size: 1.1, sparkle: "#ffd0a0", light: "#ff6a1a"),
+        // Стибнит: без глыбы, длинные плоские металлические мечи, резкий зеркальный блик под углом.
+        "stibnite":   (shape: Prism, ramp: ["#22252c", "#4a4f5a", "#8a909c", "#c8ccd4"], rim: "#e8ecf2", glow: 0.5, count: (6, 9),
+                       slim: 0.45, length: 1.8, flat: 0.45, sides: 6, tip: 0.8, tilt: 0.8,
+                       iris: ["#ffffff", "#dfe4ec", "#9aa2b0", "#ffffff"], flash: 0.06, flash_fill: 1.0, sparkle: "#ffffff", light: "#c8ccd4"),
+        // Азурмалахит: корка мелких тёмно-синих кристаллов азурита с пятнами зелёного малахита.
+        "azurmalachite": (shape: Crust, ramp: ["#0a0a4a", "#1a1aa0", "#2f3ae0", "#8a9aff"], ramp2: ["#0a5a2e", "#14884a", "#2cb868", "#7ae0a8"], piece_split: 0.25,
+                       count: (90, 120), size: 1.8, rim: "#a0b0ff", glow: 0.6, base: "azurite_base", ore: ["#1a2fa0", "#2cb868"], sparkle_k: 2.0, sparkle: "#c0d8ff", light: "#2f55d8"),
+        // Киноварь: толстые тёмно-алые кристаллы с плоскими верхушками на белом кварце.
+        "cinnabar":   (shape: Prism, ramp: ["#3a0206", "#7a0a14", "#b81a26", "#f06070"], rim: "#ff9aa4", glow: 0.5, base: "quartz_base", base_size: 1.3,
+                       count: (2, 3), sides: 6, tip: 0.25, slim: 1.6, length: 0.55, tilt: 0.8, sink: 0.02, sparkle: "#ffd0d4", light: "#e02030"),
+        // Родохрозит: срез стоймя — розовые и белые волнистые полосы-«бекон» вокруг тёмной середины.
+        "rhodochrosite": (shape: Slab, ramp: ["#8a1a3a", "#c8406a", "#f07a9a", "#ffc8d8"], rim: "#ffe0ea", glow: 0.5, base: "crystal_base",
+                       bands: ["#e85a7a", "#f590a8", "#fbe4ea", "#f07090", "#fff4f6", "#d8c8cc", "#2a2a2e", "#5a5a5e"], zig: 0.04,
+                       sparkle_k: 0.4, sparkle: "#ffe8f0", light: "#f07a9a"),
+        // Кианит: связка плоских синих лезвий, лежат наискось на белом кварце.
+        "kyanite":    (shape: Prism, ramp: ["#0a1f6a", "#1a3fb0", "#3a6ae0", "#9ec0ff"], rim: "#c8e0ff", glow: 0.6, base: "quartz_base", base_size: 1.2, count: (5, 8),
+                       slim: 1.0, length: 1.5, flat: 0.3, sides: 10, tip: 0.15, tilt: 2.2, sparkle: "#d0e4ff", light: "#3a6ae0"),
+        // Аурипигмент: лимонно-жёлтый комок из плотных столбиков, без глыбы.
+        "orpiment":   (shape: Columns, ramp: ["#6a4a04", "#c89008", "#ffd020", "#fff4a0"], rim: "#fff8c0", glow: 0.6, tip: 0.3,
+                       ore: ["#ffd020", "#c89008"], sparkle_k: 0.6, sparkle: "#fffbe0", light: "#ffd020"),
+        // Реальгар: красные плоские кристаллы-пластинки вразброс на серой породе.
+        "realgar":    (shape: Prism, ramp: ["#4a0404", "#a0100c", "#e0301c", "#ff8a70"], rim: "#ffb0a0", glow: 0.6, base: "crystal_base", base_size: 1.4,
+                       count: (5, 8), sides: 4, flat: 0.5, slim: 0.8, length: 1.6, tip: 0.4, tilt: 1.8, sparkle: "#ffd0c0", light: "#e0301c"),
+        // Диоптаз: жеода в бурой корке, слой бирюзового хризоколлы, внутри тёмно-изумрудные кристаллы.
+        "dioptase":   (shape: Geode, ramp: ["#002a22", "#00584a", "#00a08a", "#80ffe0"], rim: "#a0fff0", glow: 0.7, base: "geode_shell_brown", band: "dioptase_band",
+                       count: (110, 140), size: 1.2, tip: 1.2, sparkle_k: 1.5, sparkle: "#c0fff0", light: "#00a08a"),
+        // Целестин: жеода в серой корке, крупные нежно-голубые ледяные кристаллы.
+        "celestite":  (shape: Geode, ramp: ["#4a6a8e", "#7aa4cc", "#b4d4f0", "#eef8ff"], rim: "#ffffff", glow: 0.7, base: "geode_shell_grey",
+                       count: (45, 60), size: 1.6, slim: 1.2, tip: 0.6, ore: ["#7aa4cc", "#eef8ff"], sparkle: "#ffffff", light: "#7aa4cc"),
+        // Уваровит: окатанный тёмный камень (как лабрадорит), покрытый зерном кислотно-зелёных гранатов.
+        "uvarovite":  (shape: Rounded, count: (1, 3), ramp: ["#101214", "#1c1f22", "#2e3236", "#464b50"], rim: "#2e3236", glow: 0.4, outline: false,
+                       iris: ["#14c82a", "#3ae04a", "#0a8a1e", "#c0ffb0"], flash: 9.0, flash_fill: 0.55, flash_cell: 2.0,
+                       ore: ["#14c82a", "#3ae04a"], sparkle_k: 3.0, sparkle: "#d0ffc0", light: "#3ae04a"),
+        // Кунцит: один крупный сиренево-розовый кристалл без глыбы, сильное свечение сверху.
+        "kunzite":    (shape: Prism, count: (1, 1), sides: 6, flat: 0.55, size: 1.1, length: 1.2, slim: 1.2, tip: 0.25, inner: 2.0,
+                       ramp: ["#8a5a9a", "#c090d0", "#e8c8f0", "#fff4ff"], rim: "#fff4ff", glow: 0.7, sparkle: "#fff0ff", light: "#e8c8f0"),
+        // Сподумен: одиночный кристалл у белой породы — жёлто-зелёный и розовый.
+        "spodumene":  (shape: Prism, count: (1, 1), sides: 6, flat: 0.55, size: 1.1, length: 1.2, slim: 1.2, tip: 0.25, inner: 1.5, base: "quartz_base", base_size: 1.6,
+                       ramp: ["#5a6a20", "#a0b040", "#d8e080", "#f8ffd0"], rim: "#fbffe0", glow: 0.6, sparkle: "#fbffe0", light: "#d8e080"),
+        "spodumene_pink": (shape: Prism, count: (1, 1), sides: 6, flat: 0.55, size: 1.1, length: 1.2, slim: 1.2, tip: 0.25, inner: 1.5, base: "quartz_base", base_size: 1.6,
+                       ramp: ["#8a2a7a", "#c050a8", "#e890d0", "#ffe0f4"], rim: "#fff0fa", glow: 0.6, sparkle: "#fff0fa", light: "#e890d0"),
+        // Радужный обсидиан: чёрный овал на глыбе, вокруг середины кольца фиолетового, синего, зелёного, золотого.
+        "rainbow_obsidian": (shape: Egg, ramp: ["#08080a", "#121216", "#1e1e24", "#2c2c34"], rim: "#3a3a44", glow: 0.3, base: "crystal_base",
+                       bands: ["#0a0a0c", "#5a2a7a", "#2a4aa0", "#1a6a4a", "#2a8a3a", "#b02a8a", "#d8c040", "#f0e070"], zig: 0.02,
+                       ore: ["#5a2a7a", "#d8c040"], sparkle_k: 0.5, sparkle: "#fff8c0", light: "#d8c040"),
+    },
+)

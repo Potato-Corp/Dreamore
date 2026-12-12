@@ -1,0 +1,59 @@
+// Скины окон станций (UiSkinPlugin). Картинки — assets/ui/*.png (tools/build_ui_skins.py),
+// каждый пиксель рисунка = 2x2 точки, поэтому размеры и края здесь в точках интерфейса (×2).
+// border — ширина края при нарезке на 9 частей. Украшения: anchor — к какому углу/краю окна,
+// offset — сдвиг от него (x вправо, y вниз), size — размер (0 по ширине = вся ширина окна).
+// Перечитывается на ходу.
+(
+    workbench: (
+        panel: (image: "ui/workbench_panel.png", border: 28.0),
+        // Подложка (пергамент на коже) под списком рецептов.
+        pad: Some((image: "ui/workbench_pad.png", border: 12.0)),
+        decorations: [
+            (image: "ui/deco_hammer.png", anchor: BottomLeft, offset: (10.0, -18.0), size: (44.0, 20.0)),
+            (image: "ui/deco_knife.png", anchor: BottomRight, offset: (-52.0, -14.0), size: (40.0, 12.0)),
+            (image: "ui/deco_pencil.png", anchor: TopRight, offset: (-46.0, 8.0), size: (32.0, 10.0)),
+            (image: "ui/deco_nails.png", anchor: TopLeft, offset: (34.0, 6.0), size: (16.0, 14.0)),
+        ],
+    ),
+    furnace: (
+        panel: (image: "ui/furnace_panel.png", border: 28.0),
+        decorations: [],
+        // Угли и огонь внизу окна: кадры пламени, искры, тёплая полоса света.
+        fire: Some((
+            coals: "ui/furnace_coals.png",
+            frames: ["ui/furnace_fire_0.png", "ui/furnace_fire_1.png", "ui/furnace_fire_2.png", "ui/furnace_fire_3.png", "ui/furnace_fire_4.png", "ui/furnace_fire_5.png"],
+            fps: 9.0,
+            coals_h: 18.0,
+            flame_h: 32.0,
+            glow: "ui/furnace_glow.png",
+            glow_h: 96.0,
+            sparks: 7,
+        )),
+    ),
+    chest: (
+        panel: (image: "ui/chest_panel.png", border: 28.0),
+        decorations: [
+            // Открытая крышка над верхним краем на всю ширину и застёжка посередине.
+            (image: "ui/chest_lid.png", anchor: Top, offset: (0.0, -26.0), size: (0.0, 28.0), slice: Some(28.0)),
+            (image: "ui/chest_latch.png", anchor: Top, offset: (0.0, -6.0), size: (24.0, 32.0)),
+        ],
+    ),
+    anvil: (
+        panel: (image: "ui/anvil_panel.png", border: 28.0),
+        decorations: [
+            // Конусный рог слева сверху (окно — тело наковальни).
+            (image: "ui/anvil_horn.png", anchor: TopLeft, offset: (-72.0, 0.0), size: (76.0, 56.0)),
+        ],
+    ),
+    title: (image: "ui/title_plate.png", border: 10.0),
+    row: (image: "ui/row_normal.png", border: 6.0),
+    row_hover: (image: "ui/row_hover.png", border: 6.0),
+    row_selected: (image: "ui/row_selected.png", border: 6.0),
+    scroll_track: (image: "ui/scroll_track.png", border: 4.0),
+    scroll_thumb: (image: "ui/scroll_thumb.png", border: 6.0),
+    close: "ui/close.png",
+    close_hover: "ui/close_hover.png",
+    // Появление окна ступеньками (масштаб по кадрам) и длина кадра, с.
+    open_frames: [0.86, 0.94, 1.03, 1.0],
+    open_frame_secs: 0.035,
+)

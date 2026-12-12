@@ -1,0 +1,38 @@
+{
+ "material": "amethyst",
+ "source": [
+  "01_floating_amethyst"
+ ],
+ "colors": [
+  {
+   "hex": "#914ab7",
+   "share": 0.231,
+   "luma": 97.0
+  },
+  {
+   "hex": "#3c67ca",
+   "share": 0.27,
+   "luma": 101.0
+  },
+  {
+   "hex": "#b874d6",
+   "share": 0.078,
+   "luma": 137.5
+  },
+  {
+   "hex": "#7990d4",
+   "share": 0.052,
+   "luma": 144.0
+  },
+  {
+   "hex": "#d2bdf3",
+   "share": 0.189,
+   "luma": 197.4
+  },
+  {
+   "hex": "#f9e6fe",
+   "share": 0.179,
+   "luma": 235.8
+  }
+ ]
+}

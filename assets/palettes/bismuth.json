@@ -1,0 +1,38 @@
+{
+ "material": "bismuth",
+ "source": [
+  "04_bismuth_table"
+ ],
+ "colors": [
+  {
+   "hex": "#253e68",
+   "share": 0.428,
+   "luma": 59.7
+  },
+  {
+   "hex": "#464036",
+   "share": 0.107,
+   "luma": 64.6
+  },
+  {
+   "hex": "#465d86",
+   "share": 0.146,
+   "luma": 91.1
+  },
+  {
+   "hex": "#666156",
+   "share": 0.163,
+   "luma": 97.3
+  },
+  {
+   "hex": "#8aa7b9",
+   "share": 0.084,
+   "luma": 162.1
+  },
+  {
+   "hex": "#e0edf4",
+   "share": 0.072,
+   "luma": 234.7
+  }
+ ]
+}

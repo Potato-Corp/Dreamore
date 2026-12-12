@@ -1,0 +1,33 @@
+{
+ "material": "wood_table",
+ "source": [
+  "04_bismuth_table"
+ ],
+ "colors": [
+  {
+   "hex": "#483827",
+   "share": 0.239,
+   "luma": 58.2
+  },
+  {
+   "hex": "#7a4d12",
+   "share": 0.166,
+   "luma": 82.3
+  },
+  {
+   "hex": "#9c6e28",
+   "share": 0.316,
+   "luma": 114.7
+  },
+  {
+   "hex": "#be9a56",
+   "share": 0.216,
+   "luma": 156.7
+  },
+  {
+   "hex": "#d8dcd8",
+   "share": 0.063,
+   "luma": 218.9
+  }
+ ]
+}

@@ -1,0 +1,38 @@
+{
+ "material": "cyan_mine",
+ "source": [
+  "07_mine_wall_cyan_crystal"
+ ],
+ "colors": [
+  {
+   "hex": "#050505",
+   "share": 0.277,
+   "luma": 5.0
+  },
+  {
+   "hex": "#095c74",
+   "share": 0.088,
+   "luma": 76.1
+  },
+  {
+   "hex": "#656464",
+   "share": 0.268,
+   "luma": 100.2
+  },
+  {
+   "hex": "#1287a1",
+   "share": 0.131,
+   "luma": 112.0
+  },
+  {
+   "hex": "#8c9091",
+   "share": 0.174,
+   "luma": 143.2
+  },
+  {
+   "hex": "#c7e5e7",
+   "share": 0.061,
+   "luma": 222.8
+  }
+ ]
+}

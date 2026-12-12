@@ -1,0 +1,54 @@
+#![enable(implicit_some)]
+// Палитры и узоры пиксельных материалов (src/pixel_material.rs, шейдер pixel_surface.wesl).
+// Файл перечитывается на ходу. Цвета — при полном свете; тень строится ступенями `shade`.
+// Источник цветов — assets/palettes/*.json (вырезки из docs/reference), подобраны на глаз.
+(
+    // Множитель яркости перед разрезанием на полосы (больше — светлее, больше полос «в свету»).
+    light_scale: 1.0,
+    // Доля цвета на ступенях: тень, полутень, свет, полный свет.
+    shade: (0.16, 0.42, 0.7, 1.0),
+    // Тёмные ступени холоднее: тянутся к этому цвету.
+    shadow_tint: "#2a3570",
+    shadow_tint_amount: 0.35,
+    // У материала light — свой множитель света (в шахте свет слабее, ступени нужны те же).
+    materials: {
+        // Дерево: три близких тона — самая тёмная полоса, полоса, светлая основа. freq — густота полос-горизонталей.
+        "wood_pier":   (pattern: Wood, tones: ["#7a5228", "#8e6433", "#a47943"], freq: 10.0, density: 32.0, fog_color: "#a8dcf0"),
+        "wood_frame":  (pattern: Wood, tones: ["#a07a26", "#b5902f", "#cfaa4c"], freq: 10.0, density: 32.0, fog_color: "#a8dcf0"),
+        "wood_table":  (pattern: Wood, tones: ["#a87a32", "#c49a4c", "#d9b468"], freq: 10.0, density: 32.0, fog_color: "#a8dcf0"),
+        "timber_mine": (pattern: Wood, tones: ["#8c6e55", "#a0806a", "#b7987f"], freq: 10.0, density: 32.0, light: 2.5),
+        // Камень: тона — низ, бока, верх грани; edge — светлая кромка острых рёбер.
+        "rock_mine":   (pattern: Rock, tones: ["#4c4d4e", "#7c7e80", "#a9adb1"], edge: "#dde2e8", light: 2.5),
+        // Задник за плитами шахты: тёмный камень вместо чёрных щелей.
+        "rock_back":   (pattern: Rock, tones: ["#2e2f31", "#45474a", "#5c5f63"], light: 2.5),
+        "floor_mine":  (pattern: Rock, tones: ["#3a3936", "#4d4b48", "#6a6b6a"], light: 2.5),
+        // Порода под выходами руды: тёмная, серая, светлая.
+        "ore_host_dark": (pattern: Rock, tones: ["#232529", "#36393f", "#50545c"], edge: "#6a6f78", light: 2.0),
+        "ore_host_grey": (pattern: Rock, tones: ["#4c4d4e", "#707274", "#989ca0"], edge: "#c2c6cc", light: 2.0),
+        "ore_host_pale": (pattern: Rock, tones: ["#6e665c", "#948a7c", "#bcb2a2"], edge: "#dcd4c6", light: 2.0),
+        // Корка жеоды (чёрная / серая у целестина), белый слой жеоды, тёмная порода, светлый кварц.
+        "geode_shell":       (pattern: Rock, tones: ["#101013", "#1c1d21", "#33353b"], edge: "#5a5d64", fog_color: "#a8dcf0"),
+        "geode_shell_grey":  (pattern: Rock, tones: ["#3a3a3e", "#5a5a60", "#808088"], edge: "#a8a8b0", fog_color: "#a8dcf0"),
+        "geode_shell_brown": (pattern: Rock, tones: ["#2a1a10", "#4a2e1a", "#6e4a2c"], edge: "#8a6448", fog_color: "#a8dcf0"),
+        "dioptase_band":     (pattern: Rock, tones: ["#0a5a50", "#1a9a8a", "#4ad0c0"], fog_color: "#a8dcf0"),
+        "crocoite_band":     (pattern: Rock, tones: ["#4a2a10", "#7a4a1a", "#a8702a"], fog_color: "#a8dcf0"),
+        // Порода александрита (бурая со слюдой) и тёмно-сине-зелёная подложка азурмалахита.
+        "alex_matrix":       (pattern: Rock, tones: ["#2a2014", "#4a3a22", "#7a6440"], edge: "#c8a870", fog_color: "#a8dcf0"),
+        "azurite_base":      (pattern: Rock, tones: ["#0a1030", "#14305a", "#1a6a6a"], edge: "#2a8a8a", fog_color: "#a8dcf0"),
+        "geode_band":        (pattern: Rock, tones: ["#9a9ea8", "#d4d8e0", "#f4f6fa"], fog_color: "#a8dcf0"),
+        "dark_rock":         (pattern: Rock, tones: ["#16171a", "#26282d", "#3c3f46"], edge: "#5c6068", fog_color: "#a8dcf0"),
+        "quartz_base":       (pattern: Rock, tones: ["#9ea2aa", "#c8ccd4", "#eef0f4"], edge: "#ffffff", fog_color: "#a8dcf0"),
+        // Подставки кристаллов (реф 05: серый камень, у голубого — рыжий; реф 02: тёмно-коричневая тумба опала).
+        "crystal_base":      (pattern: Rock, tones: ["#4a4e58", "#7c8290", "#b9bec8"], edge: "#e2e6ee", fog_color: "#a8dcf0"),
+        "crystal_base_warm": (pattern: Rock, tones: ["#6e3a17", "#a35a24", "#d9883a"], edge: "#f0b060", fog_color: "#a8dcf0"),
+        "opal_pedestal":     (pattern: Rock, tones: ["#2e1d14", "#482f1f", "#6a4630"], edge: "#8a6448", fog_color: "#a8dcf0"),
+        "rock_light":  (pattern: Rock, tones: ["#262d38", "#3a4350", "#8a8399"], edge: "#c9c2d8", fog_color: "#a8dcf0"),
+        // Трава: свой тон у каждого текселя, четвёртый — светлые кучки сверху. Гуще остальных.
+        "grass":       (pattern: Grass, tones: ["#1f8a32", "#34a03c", "#52b844", "#8ad655"], density: 28.0, freq: 2.5, fog_color: "#a8dcf0"),
+        "palm_leaf":   (pattern: Grass, tones: ["#1f7a2e", "#2f8c38", "#3d973e"], fog_color: "#a8dcf0"),
+        // Рельс: тёмные бока, светлый верх.
+        "rail":        (pattern: Metal, tones: ["#262b35", "#8f9bb0"], light: 2.5),
+        "water":       (pattern: Flat, tones: ["#7ad8dc"], fog_color: "#a8dcf0"),
+        "cloud":       (pattern: Flat, tones: ["#f4f8fc"], fog: false),
+    },
+)

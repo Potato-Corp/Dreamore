@@ -1,0 +1,221 @@
+@font-face {
+  font-family: "Pixelify";
+  src: url("/assets/fonts/PixelifySans.ttf") format("truetype");
+  font-display: swap;
+}
+
+:root {
+  --bg: #0f1424;
+  --bg2: #161d33;
+  --card: #1b2340;
+  --card2: #222b4d;
+  --line: #2f3a63;
+  --text: #e6e9f5;
+  --muted: #9aa3c4;
+  --accent: #40d8c8;
+  --accent2: #b98cff;
+  --link: #6fe6da;
+  --r1: #9aa3c4;
+  --r2: #6fd58a;
+  --r3: #5ab4ff;
+  --r4: #c58cff;
+  --r5: #ffb547;
+}
+
+* { box-sizing: border-box; }
+
+html { scroll-behavior: smooth; }
+
+body {
+  margin: 0;
+  color: var(--text);
+  font: 15px/1.6 "Segoe UI", system-ui, sans-serif;
+  background:
+    radial-gradient(1200px 500px at 15% -10%, #2a2160 0%, transparent 60%),
+    radial-gradient(900px 500px at 100% 0%, #0f4a52 0%, transparent 55%),
+    var(--bg);
+  min-height: 100vh;
+}
+
+a { color: var(--link); text-decoration: none; }
+a:hover { text-decoration: underline; }
+
+h1, h2, h3, .community-name { font-weight: 700; letter-spacing: 0.2px; }
+.px { font-family: "Pixelify", "Segoe UI", sans-serif; font-weight: 600; letter-spacing: 0.5px; }
+
+.pix { image-rendering: pixelated; image-rendering: crisp-edges; }
+
+/* ---------- верхняя полоса ---------- */
+.topbar {
+  position: sticky; top: 0; z-index: 10;
+  display: flex; align-items: center; gap: 24px;
+  padding: 0 24px; height: 56px;
+  background: #0a0e1acc; backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--line);
+}
+.brand { display: flex; align-items: center; gap: 10px; color: var(--text); font-size: 20px; }
+.brand:hover { text-decoration: none; }
+.brand b { color: var(--accent); font-weight: 600; }
+.logo { width: 28px; height: 28px; }
+
+.search { position: relative; margin-left: auto; width: min(360px, 45vw); }
+.search input {
+  width: 100%; padding: 8px 12px; border-radius: 8px;
+  border: 1px solid var(--line); background: var(--bg2); color: var(--text); font: inherit;
+}
+.search input:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color: transparent; }
+.suggest {
+  position: absolute; top: 44px; left: 0; right: 0; margin: 0; padding: 6px; list-style: none;
+  background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+  box-shadow: 0 12px 30px #0008; max-height: 360px; overflow: auto;
+}
+.suggest li a { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 6px; color: var(--text); }
+.suggest li a:hover, .suggest li a.on { background: var(--card2); text-decoration: none; }
+.suggest img { width: 24px; height: 24px; }
+
+/* ---------- шапка вики ---------- */
+.community { border-bottom: 1px solid var(--line); background: linear-gradient(90deg, #1a1440cc, #0d3a40cc); }
+.community-inner {
+  max-width: 1180px; margin: 0 auto; padding: 22px 24px 0;
+  display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px;
+}
+.community-name { font-size: 30px; line-height: 1.1; }
+.community-sub { color: var(--muted); margin: 4px 0 14px; }
+.tabs { display: flex; gap: 4px; }
+.tabs a {
+  padding: 10px 18px; color: var(--muted); border-radius: 8px 8px 0 0; font-weight: 600;
+  border: 1px solid transparent; border-bottom: 0;
+}
+.tabs a:hover { color: var(--text); text-decoration: none; background: #ffffff0d; }
+.tabs a.on { color: var(--text); background: var(--card); border-color: var(--line); }
+
+/* ---------- страница ---------- */
+.page {
+  max-width: 1180px; margin: 0 auto 32px; padding: 28px 32px 36px;
+  background: var(--card); border: 1px solid var(--line); border-top: 0;
+  border-radius: 0 0 14px 14px; min-height: 60vh; outline: none;
+}
+.loading, .muted { color: var(--muted); }
+.crumbs { color: var(--muted); font-size: 13px; margin-bottom: 4px; }
+.crumbs a { color: var(--muted); }
+.page h1 { font-size: 34px; margin: 0 0 6px; line-height: 1.15; }
+.page h2 {
+  font-size: 22px; margin: 28px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--line);
+}
+.lead { font-size: 17px; color: #cfd5ec; max-width: 70ch; }
+.page p { max-width: 75ch; }
+
+/* ---------- карточка-инфобокс ---------- */
+.article { display: flow-root; }
+.infobox {
+  float: right; width: 300px; margin: 0 0 20px 28px;
+  background: var(--bg2); border: 1px solid var(--line); border-radius: 12px; overflow: hidden;
+}
+.infobox-title { padding: 10px 14px; font-weight: 700; font-size: 17px; text-align: center; }
+.infobox-img {
+  display: grid; place-items: center; padding: 22px;
+  background: radial-gradient(circle at 50% 45%, var(--glow, #40d8c855) 0%, transparent 65%), #0b1020;
+}
+.infobox-img img { width: 144px; height: 144px; filter: drop-shadow(0 6px 10px #0009); }
+.infobox table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.infobox th, .infobox td { padding: 8px 14px; text-align: left; vertical-align: top; border-top: 1px solid var(--line); }
+.infobox th { width: 42%; color: var(--muted); font-weight: 600; }
+
+.swatch { display: inline-block; width: 14px; height: 14px; border-radius: 3px; vertical-align: -2px; margin-right: 6px; border: 1px solid #fff3; }
+.badge {
+  display: inline-block; padding: 1px 9px; border-radius: 999px; font-size: 12.5px; font-weight: 700;
+  border: 1px solid currentColor; white-space: nowrap;
+}
+.r1 { color: var(--r1); } .r2 { color: var(--r2); } .r3 { color: var(--r3); } .r4 { color: var(--r4); } .r5 { color: var(--r5); }
+.biome { display: inline-block; padding: 1px 9px; border-radius: 6px; font-size: 12.5px; background: #ffffff12; color: #d8dcf0; }
+
+/* ---------- таблицы ---------- */
+table.wt { border-collapse: collapse; width: 100%; max-width: 760px; font-size: 14.5px; }
+table.wt th, table.wt td { padding: 8px 12px; border-bottom: 1px solid var(--line); text-align: left; }
+table.wt th { color: var(--muted); font-weight: 600; background: var(--bg2); }
+table.wt tr:hover td { background: #ffffff06; }
+.cell-min { display: flex; align-items: center; gap: 10px; }
+.cell-min img { width: 32px; height: 32px; }
+.bar { display: flex; align-items: center; gap: 10px; min-width: 160px; }
+.bar i { display: block; height: 8px; border-radius: 4px; background: linear-gradient(90deg, var(--accent), var(--accent2)); }
+.bar span { font-variant-numeric: tabular-nums; min-width: 52px; }
+
+/* ---------- сетка минералов ---------- */
+.filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 20px; }
+.chip {
+  padding: 6px 14px; border-radius: 999px; border: 1px solid var(--line);
+  background: var(--bg2); color: var(--muted); font: inherit; font-size: 14px; cursor: pointer;
+}
+.chip:hover { color: var(--text); }
+.chip.on { background: var(--accent); border-color: var(--accent); color: #062a27; font-weight: 700; }
+.chip:focus-visible { outline: 2px solid var(--accent2); outline-offset: 2px; }
+
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; }
+.tile {
+  display: flex; align-items: center; gap: 12px; padding: 10px 12px;
+  background: var(--bg2); border: 1px solid var(--line); border-radius: 10px; color: var(--text);
+  transition: border-color .15s, transform .15s;
+}
+.tile:hover { border-color: var(--accent); transform: translateY(-2px); text-decoration: none; }
+.tile img { width: 48px; height: 48px; flex: none; }
+.tile b { display: block; font-weight: 600; line-height: 1.25; }
+.tile small { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; margin-top: 4px; }
+
+.group-title { font-weight: 700; font-size: 18px; margin: 22px 0 10px; color: #cfd5ec; }
+
+/* ---------- главная ---------- */
+.hero { display: grid; grid-template-columns: 1fr 300px; gap: 28px; align-items: start; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; margin-top: 10px; }
+.card {
+  display: block; padding: 16px; background: var(--bg2); border: 1px solid var(--line); border-radius: 12px; color: var(--text);
+}
+.card:hover { border-color: var(--accent); text-decoration: none; }
+.card h3 { margin: 0 0 4px; font-size: 18px; }
+.card p { margin: 0; color: var(--muted); font-size: 14px; }
+.icons-row { display: flex; gap: 4px; margin-top: 10px; flex-wrap: wrap; }
+.icons-row img { width: 28px; height: 28px; }
+.stat { display: flex; gap: 18px; margin: 14px 0; flex-wrap: wrap; }
+.stat div { background: var(--bg2); border: 1px solid var(--line); border-radius: 10px; padding: 10px 16px; }
+.stat b { display: block; font-size: 24px; font-weight: 700; line-height: 1.3; color: var(--accent); }
+.stat span { color: var(--muted); font-size: 13px; }
+
+.place-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.place-head h2 { border: 0; margin: 0; padding: 0; }
+.place { padding: 18px 0 10px; border-top: 1px solid var(--line); }
+.place:first-of-type { border-top: 0; }
+
+.cats { margin-top: 32px; padding-top: 12px; border-top: 1px solid var(--line); display: flex; gap: 8px; flex-wrap: wrap; align-items: center; color: var(--muted); font-size: 13px; }
+.cats a { padding: 2px 10px; border-radius: 6px; background: var(--bg2); border: 1px solid var(--line); }
+
+.pager { display: flex; justify-content: space-between; gap: 10px; margin-top: 18px; }
+.pager a { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg2); }
+.pager img { width: 24px; height: 24px; }
+
+.foot { max-width: 1180px; margin: 0 auto 30px; padding: 0 32px; color: var(--muted); font-size: 13px; }
+.foot code { color: var(--text); }
+
+@media (max-width: 760px) {
+  .page { padding: 20px 16px; border-radius: 0; }
+  .infobox { float: none; width: 100%; margin: 0 0 18px; }
+  .hero { grid-template-columns: 1fr; }
+  .topbar { gap: 12px; padding: 0 12px; }
+  .brand span { display: none; }
+  .community-inner { padding: 16px 12px 0; }
+}
+
+/* Список минералов в столбик */
+.mlist { display: flex; flex-direction: column; gap: 6px; max-width: 900px; }
+.mlist .row {
+  display: grid; grid-template-columns: 96px 56px 1fr 150px 130px; align-items: center; gap: 14px;
+  padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg2); color: inherit;
+}
+.mlist a.row:hover { border-color: var(--accent); text-decoration: none; }
+.mlist .row.head { background: none; border: none; color: var(--muted); font-size: 13px; padding-top: 0; padding-bottom: 0; }
+.mlist .pic { width: 96px; height: 96px; border-radius: 8px; object-fit: cover; image-rendering: pixelated; }
+.mlist .row.head .pic { height: 0; }
+.mlist .pic.none { display: block; background: radial-gradient(circle at 40% 35%, var(--g), var(--c) 55%, #0000 72%), #0006; }
+.mlist .ic { width: 48px; height: 48px; }
+.mlist .row.head .ic { width: auto; height: auto; }
+.mlist .nm b { display: block; }
+.mlist .pr { font-weight: 600; }
+.cooked img { width: 48px; height: 48px; vertical-align: middle; }

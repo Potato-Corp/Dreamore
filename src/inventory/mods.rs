@@ -1,0 +1,381 @@
+//! Улучшения предмета с наковальни (этап 8): уровни частей и своё имя. Чистые данные и таблицы,
+//! окно и правила ковки — `src/anvil.rs`.
+//!
+//! Части инструмента: 0 лезвие, 1 рукоять. Части удочки: 0 крюк, 1 ствол, 2 вставки.
+//! Уровень части — номер в `Material::ALL` (у нового предмета 0 — дерево); он пишется в сохранения,
+//! поэтому новые материалы — только в конец списка. Сила части считается по `Material::rank`:
+//! у панциря улитки (Part 3) номер 10, а сила между железом и золотом.
+
+use super::Item;
+use crate::camp::ore::Mineral;
+use std::collections::HashSet;
+use std::sync::Mutex;
+
+/// Лестница материалов от дерева до танзанита (выбор пользователя 2026-11-24), выше —
+/// бенитоит и пейнит (просьба 2026-12-04: «ещё пара уровней после танзанита»).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Material {
+    Wood,
+    Stone,
+    Iron,
+    Gold,
+    Pyrite,
+    Ruby,
+    Emerald,
+    Tanzanite,
+    Benitoite,
+    Painite,
+    /// Панцирь улитки (Part 3): только рукояти и вставки, сила между железом и золотом.
+    SnailShell,
+}
+
+pub const BLADE: usize = 0;
+pub const HANDLE: usize = 1;
+pub const HOOK: usize = 0;
+pub const SHAFT: usize = 1;
+pub const INSERT: usize = 2;
+/// Уровень железа: инструменты из старых сохранений (были стальные).
+pub const IRON: u8 = 2;
+
+impl Material {
+    pub const ALL: [Material; 11] = [
+        Material::Wood,
+        Material::Stone,
+        Material::Iron,
+        Material::Gold,
+        Material::Pyrite,
+        Material::Ruby,
+        Material::Emerald,
+        Material::Tanzanite,
+        Material::Benitoite,
+        Material::Painite,
+        Material::SnailShell,
+    ];
+
+    /// Лестница лезвий: всё, кроме панциря, по порядку силы.
+    pub const BLADES: [Material; 10] = [
+        Material::Wood,
+        Material::Stone,
+        Material::Iron,
+        Material::Gold,
+        Material::Pyrite,
+        Material::Ruby,
+        Material::Emerald,
+        Material::Tanzanite,
+        Material::Benitoite,
+        Material::Painite,
+    ];
+
+    pub fn of(level: u8) -> Material {
+        Self::ALL[(level as usize).min(Self::ALL.len() - 1)]
+    }
+
+    pub fn level(self) -> u8 {
+        self as u8
+    }
+
+    /// Сила материала на лестнице (дерево 0 … пейнит 9). Обычно равна номеру; панцирь улитки —
+    /// средний уровень, между железом (2) и золотом (3). По ней сравнивают «лучше/хуже» и считают статы.
+    pub fn rank(self) -> f32 {
+        match self {
+            Material::SnailShell => 2.5,
+            m => m as u8 as f32,
+        }
+    }
+
+    /// Годится на лезвие (панцирь улитки — нет: только рукояти и вставки).
+    pub fn blade_ok(self) -> bool {
+        self != Material::SnailShell
+    }
+
+    /// Из какого предмета делается часть.
+    pub fn item(self) -> Item {
+        match self {
+            Material::Wood => Item::Wood,
+            Material::Stone => Item::Stone,
+            Material::Iron => Item::IronIngot,
+            Material::Gold => Item::GoldIngot,
+            Material::Pyrite => Item::Ore(Mineral::Pyrite),
+            Material::Ruby => Item::Ore(Mineral::Ruby),
+            Material::Emerald => Item::Ore(Mineral::Emerald),
+            Material::Tanzanite => Item::Ore(Mineral::Tanzanite),
+            Material::Benitoite => Item::Ore(Mineral::Benitoite),
+            Material::Painite => Item::Ore(Mineral::Painite),
+            Material::SnailShell => Item::SnailShell,
+        }
+    }
+
+    pub fn from_item(item: Item) -> Option<Material> {
+        Self::ALL.into_iter().find(|m| m.item() == item)
+    }
+
+    /// Прилагательное мужского или женского рода.
+    pub fn adjective(self, fem: bool) -> &'static str {
+        match (self, fem) {
+            (Material::Wood, false) => "Деревянный",
+            (Material::Wood, true) => "Деревянная",
+            (Material::Stone, false) => "Каменный",
+            (Material::Stone, true) => "Каменная",
+            (Material::Iron, false) => "Железный",
+            (Material::Iron, true) => "Железная",
+            (Material::Gold, false) => "Золотой",
+            (Material::Gold, true) => "Золотая",
+            (Material::Pyrite, false) => "Пиритовый",
+            (Material::Pyrite, true) => "Пиритовая",
+            (Material::Ruby, false) => "Рубиновый",
+            (Material::Ruby, true) => "Рубиновая",
+            (Material::Emerald, false) => "Изумрудный",
+            (Material::Emerald, true) => "Изумрудная",
+            (Material::Tanzanite, false) => "Танзанитовый",
+            (Material::Tanzanite, true) => "Танзанитовая",
+            (Material::Benitoite, false) => "Бенитоитовый",
+            (Material::Benitoite, true) => "Бенитоитовая",
+            (Material::Painite, false) => "Пейнитовый",
+            (Material::Painite, true) => "Пейнитовая",
+            (Material::SnailShell, false) => "Панцирный",
+            (Material::SnailShell, true) => "Панцирная",
+        }
+    }
+
+    /// Основной цвет; `None` — железо: сталь на картинках и моделях остаётся как есть.
+    pub fn tint(self) -> Option<[f32; 3]> {
+        Some(match self {
+            Material::Wood => [0.62, 0.42, 0.22],
+            Material::Stone => [0.50, 0.49, 0.47],
+            Material::Iron => return None,
+            Material::Gold => [0.98, 0.72, 0.14],
+            Material::Pyrite => [0.80, 0.76, 0.38],
+            Material::Ruby => [0.88, 0.14, 0.18],
+            Material::Emerald => [0.15, 0.70, 0.32],
+            Material::Tanzanite => [0.50, 0.20, 0.86],
+            Material::Benitoite => [0.22, 0.45, 0.98],
+            Material::Painite => [0.62, 0.14, 0.10],
+            // Карамельный с кремовым, как раковина улитки (в модели ещё тёмные завитки).
+            Material::SnailShell => [0.90, 0.70, 0.46],
+        })
+    }
+
+    /// Прочность инструмента с лезвием из этого материала (просьба 2026-12-04: дерево 100 …
+    /// танзанит 2600 и выше).
+    pub fn wear(self) -> u16 {
+        by_rank([100.0, 200.0, 400.0, 650.0, 950.0, 1350.0, 1900.0, 2600.0, 3400.0, 4500.0], self.rank()) as u16
+    }
+}
+
+/// Значение таблицы по силе материала: целая сила — строка таблицы, дробная — между соседними.
+pub fn by_rank(table: [f32; 10], rank: f32) -> f32 {
+    let r = rank.clamp(0.0, 9.0);
+    let i = (r.floor() as usize).min(9);
+    let j = (i + 1).min(9);
+    table[i] + (table[j] - table[i]) * (r - i as f32)
+}
+
+/// Перекрасить стальной пиксель в цвет материала по его яркости.
+pub fn recolor(c: [f32; 3], base: [f32; 3]) -> [f32; 3] {
+    let l = (c[0] + c[1] + c[2]) / 3.0;
+    let (k, w) = if l < 0.72 { (0.35 + l * 0.9, 0.0) } else { (1.0, (l - 0.72) * 1.2) };
+    base.map(|v| {
+        let v = (v * k).min(1.0);
+        v + (1.0 - v) * w.clamp(0.0, 0.6)
+    })
+}
+
+/// Сталь: серый холодный пиксель (дерево, кожа, кольца и камни — нет).
+pub fn is_steel(c: [f32; 3]) -> bool {
+    let (hi, lo) = (c[0].max(c[1]).max(c[2]), c[0].min(c[1]).min(c[2]));
+    hi - lo < 0.2 && c[2] >= c[0] && hi > 0.25
+}
+
+/// Своё имя предмета. Строки живут до конца программы (их мало), поэтому `Copy`.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Label(&'static str);
+
+/// Длина имени в символах.
+pub const NAME_MAX: usize = 24;
+
+impl Label {
+    /// Обрезает пробелы и длину; пустое — нет имени.
+    pub fn new(s: &str) -> Option<Label> {
+        static ALL: Mutex<Option<HashSet<&'static str>>> = Mutex::new(None);
+        let clean: String = s.chars().filter(|c| !c.is_control()).take(NAME_MAX).collect();
+        // Как в сохранении: слова через один пробел.
+        let clean = clean.split_whitespace().collect::<Vec<_>>().join(" ");
+        if clean.is_empty() {
+            return None;
+        }
+        let mut guard = ALL.lock().ok()?;
+        let set = guard.get_or_insert_with(HashSet::new);
+        if let Some(have) = set.get(clean.as_str()) {
+            return Some(Label(have));
+        }
+        let leaked: &'static str = Box::leak(clean.into_boxed_str());
+        set.insert(leaked);
+        Some(Label(leaked))
+    }
+
+    pub fn as_str(self) -> &'static str {
+        self.0
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub struct Mods {
+    pub parts: [u8; 3],
+    pub name: Option<Label>,
+}
+
+impl Mods {
+    /// Каким предмет делается на верстаке (молот — сразу железный, остальное деревянное).
+    pub fn fresh(item: Item) -> Mods {
+        let parts = if item == Item::Hammer { [IRON, 0, 0] } else { [0; 3] };
+        Mods { parts, name: None }
+    }
+
+    /// Предмет из сохранения до наковальни: инструменты были стальными.
+    pub fn legacy(item: Item) -> Mods {
+        let parts = if item.upgradable() { [IRON, 0, 0] } else { [0; 3] };
+        Mods { parts, name: None }
+    }
+
+    /// Строка для сохранения: `m2,0,1 Имя с пробелами`.
+    pub fn to_text(self) -> String {
+        let [a, b, c] = self.parts;
+        let name = self.name.map_or(String::new(), |n| format!(" {}", n.as_str()));
+        format!("m{a},{b},{c}{name}")
+    }
+
+    /// Обратно: слова строки сохранения после износа. Нет слова `m…` — старое сохранение.
+    pub fn from_words(item: Item, words: &[&str]) -> Mods {
+        let Some(code) = words.first().and_then(|w| w.strip_prefix('m')) else {
+            return Mods::legacy(item);
+        };
+        let mut m = Mods::default();
+        for (p, v) in m.parts.iter_mut().zip(code.split(',')) {
+            *p = v.parse::<u8>().unwrap_or(0).min(Material::ALL.len() as u8 - 1);
+        }
+        m.name = Label::new(&words[1..].join(" "));
+        m
+    }
+
+    fn at(self, part: usize, table: [f32; 10]) -> f32 {
+        by_rank(table, Material::of(self.parts[part]).rank())
+    }
+
+    // ---------- Инструмент ----------
+
+    /// Во сколько раз сильнее удар (железо — как раньше).
+    pub fn damage(self) -> f32 {
+        self.at(BLADE, [0.75, 0.88, 1.0, 1.15, 1.3, 1.5, 1.75, 2.0, 2.3, 2.7])
+    }
+
+    /// Шанс лишнего предмета с удара.
+    pub fn luck(self) -> f32 {
+        self.at(BLADE, [0.0, 0.03, 0.06, 0.12, 0.2, 0.3, 0.4, 0.5, 0.6, 0.72])
+    }
+
+    /// Во сколько раз быстрее взмах.
+    pub fn speed(self) -> f32 {
+        self.at(HANDLE, [1.0, 1.05, 1.1, 1.18, 1.27, 1.37, 1.48, 1.6, 1.72, 1.85])
+    }
+
+    // ---------- Удочка ----------
+
+    /// Множитель зелёной зоны.
+    pub fn zone(self) -> f32 {
+        self.at(HOOK, [1.0, 1.15, 1.35, 1.7, 1.7, 1.7, 1.7, 1.7, 1.7, 1.7])
+    }
+
+    /// Множитель ожидания поклёвки.
+    pub fn wait(self) -> f32 {
+        self.at(HOOK, [1.0, 0.9, 0.8, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62, 0.62])
+    }
+
+    /// Самая тяжёлая рыба, кг.
+    pub fn max_kg(self) -> f32 {
+        self.at(SHAFT, [15.0, 25.0, 50.0, 160.0, 160.0, 160.0, 160.0, 160.0, 160.0, 160.0])
+    }
+
+    pub fn rod_wear(self) -> f32 {
+        self.at(SHAFT, [1.0, 1.4, 2.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0])
+    }
+
+    /// Удача на редкую рыбу.
+    pub fn rod_luck(self) -> f32 {
+        self.at(INSERT, [1.0, 1.1, 1.2, 1.35, 1.5, 1.65, 1.8, 2.0, 2.2, 2.4])
+    }
+
+    /// Контроль: множитель скорости маркера.
+    pub fn control(self) -> f32 {
+        self.at(INSERT, [1.0, 0.97, 0.93, 0.88, 0.84, 0.8, 0.75, 0.7, 0.66, 0.62])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn text_roundtrip_keeps_parts_and_name() {
+        let m = Mods { parts: [3, 1, 9], name: Label::new("  Моя Любимая кирка ") };
+        let t = m.to_text();
+        let words: Vec<&str> = t.split_whitespace().collect();
+        assert_eq!(Mods::from_words(Item::Pickaxe, &words), m);
+        assert_eq!(Mods::from_words(Item::Pickaxe, &[]).parts, [IRON, 0, 0]);
+        assert_eq!(Mods::from_words(Item::FishingRod, &[]).parts, [0; 3]);
+    }
+
+    #[test]
+    fn higher_level_is_never_worse() {
+        let of = |n| Mods { parts: [n; 3], name: None };
+        for n in 0..9u8 {
+            let (a, b) = (of(n), of(n + 1));
+            assert!(b.damage() > a.damage() && b.luck() > a.luck() && b.speed() > a.speed());
+            assert!(b.zone() >= a.zone() && b.wait() <= a.wait() && b.max_kg() >= a.max_kg());
+            assert!(b.rod_luck() > a.rod_luck() && b.control() < a.control());
+        }
+    }
+
+    #[test]
+    fn durability_grows_with_blade_level() {
+        assert_eq!(Material::Wood.wear(), 100);
+        assert_eq!(Material::Tanzanite.wear(), 2600);
+        for w in Material::BLADES.windows(2) {
+            assert!(w[1].wear() > w[0].wear());
+        }
+    }
+
+    #[test]
+    fn snail_shell_is_last_and_between_iron_and_gold() {
+        // Номер в сохранении — последний (старые номера не сдвинулись), сила — средняя.
+        assert_eq!(Material::ALL.last(), Some(&Material::SnailShell));
+        assert_eq!(Material::Painite.level(), 9);
+        assert!(Material::Iron.rank() < Material::SnailShell.rank() && Material::SnailShell.rank() < Material::Gold.rank());
+        assert!(!Material::SnailShell.blade_ok() && Material::BLADES.iter().all(|m| m.blade_ok()));
+        assert_eq!(Material::from_item(Item::SnailShell), Some(Material::SnailShell));
+        let with = |m: Material| Mods { parts: [0, m.level(), m.level()], name: None };
+        let (iron, shell, gold) = (with(Material::Iron), with(Material::SnailShell), with(Material::Gold));
+        assert!(iron.speed() < shell.speed() && shell.speed() < gold.speed());
+        assert!(iron.rod_luck() < shell.rod_luck() && shell.rod_luck() < gold.rod_luck());
+        assert!(iron.control() > shell.control() && shell.control() > gold.control());
+        // Целые уровни считаются как раньше.
+        assert_eq!(with(Material::Ruby).speed(), 1.37);
+    }
+
+    #[test]
+    fn snail_shell_parts_survive_save() {
+        let m = Mods { parts: [4, Material::SnailShell.level(), 0], name: None };
+        let t = m.to_text();
+        assert_eq!(t, "m4,10,0");
+        let words: Vec<&str> = t.split_whitespace().collect();
+        assert_eq!(Mods::from_words(Item::Axe, &words), m);
+        // Старые сохранения: номера 0..=9 читаются как раньше, лишнее обрезается до последнего.
+        assert_eq!(Mods::from_words(Item::Axe, &["m9,9,0"]).parts, [9, 9, 0]);
+        assert_eq!(Mods::from_words(Item::Axe, &["m2,99,0"]).parts, [2, 10, 0]);
+    }
+
+    #[test]
+    fn empty_name_is_no_name() {
+        assert_eq!(Label::new("   "), None);
+        assert_eq!(Label::new(&"я".repeat(99)).map(|l| l.as_str().chars().count()), Some(NAME_MAX));
+    }
+}

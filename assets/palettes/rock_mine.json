@@ -1,0 +1,39 @@
+{
+ "material": "rock_mine",
+ "source": [
+  "06_mine_corridor",
+  "07_mine_wall_cyan_crystal"
+ ],
+ "colors": [
+  {
+   "hex": "#010101",
+   "share": 0.44,
+   "luma": 1.0
+  },
+  {
+   "hex": "#2b2a28",
+   "share": 0.017,
+   "luma": 42.1
+  },
+  {
+   "hex": "#565756",
+   "share": 0.303,
+   "luma": 86.7
+  },
+  {
+   "hex": "#736e6a",
+   "share": 0.173,
+   "luma": 110.8
+  },
+  {
+   "hex": "#919392",
+   "share": 0.05,
+   "luma": 146.5
+  },
+  {
+   "hex": "#dda39a",
+   "share": 0.016,
+   "luma": 174.7
+  }
+ ]
+}

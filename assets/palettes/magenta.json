@@ -1,0 +1,38 @@
+{
+ "material": "magenta",
+ "source": [
+  "05_crystal_row_peridot"
+ ],
+ "colors": [
+  {
+   "hex": "#5d4020",
+   "share": 0.16,
+   "luma": 67.9
+  },
+  {
+   "hex": "#886b47",
+   "share": 0.301,
+   "luma": 110.6
+  },
+  {
+   "hex": "#a49c7f",
+   "share": 0.03,
+   "luma": 155.6
+  },
+  {
+   "hex": "#81d5e2",
+   "share": 0.147,
+   "luma": 196.1
+  },
+  {
+   "hex": "#78dae6",
+   "share": 0.308,
+   "luma": 198.0
+  },
+  {
+   "hex": "#95dbe0",
+   "share": 0.053,
+   "luma": 204.5
+  }
+ ]
+}

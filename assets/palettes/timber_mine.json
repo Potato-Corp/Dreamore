@@ -1,0 +1,33 @@
+{
+ "material": "timber_mine",
+ "source": [
+  "06_mine_corridor"
+ ],
+ "colors": [
+  {
+   "hex": "#020201",
+   "share": 0.275,
+   "luma": 1.9
+  },
+  {
+   "hex": "#785942",
+   "share": 0.149,
+   "luma": 93.9
+  },
+  {
+   "hex": "#8a6b52",
+   "share": 0.292,
+   "luma": 111.8
+  },
+  {
+   "hex": "#a78970",
+   "share": 0.182,
+   "luma": 141.6
+  },
+  {
+   "hex": "#bfa38d",
+   "share": 0.102,
+   "luma": 167.4
+  }
+ ]
+}

@@ -1,0 +1,33 @@
+{
+ "material": "rock_light",
+ "source": [
+  "01_floating_amethyst"
+ ],
+ "colors": [
+  {
+   "hex": "#1c2532",
+   "share": 0.127,
+   "luma": 36.0
+  },
+  {
+   "hex": "#333c48",
+   "share": 0.248,
+   "luma": 59.0
+  },
+  {
+   "hex": "#3971dc",
+   "share": 0.131,
+   "luma": 108.8
+  },
+  {
+   "hex": "#796f8d",
+   "share": 0.357,
+   "luma": 115.3
+  },
+  {
+   "hex": "#d5b1e5",
+   "share": 0.138,
+   "luma": 188.4
+  }
+ ]
+}

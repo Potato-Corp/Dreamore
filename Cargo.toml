@@ -1,0 +1,32 @@
+[package]
+name = "dreamore"
+version = "0.9.0"
+edition = "2024"
+
+[dependencies]
+# mp3 — для музыки с Newgrounds (по умолчанию Bevy читает только ogg).
+bevy = { version = "=0.20.1", features = ["mp3", "system_clipboard"] }
+# Та же версия, что внутри Bevy: только для значка окна.
+winit = { version = "=0.30.13", default-features = false }
+# Та же версия, что внутри Bevy: свой вывод для коротких звуков с маленьким буфером (`sound::FastOut`).
+rodio = { version = "0.22", default-features = false, features = ["playback"] }
+# Настройки в RON-файлах (assets/config), те же версии, что внутри Bevy.
+serde = { version = "1", features = ["derive"] }
+ron = "0.12"
+discord-rich-presence = "1.1.0"
+
+[features]
+# dev: отладочные команды чата (/help debug), тестовый мир и мир патча, подставные игроки сети.
+# Сборка для игроков (GitHub Release): cargo build --release --no-default-features
+default = ["dev"]
+dev = []
+
+[build-dependencies]
+# Значок exe (ярлык, проводник) из assets/icon.ico.
+winresource = "0.1"
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3

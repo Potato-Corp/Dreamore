@@ -1,0 +1,3 @@
+@template ore
+@ramp 1=M 2=G 3=g 4=S
+@swap G=D g=d S=I s=i

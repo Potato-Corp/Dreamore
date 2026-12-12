@@ -1,0 +1,34 @@
+{
+ "material": "wood_pier",
+ "source": [
+  "02_opal_tooltip",
+  "05_crystal_row_peridot"
+ ],
+ "colors": [
+  {
+   "hex": "#3b1f04",
+   "share": 0.262,
+   "luma": 35.0
+  },
+  {
+   "hex": "#69451a",
+   "share": 0.091,
+   "luma": 73.5
+  },
+  {
+   "hex": "#835c2a",
+   "share": 0.46,
+   "luma": 96.7
+  },
+  {
+   "hex": "#946d36",
+   "share": 0.151,
+   "luma": 113.3
+  },
+  {
+   "hex": "#b58a63",
+   "share": 0.036,
+   "luma": 144.3
+  }
+ ]
+}

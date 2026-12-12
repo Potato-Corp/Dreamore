@@ -1,0 +1,38 @@
+{
+ "material": "grass",
+ "source": [
+  "03_basic_mine_entrance"
+ ],
+ "colors": [
+  {
+   "hex": "#324549",
+   "share": 0.038,
+   "luma": 65.2
+  },
+  {
+   "hex": "#0a7b30",
+   "share": 0.2,
+   "luma": 93.6
+  },
+  {
+   "hex": "#208332",
+   "share": 0.242,
+   "luma": 104.1
+  },
+  {
+   "hex": "#2f8c38",
+   "share": 0.297,
+   "luma": 114.2
+  },
+  {
+   "hex": "#3d973e",
+   "share": 0.179,
+   "luma": 125.4
+  },
+  {
+   "hex": "#92cb4a",
+   "share": 0.044,
+   "luma": 181.6
+  }
+ ]
+}

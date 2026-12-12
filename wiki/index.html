@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dreamore Вики</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8' shape-rendering='crispEdges'%3E%3Cpath fill='%2340d8c8' d='M3 0h2v1h1v2h1v2H6v2H5v1H3V7H2V5H1V3h1V1h1z'/%3E%3Cpath fill='%23b8fff6' d='M3 1h1v2H3z'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="#/">
+    <svg class="logo" viewBox="0 0 8 8" shape-rendering="crispEdges" aria-hidden="true">
+      <path fill="#40d8c8" d="M3 0h2v1h1v2h1v2H6v2H5v1H3V7H2V5H1V3h1V1h1z"/>
+      <path fill="#1d8f86" d="M5 1h1v2h1v2H6v2H5z"/>
+      <path fill="#b8fff6" d="M3 1h1v2H3z"/>
+    </svg>
+    <span><span class="px">Dreamore</span> <b>Вики</b></span>
+  </a>
+  <div class="search">
+    <input id="search" type="search" placeholder="Поиск минерала…" autocomplete="off" aria-label="Поиск минерала">
+    <ul id="suggest" class="suggest" hidden></ul>
+  </div>
+</header>
+
+<div class="community">
+  <div class="community-inner">
+    <div class="community-title">
+      <div class="community-name"><span class="px">Dreamore</span> Вики</div>
+      <div class="community-sub">Справочник по минералам, местам и рыбам игры</div>
+    </div>
+    <nav class="tabs" aria-label="Разделы">
+      <a href="#/" data-tab="home">Главная</a>
+      <a href="#/minerals" data-tab="minerals">Минералы</a>
+      <a href="#/list" data-tab="list">Список минералов</a>
+      <a href="#/places" data-tab="places">Места</a>
+      <a href="#/fish" data-tab="fish">Рыбы</a>
+    </nav>
+  </div>
+</div>
+
+<main id="page" class="page" tabindex="-1">
+  <p class="loading">Загружаю данные игры…</p>
+</main>
+
+<footer class="foot">
+  Данные берутся из файлов игры: таблицы минералов и мест из кода, картинки из атласа иконок.
+  Обновить: <code>scripts\wiki.ps1</code>.
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>

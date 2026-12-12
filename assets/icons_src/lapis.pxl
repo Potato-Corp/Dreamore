@@ -1,0 +1,3 @@
+@template gem
+@ramp 1=C 2=c 3=L 4=l
+@swap S=g s=S g=G
