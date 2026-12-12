@@ -8,7 +8,7 @@
 
 ## Как играть
 
-1. Открой [Releases](https://github.com/1HamSterRr/Dreamore/releases) справа на странице и скачай `Dreamore-Windows.zip`.
+1. Открой [Releases](https://github.com/Potato-Corp/Dreamore/releases) справа на странице и скачай `Dreamore-Windows.zip`.
 2. Распакуй архив в любую папку.
 3. Запусти `dreamore.exe`. Папка `assets` должна лежать рядом с ним.
 
