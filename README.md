@@ -1,59 +1,59 @@
 # Dreamore
 
-**Dream + Ore.** Пиксельная dreamcore-игра от первого лица про добычу минералов, базу, выживание и науку. Написана на Rust и Bevy.
+**Dream + Ore.** A first-person pixel dreamcore game about mining minerals, building a base, survival and science. Made with Rust and Bevy.
 
-Ты появляешься на острове с лагерем и шахтой. Добываешь минералы, строишь базу, крафтишь инструменты и спускаешься всё глубже. Потом открываешь **Облучатель** и синтезируешь в нём новые элементы, пока не заполнишь **таблицу Ларбадора**. Мир размером 3,3 × 3,3 км: архипелаг, Янтарный лес, Дюны, морское дно и пещеры. В нём живут рыбы, улитки, хомячки и пчёлы. Есть КПК с записями, проигрыватель пластинок, торговый автомат и сетевая игра по локальной сети или через playit.gg.
+You wake up on an island with a camp and a mine. Mine minerals, build a base, craft tools and dig deeper and deeper. Then unlock the **Irradiator** and synthesize new elements in it until you fill the **Larbador table**. The world is 3.3 × 3.3 km: an archipelago, the Amber Forest, the Dunes, the seabed and caves. It is home to fish, snails, hamsters and bees. There is a PDA with notes, a record player, a vending machine, and multiplayer over LAN or through playit.gg.
 
-Сейчас это **пре-релиз (DEMO)**.
+This is a **pre-release (DEMO)**. The in-game text is currently in Russian.
 
-## Как играть
+## How to play
 
-1. Открой [Releases](https://github.com/Potato-Corp/Dreamore/releases) справа на странице и скачай `Dreamore-Windows.zip`.
-2. Распакуй архив в любую папку.
-3. Запусти `dreamore.exe`. Папка `assets` должна лежать рядом с ним.
+1. Open [Releases](https://github.com/Potato-Corp/Dreamore/releases) on the right side of the page and download `Dreamore-Windows.zip`.
+2. Unzip it into any folder.
+3. Run `dreamore.exe`. The `assets` folder must stay next to it.
 
-Нужна Windows 10 или 11 и видеокарта с поддержкой DirectX 12 или Vulkan. Сохранения лежат в `%APPDATA%\Dreamore`.
+Requires Windows 10 or 11 and a graphics card with DirectX 12 or Vulkan support. Saves are stored in `%APPDATA%\Dreamore`.
 
-## Управление
+## Controls
 
-| Клавиша | Действие |
+| Key | Action |
 | --- | --- |
-| W A S D | ходьба |
-| Shift | бег |
-| Пробел | прыжок; в воде — вверх |
-| Ctrl | присесть; в воде — вниз |
-| ЛКМ / ПКМ | ударить, копать / использовать, поставить |
-| E | взять, открыть, использовать; инвентарь |
-| Q / Ctrl+Q | выбросить один предмет / всю стопку |
-| 1–9 | ячейки хотбара |
-| H | осмотреть предмет в руке |
-| V | повернуть блок при стройке |
-| G | кирка: круглая или ровная яма |
-| Y | лопата: режим |
-| L | список эффектов |
-| M / B | карта / метка на карте |
-| T, / или Enter | чат (`/help` — команды) |
-| Esc | пауза |
-| F11 | полный экран |
+| W A S D | walk |
+| Shift | run |
+| Space | jump; in water — swim up |
+| Ctrl | crouch; in water — swim down |
+| LMB / RMB | hit, dig / use, place |
+| E | pick up, open, use; inventory |
+| Q / Ctrl+Q | drop one item / the whole stack |
+| 1–9 | hotbar slots |
+| H | inspect the held item |
+| V | rotate a block while building |
+| G | pickaxe: round or flat hole |
+| Y | shovel: mode |
+| L | list of effects |
+| M / B | map / map marker |
+| T, / or Enter | chat (`/help` — commands) |
+| Esc | pause |
+| F11 | fullscreen |
 
-Клавиши можно поменять в «Настройки → Управление».
+Keys can be rebound in Settings → Controls.
 
-## Сборка из исходников
+## Building from source
 
-Нужен [Rust](https://rustup.rs) (stable).
+You need [Rust](https://rustup.rs) (stable).
 
 ```
 cargo build --release --no-default-features
 ```
 
-Готовый файл появится в `target\release\dreamore.exe`. Запускать его надо из папки проекта, иначе игра не найдёт `assets`. Можно и отдельно задать путь: `BEVY_ASSET_ROOT=<папка проекта>`.
+The game will be built to `target\release\dreamore.exe`. Run it from the project folder, otherwise it won't find `assets`. You can also set the path yourself: `BEVY_ASSET_ROOT=<project folder>`.
 
-Без `--no-default-features` собирается версия для разработки. В ней есть отладочные команды (`/help debug`), тестовый мир и мир патча.
+Without `--no-default-features` you get the development build. It has debug commands (`/help debug`), a test world and a patch world.
 
-## Что где лежит
+## What's where
 
-- `src`: код игры. Каждый модуль — отдельный плагин Bevy.
-- `assets`: музыка, звуки, текстуры, шейдеры (`.wesl`), настройки контента в RON (минералы, таблица Ларбадора, реакции Облучателя, КПК).
-- `tools`, `scripts`: генераторы иконок и звуков, снимки для проверок.
-- `docs`: замысел игры (`DESIGN.md`), стиль (`ART.md`), планы и отчёт по пре-релизу (`PRERELEASE_REPORT.md`).
-- `wiki`: страница-справочник по минералам.
+- `src`: the game code. Each module is a separate Bevy plugin.
+- `assets`: music, sounds, textures, shaders (`.wesl`), content settings in RON (minerals, the Larbador table, Irradiator reactions, PDA).
+- `tools`, `scripts`: icon and sound generators, screenshots for checks.
+- `docs`: the game design (`DESIGN.md`), art style (`ART.md`), plans and the pre-release report (`PRERELEASE_REPORT.md`). These are in Russian.
+- `wiki`: a mineral reference page.
