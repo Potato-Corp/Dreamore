@@ -1,0 +1,320 @@
+//! Гладкие модели предметов в руке и на земле (правки 2026-12-12c: «ПОЧЕМУ ВСЕ модельки результатов
+//! облучателя СДЕЛАНЫ ИЗ КУБИКОВ», «почему панцирь улитки из кубиков»): элементы таблицы Ларбадора
+//! и панцирь улитки; цветок (`nature::flowers::held_geo`). Формы и цвета — как у прежних кубиковых (`element_vox.rs`), но собраны
+//! `structures::geo::Geo` из гладких тел: шары, тела вращения, трубки.
+//! Строится в клетках предмета (`VS` м), хват — в нуле, верх — по +Y, перёд — −Z.
+//! Альфа цвета вершин — 1 (вид материала шейдера построек здесь не нужен).
+
+use super::VS;
+use crate::inventory::Item;
+use crate::structures::geo::{Geo, Rgb, mix, shade};
+use bevy::mesh::VertexAttributeValues;
+use bevy::prelude::*;
+use std::f32::consts::{PI, TAU};
+
+/// Гладкая модель предмета или `None` (тогда кубиковая).
+pub fn mesh(item: Item) -> Option<Mesh> {
+    let mut g = Geo::default();
+    g.kind = Some(0);
+    match item {
+        Item::Element(n) => g.at(Transform::from_scale(Vec3::splat(VS)), |g| element(g, n)),
+        Item::SnailShell => {
+            let (a, b, c) = crate::critters::snail::SHELL_COLORS[0];
+            let shell = crate::critters::snail::shell_geo(a, b, c).build();
+            return Some(opaque(fit_shell(shell)));
+        }
+        Item::Flower(s) => return Some(opaque(crate::nature::flowers::held_geo(s).build())),
+        _ => return None,
+    }
+    Some(opaque(g.build()))
+}
+
+/// Альфа цвета — 1: у предметов в руке и на земле она не вид материала.
+fn opaque(mut m: Mesh) -> Mesh {
+    if let Some(VertexAttributeValues::Float32x4(c)) = m.attribute_mut(Mesh::ATTRIBUTE_COLOR) {
+        for c in c.iter_mut() {
+            c[3] = 1.0;
+        }
+    }
+    m
+}
+
+/// Раковина живой улитки (ось витка по X, метры) → предмет: спираль лицом вперёд, крупнее
+/// (как прежний кубиковый, ~18 см), низ на хвате.
+fn fit_shell(mut m: Mesh) -> Mesh {
+    let k = 1.35;
+    let rot = Quat::from_rotation_y(PI * 0.5);
+    let mut lo = Vec3::splat(f32::MAX);
+    let mut hi = Vec3::splat(f32::MIN);
+    if let Some(VertexAttributeValues::Float32x3(p)) = m.attribute(Mesh::ATTRIBUTE_POSITION) {
+        for p in p {
+            let q = rot * Vec3::from(*p) * k;
+            lo = lo.min(q);
+            hi = hi.max(q);
+        }
+    }
+    let shift = Vec3::new(-(lo.x + hi.x) * 0.5, -lo.y + VS, -(lo.z + hi.z) * 0.5);
+    if let Some(VertexAttributeValues::Float32x3(p)) = m.attribute_mut(Mesh::ATTRIBUTE_POSITION) {
+        for p in p.iter_mut() {
+            *p = (rot * Vec3::from(*p) * k + shift).to_array();
+        }
+    }
+    if let Some(VertexAttributeValues::Float32x3(n)) = m.attribute_mut(Mesh::ATTRIBUTE_NORMAL) {
+        for n in n.iter_mut() {
+            *n = (rot * Vec3::from(*n)).to_array();
+        }
+    }
+    m
+}
+
+fn hash(a: f32, b: f32, c: f32) -> f32 {
+    let h = (a * 12.9898 + b * 78.233 + c * 37.719).sin() * 43_758.547;
+    h - h.floor()
+}
+
+/// Шар-комок: `c` центр, `r` радиусы, `bump` неровность, цвет по направлению от центра
+/// (единичный вектор), светлее сверху.
+fn ball(g: &mut Geo, c: Vec3, r: Vec3, bump: f32, seed: f32, col: impl Fn(Vec3) -> Rgb) {
+    g.surface(20, 14, true, |u, v| {
+        let th = u * TAU;
+        let ph = (v - 0.5) * PI;
+        let d = Vec3::new(ph.cos() * th.cos(), ph.sin(), ph.cos() * th.sin());
+        let wob = 1.0 + bump * ((th * 3.0 + seed).sin() * (ph * 2.0 + seed * 0.7).cos() + 0.5 * (th * 5.0 - seed).cos() * ph.cos());
+        (c + d * r * wob, shade(col(d), 0.86 + 0.14 * d.y))
+    });
+}
+
+/// Кристалл: шестигранный столбик от `base` вверх (или вниз), острие с гранями, цвет по высоте 0..1.
+fn crystal(g: &mut Geo, base: Vec3, h: f32, r: f32, up: bool, col: impl Fn(f32) -> Rgb) {
+    let prof = [(0.0, 0.0), (r * 0.9, 0.0), (r, 0.08), (r * 0.92, 0.62), (r * 0.35, 0.9), (0.0, 1.0)];
+    // Профиль всегда снизу вверх (иначе грани смотрят внутрь): вниз — от острия к основанию.
+    let mut prof: Vec<(f32, f32)> = prof.to_vec();
+    if !up {
+        prof.reverse();
+    }
+    let s = if up { 1.0 } else { -1.0 };
+    let pts: Vec<(f32, f32)> = prof.iter().map(|&(rr, t)| (rr, s * t * h)).collect();
+    let tops: Vec<f32> = prof.iter().map(|&(_, t)| t).collect();
+    g.lathe(base, &pts, 6, |k| col(tops[k]));
+}
+
+/// Ампула: стекло с жидкостью, горлышко, пробка.
+fn vial(g: &mut Geo, liquid: Rgb) {
+    let glass: Rgb = [0.85, 0.92, 0.98];
+    let light = mix(liquid, [1.0, 1.0, 1.0], 0.3);
+    g.lathe(Vec3::ZERO, &[(0.0, -0.2), (1.6, -0.1), (2.4, 1.0), (2.5, 2.4), (2.2, 3.6), (1.0, 4.6), (0.9, 6.0), (0.0, 6.0)], 18, |k| match k {
+        0..=2 => liquid,
+        3 => light,
+        _ => glass,
+    });
+    g.lathe(Vec3::ZERO, &[(0.0, 5.9), (1.1, 5.9), (1.2, 6.4), (1.1, 7.3), (0.0, 7.4)], 14, |_| [0.70, 0.48, 0.26]);
+}
+
+fn element(g: &mut Geo, n: u8) {
+    let k = crate::larbador::color(n);
+    let stone: Rgb = [0.46, 0.50, 0.56];
+    let mid = Vec3::Y * 2.5;
+    match n {
+        1 => ball(g, mid, Vec3::new(2.6, 2.3, 2.3), 0.12, 1.0, |d| if (d.x * 3.0 + d.y * 2.0).sin() > 0.55 && d.z < 0.2 { [0.25, 0.55, 1.0] } else { stone }),
+        2 => {
+            // Ступени висмута: три уменьшающихся рамки-уступа, плёнка разного цвета.
+            let film = [[0.85, 0.35, 0.75], [0.95, 0.75, 0.30], [0.30, 0.80, 0.75]];
+            for (i, c) in film.iter().enumerate() {
+                let w = 3.2 - i as f32 * 0.95;
+                let c = *c;
+                g.rbox_ex(Vec3::Y * (i as f32 * 1.6 + 0.8), Vec3::new(w, 0.8, w), 0.45, move |_, nn| if nn.y > 0.5 { mix(c, [1.0, 1.0, 1.0], 0.2) } else { c }, 0.0, None);
+            }
+        }
+        3 => ball(g, mid, Vec3::new(2.6, 2.4, 2.4), 0.14, 3.0, |d| if d.x < 0.0 && d.y > 0.3 { [1.0, 0.95, 0.55] } else { [1.0, 0.80, 0.22] }),
+        4 => {
+            // Натёк остриём вниз, светлый, с голубой каплей.
+            ball(g, Vec3::Y * 8.0, Vec3::new(2.3, 1.2, 2.3), 0.15, 4.0, |_| [0.55, 0.57, 0.60]);
+            crystal(g, Vec3::Y * 7.6, 7.0, 1.8, false, |t| mix([0.92, 0.90, 0.82], [0.78, 0.74, 0.64], t));
+            ball(g, Vec3::Y * 0.2, Vec3::new(0.6, 0.8, 0.6), 0.0, 0.0, |_| [0.45, 0.80, 0.95]);
+        }
+        5 => ball(g, mid, Vec3::new(2.7, 2.5, 2.5), 0.1, 5.0, |d| if (d.y * 9.0).sin() > 0.0 { [1.0, 0.70, 0.78] } else { [0.88, 0.42, 0.55] }),
+        6 => {
+            let flecks = [[0.30, 0.85, 0.55], [0.35, 0.55, 1.0], [1.0, 0.45, 0.40], [0.95, 0.80, 0.30], [0.75, 0.40, 0.95]];
+            ball(g, Vec3::Y * 2.3, Vec3::new(3.0, 2.2, 2.3), 0.08, 6.0, move |d| {
+                let h = hash((d.x * 4.0).floor(), (d.y * 4.0).floor(), (d.z * 4.0).floor());
+                let i = (h * 9.0) as usize;
+                if i < flecks.len() { flecks[i] } else { [0.90, 0.90, 0.94] }
+            });
+        }
+        7 => ball(g, Vec3::Y * 2.7, Vec3::splat(2.6), 0.0, 0.0, |d| if d.x < 0.0 && d.y > 0.3 { [1.0, 1.0, 1.0] } else { [0.80, 0.95, 1.0] }),
+        8 => ball(g, Vec3::Y * 1.5, Vec3::new(1.5, 1.3, 1.5), 0.05, 8.0, |d| if d.y > 0.2 && d.x < 0.0 { [0.62, 0.60, 0.74] } else { [0.36, 0.34, 0.46] }),
+        9 => ball(g, mid, Vec3::new(2.6, 2.3, 2.4), 0.16, 9.0, |d| if hash((d.x * 5.0).floor(), (d.y * 5.0).floor(), (d.z * 5.0).floor()) < 0.2 { [1.0, 0.85, 0.30] } else { [0.80, 0.28, 0.10] }),
+        10 => {
+            ball(g, mid, Vec3::new(2.5, 2.3, 2.4), 0.12, 10.0, |d| if d.y > 0.4 { [0.55, 0.72, 0.70] } else { [0.42, 0.58, 0.56] });
+            ball(g, Vec3::new(1.4, 4.9, -1.0), Vec3::new(0.6, 0.75, 0.6), 0.0, 0.0, |_| [0.45, 0.80, 0.95]);
+        }
+        11 => {
+            crystal(g, Vec3::ZERO, 7.0, 2.0, true, |t| mix([0.22, 0.62, 0.30], [0.55, 0.95, 0.55], t));
+            g.tube(Vec3::Y * 6.8, Vec3::Y * 8.6, 0.35, 0.3, 8, [0.30, 0.65, 0.25], None);
+            for s in [-1.0f32, 1.0] {
+                g.at(Transform::from_translation(Vec3::new(s * 0.9, 8.8, 0.0)).with_rotation(Quat::from_rotation_z(-s * 0.5)), |g| {
+                    ball(g, Vec3::ZERO, Vec3::new(1.0, 0.35, 0.6), 0.0, 0.0, |_| [0.45, 0.90, 0.35]);
+                });
+            }
+        }
+        12 => vial(g, k),
+        21 => {
+            // Банка с короной вокруг солнца: шире ампулы, внутри золотое кольцо и солнце.
+            let glass: Rgb = [0.85, 0.92, 0.98];
+            // Стекло просвечивает: посередине банки — свет солнца и золото короны.
+            g.lathe(Vec3::ZERO, &[(0.0, -0.2), (2.4, -0.1), (2.9, 0.8), (2.9, 1.9), (2.9, 3.0), (2.9, 4.1), (2.9, 5.0), (2.4, 5.8), (2.0, 6.2), (0.0, 6.2)], 18, |k| match k {
+                3 | 5 => mix(glass, [1.0, 0.62, 0.20], 0.55),
+                4 => mix(glass, [1.0, 0.95, 0.70], 0.6),
+                _ => glass,
+            });
+            ball(g, Vec3::Y * 3.0, Vec3::splat(1.0), 0.0, 0.0, |_| [1.0, 0.95, 0.70]);
+            let ring: Vec<Vec3> = (0..=16).map(|i| {
+                let a = i as f32 / 16.0 * TAU;
+                Vec3::new(a.cos() * 1.9, 3.0 + 0.3 * (a * 3.0).sin(), a.sin() * 1.9)
+            }).collect();
+            g.rope(&ring, 0.32, [1.0, 0.62, 0.20]);
+            g.lathe(Vec3::ZERO, &[(0.0, 6.1), (2.1, 6.1), (2.2, 6.7), (2.0, 7.3), (0.0, 7.4)], 16, |_| [0.70, 0.48, 0.26]);
+        }
+        13 => {
+            // Трёхгранная призма из стекла, грань переливается цветами «вне радуги».
+            let odd = [[0.95, 0.40, 0.80], [0.40, 0.95, 0.80], [0.80, 1.0, 0.35], [0.55, 0.40, 1.0]];
+            g.lathe(Vec3::ZERO, &[(0.0, 0.0), (3.0, 0.0), (3.2, 0.3), (3.2, 5.7), (3.0, 6.0), (0.0, 6.0)], 3, move |k| if (1..=4).contains(&k) { odd[k - 1] } else { [0.82, 0.90, 0.96] });
+        }
+        14 => ball(g, Vec3::Y * 2.5, Vec3::splat(2.5), 0.06, 14.0, |d| if d.x < -0.2 && d.y > 0.3 && d.z < -0.2 { [0.70, 0.68, 0.80] } else { [0.14, 0.13, 0.18] }),
+        15 => crystal(g, Vec3::ZERO, 8.0, 2.2, true, |t| if (0.25..0.55).contains(&t) { [1.0, 0.98, 0.70] } else { [0.98, 0.72, 0.30] }),
+        16 => {
+            // Жеода: серый шар, спереди (−Z) срез, внутри бирюзовые кристаллики.
+            g.surface(22, 14, true, |u, v| {
+                let th = u * TAU;
+                let ph = (v - 0.5) * PI;
+                let d = Vec3::new(ph.cos() * th.cos(), ph.sin(), ph.cos() * th.sin());
+                let mut p = d * 2.8;
+                p.z = p.z.max(-1.6);
+                let c = if p.z <= -1.59 { [0.35, 0.62, 0.60] } else { shade([0.50, 0.52, 0.55], 0.85 + 0.15 * d.y) };
+                (p + Vec3::Y * 2.8, c)
+            });
+            for i in 0..7 {
+                let a = i as f32 / 7.0 * TAU;
+                let r = if i == 0 { 0.0 } else { 1.1 };
+                let base = Vec3::new(a.cos() * r, 2.8 + a.sin() * r, -1.55);
+                g.at(Transform::from_translation(base).with_rotation(Quat::from_rotation_x(-PI * 0.5)), |g| {
+                    crystal(g, Vec3::ZERO, 0.9, 0.42, true, |t| mix([0.35, 0.70, 0.66], [0.62, 0.96, 0.88], t));
+                });
+            }
+        }
+        17 => {
+            // Росток-цветок с корешками.
+            ball(g, Vec3::Y * 2.3, Vec3::new(1.7, 1.2, 1.7), 0.1, 17.0, |_| [0.62, 0.42, 0.24]);
+            g.rope(&[Vec3::Y * 1.2, Vec3::new(-0.8, 0.0, 0.2), Vec3::new(-1.6, -1.4, 0.0)], 0.3, [0.85, 0.75, 0.55]);
+            g.rope(&[Vec3::new(0.3, 1.2, 0.0), Vec3::new(1.0, 0.0, 0.3), Vec3::new(1.6, -1.3, 0.5)], 0.3, [0.85, 0.75, 0.55]);
+            g.tube(Vec3::Y * 3.4, Vec3::Y * 6.8, 0.35, 0.3, 8, [0.30, 0.65, 0.25], None);
+            for i in 0..5 {
+                let a = i as f32 / 5.0 * TAU;
+                let o = Vec3::new(a.cos(), 0.0, a.sin()) * 0.9;
+                g.at(Transform::from_translation(Vec3::Y * 7.5 + o).with_rotation(Quat::from_rotation_y(-a)), |g| {
+                    ball(g, Vec3::ZERO, Vec3::new(0.9, 0.35, 0.6), 0.0, 0.0, |_| [0.95, 0.50, 0.70]);
+                });
+            }
+            ball(g, Vec3::Y * 7.6, Vec3::splat(0.55), 0.0, 0.0, |_| [1.0, 0.85, 0.30]);
+        }
+        18 => ball(g, mid, Vec3::new(2.7, 2.5, 2.5), 0.13, 18.0, |d| if d.y > 0.3 && d.x < 0.0 { [0.50, 0.32, 0.72] } else { [0.30, 0.17, 0.46] }),
+        19 => {
+            let bands = [[0.40, 0.95, 0.55], [0.35, 0.85, 0.85], [0.55, 0.50, 1.0], [0.85, 0.45, 0.90]];
+            crystal(g, Vec3::ZERO, 8.0, 2.0, true, move |t| bands[((t * 3.99) as usize).min(3)]);
+        }
+        20 => crystal(g, Vec3::ZERO, 7.0, 2.0, true, |t| mix([0.07, 0.09, 0.15], [0.25, 0.38, 0.62], t)),
+        22 => {
+            ball(g, Vec3::Y * 8.0, Vec3::new(2.1, 1.1, 2.1), 0.15, 22.0, |_| [0.12, 0.12, 0.14]);
+            crystal(g, Vec3::Y * 7.6, 7.0, 1.8, false, |t| if t > 0.7 { [0.45, 0.95, 1.0] } else { mix([0.10, 0.17, 0.34], [0.18, 0.28, 0.50], t) });
+        }
+        23 => ball(g, mid, Vec3::new(3.0, 2.5, 2.5), 0.1, 23.0, |d| {
+            if hash((d.x * 5.0).floor(), (d.y * 5.0).floor(), (d.z * 5.0).floor()) < 0.16 {
+                [0.70, 0.30, 0.40]
+            } else if d.y > 0.4 {
+                [1.0, 0.75, 0.80]
+            } else {
+                [0.92, 0.55, 0.62]
+            }
+        }),
+        24 => ball(g, Vec3::Y * 2.7, Vec3::splat(2.6), 0.0, 0.0, |d| {
+            if d.y > 0.35 {
+                [0.35, 0.25, 0.70]
+            } else if d.y > -0.25 {
+                [0.80, 0.40, 0.70]
+            } else {
+                [1.0, 0.60, 0.35]
+            }
+        }),
+        25 | 26 => {
+            // Пушистый комочек с ушками и глазками (глаза спереди, −Z).
+            let fur: Rgb = if n == 25 { [0.95, 0.72, 0.35] } else { [0.96, 0.96, 0.94] };
+            ball(g, Vec3::Y * 2.7, Vec3::new(2.8, 2.6, 2.7), 0.05, n as f32, move |_| fur);
+            for x in [-1.8f32, 1.8] {
+                ball(g, Vec3::new(x, 5.0, 0.0), Vec3::new(0.8, 1.1, 0.6), 0.0, 0.0, move |_| fur);
+                ball(g, Vec3::new(x * 0.5, 3.2, -2.55), Vec3::new(0.35, 0.45, 0.2), 0.0, 0.0, |_| [0.08, 0.07, 0.06]);
+            }
+        }
+        _ => vial(g, k),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn smooth_items_have_no_nan_and_are_sized() {
+        let mut items: Vec<Item> = (1..=26).map(Item::Element).collect();
+        items.push(Item::SnailShell);
+        for it in items {
+            let m = mesh(it).expect("гладкая модель");
+            let Some(VertexAttributeValues::Float32x3(p)) = m.attribute(Mesh::ATTRIBUTE_POSITION) else { panic!() };
+            assert!(!p.is_empty());
+            let (mut lo, mut hi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
+            for p in p {
+                let v = Vec3::from(*p);
+                assert!(v.is_finite(), "{it:?}: NaN");
+                lo = lo.min(v);
+                hi = hi.max(v);
+            }
+            let size = (hi - lo).max_element();
+            assert!((0.04..0.3).contains(&size), "{it:?}: размер {size}");
+        }
+    }
+
+    /// Выгрузка всех гладких предметов в текст (для просмотра): `DREAMORE_DUMP=файл cargo test dump_smooth_items -- --ignored`.
+    #[test]
+    #[ignore]
+    fn dump_smooth_items() {
+        use std::fmt::Write;
+        let mut items: Vec<Item> = (1..=26).map(Item::Element).collect();
+        items.push(Item::SnailShell);
+        items.extend(crate::nature::flowers::Species::ALL.map(Item::Flower));
+        let mut out = String::new();
+        for (k, it) in items.into_iter().enumerate() {
+            let m = mesh(it).unwrap();
+            let Some(VertexAttributeValues::Float32x3(p)) = m.attribute(Mesh::ATTRIBUTE_POSITION) else { panic!() };
+            let Some(VertexAttributeValues::Float32x4(c)) = m.attribute(Mesh::ATTRIBUTE_COLOR) else { panic!() };
+            let Some(bevy::mesh::Indices::U32(i)) = m.indices() else { panic!() };
+            writeln!(out, "item {k} {it:?}").unwrap();
+            for t in i.chunks(3) {
+                let v: Vec<String> = t.iter().map(|&j| format!("{} {} {} {} {} {}", p[j as usize][0], p[j as usize][1], p[j as usize][2], c[j as usize][0], c[j as usize][1], c[j as usize][2])).collect();
+                writeln!(out, "t {}", v.join(" ")).unwrap();
+            }
+        }
+        // Живая улитка: тело и раковина вместе (посадка раковины).
+        let (a, b, c) = crate::critters::snail::SHELL_COLORS[0];
+        let mut snail = crate::critters::snail::body_geo([0.52, 0.47, 0.40], [0.70, 0.65, 0.56]).build();
+        snail.merge(&crate::critters::snail::shell_geo(a, b, c).build()).unwrap();
+        let m = snail;
+        let Some(VertexAttributeValues::Float32x3(p)) = m.attribute(Mesh::ATTRIBUTE_POSITION) else { panic!() };
+        let Some(VertexAttributeValues::Float32x4(c)) = m.attribute(Mesh::ATTRIBUTE_COLOR) else { panic!() };
+        let Some(bevy::mesh::Indices::U32(i)) = m.indices() else { panic!() };
+        writeln!(out, "item 99 LiveSnail").unwrap();
+        for t in i.chunks(3) {
+            let v: Vec<String> = t.iter().map(|&j| format!("{} {} {} {} {} {}", p[j as usize][0], p[j as usize][1], p[j as usize][2], c[j as usize][0], c[j as usize][1], c[j as usize][2])).collect();
+            writeln!(out, "t {}", v.join(" ")).unwrap();
+        }
+        std::fs::write(std::env::var("DREAMORE_DUMP").unwrap(), out).unwrap();
+    }
+}

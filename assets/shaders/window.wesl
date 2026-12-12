@@ -140,7 +140,17 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
             uv = in.uv;
         }
         var rim = uv.x <= -5.0;
-        if (!rim) {
+        if (uv.x > 15.0) {
+            // Полное стекло: биты соседей по краям (chunk_mesh::glass_joins) — там рамы нет.
+            let k = floor(uv.x / 20.0);
+            let bits = i32(k) - 1;
+            let x = uv.x - k * 20.0;
+            let dens = 14.0;
+            let last = i32(dens) - 1;
+            let tt = clamp(vec2<i32>(floor(vec2<f32>(x, uv.y) * dens)), vec2<i32>(0), vec2<i32>(last));
+            rim = (tt.x == 0 && (bits & 1) == 0) || (tt.x == last && (bits & 2) == 0)
+                || (tt.y == 0 && (bits & 4) == 0) || (tt.y == last && (bits & 8) == 0);
+        } else if (!rim) {
             let dens = 14.0;
             let no_sides = uv.x > 5.0;
             let x = select(uv.x, uv.x - 10.0, no_sides);
@@ -187,8 +197,12 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     // Отражение неба по Френелю (у стекла слабее, чем у воды).
     let r = reflect(-v, nn);
     let cos_v = max(dot(nn, v), 0.0);
-    let fresnel = 0.06 + 0.94 * pow(1.0 - cos_v, 5.0);
-    col = mix(col, sky_dir(r, light) * light, clamp(fresnel * 0.6, 0.0, 1.0));
+    var fresnel = 0.06 + 0.94 * pow(1.0 - cos_v, 5.0);
+    if (mode == 3) {
+        // Стекло построек отражает заметнее: без этого оно выглядело дыркой (правки 2026-12-12c).
+        fresnel = 0.16 + 0.84 * pow(1.0 - cos_v, 3.0);
+    }
+    col = mix(col, sky_dir(r, light) * light, clamp(fresnel * 0.75, 0.0, 1.0));
 
     // Солнечный блик: узкий яркий и широкий мягкий.
     let L = normalize(glass.sun.xyz);
@@ -203,6 +217,12 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     // Слабые, чтобы не закрывали то, что за стеклом.
     let band = select(0.0, 1.0, s < 0.035) + select(0.0, 0.6, s > 0.07 && s < 0.085);
     col = mix(col, vec3<f32>(1.0), band * 0.12 * light);
+    if (mode == 3) {
+        // Блики на стекле построек: две косые светлые черты, чуть плывут от взгляда.
+        let g2 = fract((q.x + q.y) * 0.42 + dot(v, side) * 0.35 + dot(v, up) * 0.2);
+        let glint = select(0.0, 1.0, g2 > 0.10 && g2 < 0.16) + select(0.0, 0.7, g2 > 0.20 && g2 < 0.225);
+        col = mix(col, vec3<f32>(1.0, 1.0, 0.98), glint * 0.32 * mix(0.35, 1.0, light));
+    }
 
     // Туман как у остального мира.
     let fk = clamp((dist - glass.sky.y) / (glass.sky.z - glass.sky.y), 0.0, 1.0);

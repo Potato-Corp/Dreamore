@@ -306,10 +306,12 @@ pub fn thatch_roof(half: f32, eave: f32, rise: f32) -> (Mesh, Mesh) {
             nrm.push(n.to_array());
             uv.push(tris[i].1);
         }
-        // Бахрома: вертикальная полоса под карнизом, чуть наружу.
-        let out = Vec3::new(n.x, 0.0, n.z).normalize_or(Vec3::Z) * 0.04;
-        let (a2, b2) = (a + out, b + out);
-        let q = [a2, b2, b2 - Vec3::Y * fringe, a2 - Vec3::Y * fringe];
+        // Бахрома: полоса под карнизом. Верх заходит под скат (внутрь и вверх) — раньше между краем
+        // крыши и бахромой оставалась щель в 4 см, снизу в неё светило небо (правки 2026-12-12c).
+        let flat = Vec3::new(n.x, 0.0, n.z).normalize_or(Vec3::Z);
+        let up = Vec3::Y * 0.05 - flat * 0.05;
+        let down = flat * 0.05 - Vec3::Y * fringe;
+        let q = [a + up, b + up, b + down, a + down];
         let quv = [[0.0, 0.0], [w, 0.0], [w, 1.0], [0.0, 1.0]];
         for i in [0, 1, 2, 0, 2, 3] {
             fpos.push(q[i].to_array());
@@ -359,7 +361,8 @@ pub fn thatch_texture(fringe: bool) -> Image {
             }
             // Бахрома: длина каждой пряди своя, ниже — прозрачно.
             let alpha = if fringe {
-                let len = 14 + (hash(x / 2, 3, 9) % 18) as i32;
+                // Пряди ровнее: длина меняется плавно, без редких длинных «зубьев».
+                let len = 22 + (hash(x, 3, 9) % 4) as i32 + (hash(x / 3, 5, 9) % 5) as i32;
                 if y < len { 255 } else { 0 }
             } else {
                 255

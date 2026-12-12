@@ -21,8 +21,8 @@ use bevy::ui::{FocusPolicy, RelativeCursorPosition};
 
 const SEEN_FILE: &str = "epilepsy_warning_seen";
 const RED: Color = Color::srgb(0.90, 0.08, 0.08);
-/// Громкость белого шума (0..1).
-const NOISE_VOLUME: f32 = 0.12;
+/// Громкость белого шума (0..1). Правки 2026-12-12c: «сильно тише» (было 0,12).
+const NOISE_VOLUME: f32 = 0.03;
 const RED_DARK: Color = Color::srgb(0.30, 0.0, 0.0);
 /// Шрифт экрана: пиксельный Monocraft (OFL, `assets/fonts/Monocraft-OFL.txt`).
 const FONT: &[u8] = include_bytes!("../assets/fonts/Monocraft.ttf");

@@ -593,6 +593,19 @@ pub struct PlayerDied {
 
 pub struct DeathPlugin;
 
+/// Чёрный экран, терминал и вопрос REVIVE (и при смерти, и при создании мира): все звуки мира молчат
+/// (правки 2026-12-12c, этап E: «терминал изолирован от всех сторонних звуков»). Ставит `hush_sync`.
+static HUSH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Идёт терминал: звуки, петли, пластинки и песня нубов заглушены.
+pub fn hushed() -> bool {
+    HUSH.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+fn hush_sync(state: Res<DeathState>) {
+    HUSH.store(state.hide_hud(), std::sync::atomic::Ordering::Relaxed);
+}
+
 impl Plugin for DeathPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<DeathState>()
@@ -608,7 +621,7 @@ impl Plugin for DeathPlugin {
             .add_systems(
                 Update,
                 (
-                    (abort, commands_in, trigger, on_died, drive).chain().after(SurvivalSystems),
+                    (abort, commands_in, trigger, on_died, drive, hush_sync).chain().after(SurvivalSystems),
                     (impact, camera).chain().in_set(CameraOffsets).after(PlayerSystems::Camera),
                     (layers, terminal, edge_flash, letters, free_cursor).chain(),
                     (waypoint_sync, waypoint_beam, waypoint_mark, temp_beams).chain(),

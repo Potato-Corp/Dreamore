@@ -58,6 +58,13 @@ const LADDER_HALF: f32 = 0.26;
 pub const NOOB_CRATE: Vec3 = Vec3::new(0.9, RIGHT.0.y + RIGHT.1.y + 0.03, -3.9);
 const TOP: (Vec3, Vec3, f32) = (Vec3::new(6.5, 14.1, -6.8), Vec3::new(2.5, 1.8, 2.5), 0.9);
 const ANNEX: (Vec3, Vec3, f32) = (Vec3::new(-9.3, 5.0, -3.9), Vec3::new(1.7, 2.5, 2.3), 0.7);
+/// Точка (в осях постройки) внутри корпуса: нижний этаж или один из верхних блоков.
+/// Для песни у ящика с нубами (`sector::tacos`): внутри её не слышно.
+pub fn indoors(l: Vec3) -> bool {
+    let in_box = |c: Vec3, h: Vec3| (l - c).abs().cmple(h).all();
+    in_box(Vec3::new(0.0, (FLOOR + WALL_H) * 0.5, 0.0), Vec3::new(HX, (WALL_H - FLOOR) * 0.5 + 0.3, HZ))
+        || [LEFT, RIGHT, TOP, ANNEX].iter().any(|(c, h, _)| in_box(*c, *h))
+}
 /// Голубое стекло окон (как на рисунке).
 const SKY_GLASS: Rgb = [0.50, 0.78, 0.90];
 

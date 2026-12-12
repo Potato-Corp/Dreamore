@@ -756,9 +756,9 @@ fn setup(
                     .with_rotation(rest_rotation(item))
                     .with_scale(Vec3::splat(scale))
             };
-            // Минерал рисует `HeldGem`, фонарь и факел — `qol::held_light`; у модели руки — невидимая крошка.
+            // Минерал рисует `HeldGem`, фонарь, факел и цветок — `qol::held_light`; у модели руки — невидимая крошка.
             let mesh = match item {
-                Item::Ore(_) | Item::Lamp | Item::Torch => Mesh::from(Cuboid::new(1e-4, 1e-4, 1e-4)),
+                Item::Ore(_) | Item::Lamp | Item::Torch | Item::Flower(_) => Mesh::from(Cuboid::new(1e-4, 1e-4, 1e-4)),
                 _ => models::item(item),
             };
             (item, (meshes.add(mesh), tf))
@@ -998,7 +998,7 @@ fn animate(
     if eat.refill && !eat.active() && st.away.x > 0.85 {
         eat.reset();
     }
-    let target_away = if st.shown != Some(want) || want.is_none() || carry.0.is_some() || eat.refill {
+    let target_away = if st.shown != Some(want) || want.is_none() || carry.0.is_some() || eat.refill || crate::picture::viewing() {
         // Несёт предмет с земли — инструмент опущен.
         1.0
     } else {

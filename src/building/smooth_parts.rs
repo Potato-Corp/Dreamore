@@ -29,11 +29,23 @@ const BRASS: Rgb = [0.85, 0.66, 0.24];
 
 /// Фонарь на цепи (клетка 16 кубиков, верх клетки — точка подвеса): цепь, крышка, четыре прута,
 /// латунное дно. `offset` — где угол клетки (как у кубиковой модели).
-pub fn lamp(offset: Vec3, unit: f32) -> Mesh {
+/// `chain` — подвесная (цепь вверх); без неё фонарь стоит на полу, сверху ручка-дужка.
+pub fn lamp(offset: Vec3, unit: f32, chain: bool) -> Mesh {
     in_cells(offset, unit, |g| {
         let c = Vec3::new(8.0, 0.0, 8.0);
+        // Свеча внутри (правки 2026-12-12c: вместо светящегося овала — настоящий источник света).
+        g.lathe(c, &[(0.0, 3.1), (1.05, 3.1), (1.05, 5.6), (0.85, 5.95), (0.0, 6.0)], 14, |_| [0.93, 0.88, 0.76]);
+        g.tube(c + Vec3::Y * 5.9, c + Vec3::Y * 6.5, 0.12, 0.1, 6, [0.12, 0.1, 0.08], None);
+        if !chain {
+            // Дужка-ручка.
+            let pts: Vec<Vec3> = (0..=12).map(|i| {
+                let a = i as f32 / 12.0 * PI;
+                c + Vec3::new(a.cos() * 2.2, 12.0 + a.sin() * 2.2, 0.0)
+            }).collect();
+            g.rope(&pts, 0.22, IRON);
+        }
         // Цепь звеньями.
-        for k in 0..5 {
+        for k in 0..if chain { 5 } else { 0 } {
             let mid = c + Vec3::Y * (15.5 - k as f32);
             let turn = if k % 2 == 0 { 0.0 } else { FRAC_PI_2 };
             let pts: Vec<Vec3> = (0..=10).map(|i| {
@@ -53,11 +65,11 @@ pub fn lamp(offset: Vec3, unit: f32) -> Mesh {
     .build()
 }
 
-/// Светящееся стекло фонаря-мебели (без света сцены).
+/// Пламя свечи фонаря-мебели: капля, ярче белого (свечение — блумом камеры, без колец).
 pub fn lamp_glow(offset: Vec3, unit: f32) -> Mesh {
     in_cells(offset, unit, |g| {
-        let warm = [1.0, 0.84, 0.52];
-        g.lathe(Vec3::new(8.0, 0.0, 8.0), &[(0.0, 3.0), (2.4, 3.0), (2.85, 4.5), (2.95, 6.5), (2.6, 8.6), (1.6, 9.6), (0.0, 9.8)], 16, |k| if k >= 4 { [0.95, 0.70, 0.36] } else { warm });
+        let c = Vec3::new(8.0, 0.0, 8.0);
+        g.lathe(c, &[(0.0, 6.3), (0.38, 6.55), (0.55, 7.0), (0.45, 7.6), (0.22, 8.2), (0.0, 8.7)], 12, |k| if k <= 1 { [1.0, 0.55, 0.18] } else { [1.0, 0.86, 0.55] });
     })
     .build()
 }
@@ -333,7 +345,7 @@ mod tests {
     fn smooth_building_parts_are_valid() {
         let o = Vec3::ZERO;
         let u = 0.056;
-        let meshes = [lamp(o, u), lamp_glow(o, u), locksmith(o, u), kiln(o, u), kiln_embers(o, u), door(o, u, true, [0.47, 0.31, 0.17], [[0.76, 0.56, 0.33], [0.62, 0.43, 0.24]]), trapdoor(o, u, [0.47, 0.31, 0.17], [[0.76, 0.56, 0.33], [0.62, 0.43, 0.24]])];
+        let meshes = [lamp(o, u, true), lamp(o, u, false), lamp_glow(o, u), locksmith(o, u), kiln(o, u), kiln_embers(o, u), door(o, u, true, [0.47, 0.31, 0.17], [[0.76, 0.56, 0.33], [0.62, 0.43, 0.24]]), trapdoor(o, u, [0.47, 0.31, 0.17], [[0.76, 0.56, 0.33], [0.62, 0.43, 0.24]])];
         for (i, m) in meshes.iter().enumerate() {
             let Some(bevy::mesh::VertexAttributeValues::Float32x3(p)) = m.attribute(Mesh::ATTRIBUTE_POSITION) else { panic!("{i}") };
             assert!(!p.is_empty() && p.iter().flatten().all(|v| v.is_finite()), "{i}");

@@ -151,7 +151,18 @@ impl Plugin for RecordsPlugin {
         app.init_resource::<RecordOn>()
             .add_message::<UseTurntable>()
             .add_systems(Startup, setup)
-            .add_systems(Update, (furnish, command, use_turntable, sounds, animate).chain());
+            .add_systems(Update, (furnish, command, use_turntable, sounds, animate, unstack).chain());
+    }
+}
+
+/// Стопки пластинок из старых сохранений — по одной в клетку (в инвентаре и открытом сундуке).
+fn unstack(mut inv: ResMut<crate::inventory::Inventory>, mut chest: ResMut<crate::inventory::ChestView>) {
+    use crate::inventory::{over_stacked, unstack_over};
+    if over_stacked(&inv.slots) {
+        unstack_over(&mut inv.slots);
+    }
+    if over_stacked(&chest.slots) {
+        unstack_over(&mut chest.slots);
     }
 }
 
@@ -343,6 +354,8 @@ fn sounds(
 ) {
     let me = player.single().map(|t| t.translation).ok();
     let level = match *screen {
+        // Терминал смерти или создания мира: пластинка не слышна.
+        _ if crate::death_system::hushed() => 0.0,
         Screen::Playing => 1.0,
         Screen::Pause | Screen::Settings => 0.5,
         _ => 0.0,

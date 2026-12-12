@@ -9,10 +9,11 @@ import bevy_core_pipeline::fullscreen_vertex_shader::FullscreenVertexOutput;
 
 // Ближняя плоскость камеры мира (PerspectiveProjection по умолчанию), глубина обратная.
 const NEAR: f32 = 0.1;
-// Ближе стольких метров — блок 2×2, 3×3, 4×4.
-const D2: f32 = 2.4;
-const D3: f32 = 1.4;
-const D4: f32 = 0.8;
+// Ближе стольких метров — блок 2×2, 3×3, 4×4. Правки 2026-12-12c: сильнее на средней дальности
+// (было 2,4 / 1,4 / 0,8 м — в паре метров от предмета он выглядел «буквально круглым»).
+const D2: f32 = 7.0;
+const D3: f32 = 3.6;
+const D4: f32 = 1.7;
 
 fn dist(p: vec2<i32>) -> f32 {
     let d = textureLoad(depth, p, 0);

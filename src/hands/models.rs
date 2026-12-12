@@ -3,6 +3,7 @@
 //! Рукоять 2×2 клетки вокруг хвата: клетки x и z от −1 до 0.
 //! Рука в стиле R6: один прямой блок от плеча (начало координат) вдоль −Z, кулак на конце.
 
+mod element_smooth;
 mod element_vox;
 
 use super::geo::{Rgb, mix};
@@ -95,7 +96,7 @@ pub fn item(item: Item) -> Mesh {
 
 /// Модель с частями с наковальни: лезвие и рукоять цвета своего материала.
 pub fn item_with(item: Item, parts: [u8; 3]) -> Mesh {
-    mesh_of(&item_vox(item, parts))
+    element_smooth::mesh(item).unwrap_or_else(|| mesh_of(&item_vox(item, parts)))
 }
 
 /// Меш клеток предмета.

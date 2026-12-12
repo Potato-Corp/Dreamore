@@ -256,20 +256,20 @@ fn detect(
         return;
     };
     let (prev_feet, ripple_timer) = &mut *state;
-    // Без моря в этой клетке (яма на суше) воды нет: ни всплесков, ни кругов.
-    let feet = if crate::water::is_sea(tf.translation.x, tf.translation.z) {
-        tf.translation.y
-    } else {
-        WATER_Y + 50.0
-    };
+    // Без воды в этой клетке (яма на суше) ни всплесков, ни кругов. Вода — море или
+    // речка и пруд Янтарного леса (правки 2026-12-12c, этап D: «у воды НЕТ всплеска»);
+    // высота ног считается от её уровня, так `prev > 0 && feet <= 0` — вход в воду.
+    let level = crate::water::surface_level(tf.translation.x, tf.translation.z);
+    let feet = level.map_or(50.0, |l| tf.translation.y - l);
+    let level = level.unwrap_or(WATER_Y);
     let light = 0.2 + 0.8 * sky.day;
-    let at = Vec3::new(tf.translation.x, WATER_Y - 0.1, tf.translation.z);
+    let at = Vec3::new(tf.translation.x, level - 0.1, tf.translation.z);
 
     // Всплеск: ноги только что ушли под воду, и падали быстро.
     let mut todo = std::mem::take(&mut requests.0);
     if let Some(prev) = *prev_feet
-        && prev > WATER_Y
-        && feet <= WATER_Y
+        && prev > 0.0
+        && feet <= 0.0
         && -p.velocity.y > SPLASH_MIN_SPEED
     {
         todo.push((at, (-p.velocity.y / 12.0).clamp(0.7, 1.4)));
@@ -328,7 +328,7 @@ fn detect(
 
     // Круги: ноги в воде, голова над водой (или у самой поверхности), игрок движется.
     let head = feet + 1.8;
-    let wading = feet < WATER_Y && head > WATER_Y - 0.3;
+    let wading = feet < 0.0 && head > -0.3;
     let moving = Vec2::new(p.velocity.x, p.velocity.z).length() > 1.0;
     *ripple_timer -= time.delta_secs();
     if wading && moving && *ripple_timer <= 0.0 {
@@ -365,7 +365,10 @@ fn animate_drops(
     for (e, mut d, mut tf) in &mut drops {
         d.velocity.y -= DROP_GRAVITY * dt;
         tf.translation += d.velocity * dt;
-        if crate::water::depth_at(tf.translation) > 0.0 && d.velocity.y < 0.0 {
+        let q = tf.translation;
+        // Капля ушла под воду (море, пруд, речка) или в землю у берега.
+        let under = crate::water::depth_at(q) > 0.0 || crate::water::surface_level(q.x, q.z).is_some_and(|l| q.y < l);
+        if d.velocity.y < 0.0 && (under || q.y < crate::world::terrain::surface_y(q.x, q.z) || q.y < -200.0) {
             commands.entity(e).despawn();
         }
     }

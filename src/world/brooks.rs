@@ -18,8 +18,12 @@ use std::sync::RwLock;
 
 /// Клетка поиска, м: в ней список речек и прудов, которые до неё дотягиваются.
 const CELL: f32 = 16.0;
-/// Вода чуть ниже кромки берега: так берег не мерцает с водой.
-const LIP: f32 = 0.12;
+/// Кромка берега над водой, м (правки 2026-12-12c, этап D: «вода клеится к поверхности»).
+/// С 0,12 м и плавным дном вода сходила на нет плёнкой по песку; теперь у воды есть край.
+const LIP: f32 = 0.3;
+/// Крутизна дна: доля глубины `1 − t^BOWL` от середины к кромке. Дно ровное почти до берега
+/// и круто поднимается у кромки, поэтому у самой воды уже ~0,25 м глубины.
+const BOWL: i32 = 4;
 /// Ширина песчаной полосы вокруг воды, м.
 const SAND: f32 = 2.5;
 /// Дальше этого от кромки воды рельеф уже не трогается (берег + запас на крутом склоне).
@@ -163,7 +167,7 @@ fn build(seed: u32) -> Brooks {
                 continue;
             }
             let phase = [rand(4, i), rand(5, i), rand(6, i)].map(|v| v * std::f32::consts::TAU);
-            b.ponds.push(Pond { c, r, level: lo - 0.25, depth: 0.8 + rand(7, i) * 0.5, phase });
+            b.ponds.push(Pond { c, r, level: lo - 0.45, depth: 0.9 + rand(7, i) * 0.5, phase });
         }
     }
     // Речки: от пруда вверх по склону до родника, потом разворачиваем, чтобы текли к пруду.
@@ -239,7 +243,7 @@ fn river_to(ponds: &[Pond], pi: usize, id: u32) -> Option<River> {
     for i in 0..n {
         let side = if i + 1 < n { (pts[i + 1] - pts[i]).perp().normalize_or(Vec2::X) } else { (pts[i] - pts[i - 1]).perp().normalize_or(Vec2::X) };
         let low = base(pts[i]).min(base(pts[i] + side * w[i])).min(base(pts[i] - side * w[i]));
-        last = last.min(low - 0.3);
+        last = last.min(low - 0.4);
         level.push(last.max(pond.level));
     }
     // У пруда уровень плавно сходится с прудом.
@@ -297,7 +301,7 @@ pub fn carve(x: f32, z: f32, h: f32) -> f32 {
             // Чем выше земля над водой, тем шире склон берега.
             let bank = SAND + 0.6 * (h - hit.level).clamp(0.0, 6.0);
             let v = if hit.edge < 0.0 {
-                hit.level + LIP - (hit.depth + LIP) * (1.0 - hit.t * hit.t)
+                hit.level + LIP - (hit.depth + LIP) * (1.0 - hit.t.powi(BOWL))
             } else if hit.edge < bank {
                 let k = smooth(hit.edge / bank);
                 hit.level + LIP + (h - hit.level - LIP) * k

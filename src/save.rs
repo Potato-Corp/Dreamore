@@ -321,7 +321,9 @@ pub(crate) fn stack_from(words: &[&str]) -> Option<Stack> {
     }
     let wear = words.get(2).and_then(|w| w.parse::<u16>().ok()).unwrap_or(0);
     let mods = crate::inventory::Mods::from_words(item, words.get(3..).unwrap_or(&[]));
-    let mut s = Stack { mods, ..Stack::new(item, n.min(item.max_stack())) };
+    // Пластинки раньше стакались до 16: не теряем их, лишнее разложит `records::unstack`.
+    let cap = if matches!(item, Item::Record(_)) { 16 } else { item.max_stack() };
+    let mut s = Stack { mods, ..Stack::new(item, n.min(cap)) };
     s.wear = s.max_wear().map_or(0, |m| wear.min(m.saturating_sub(1)));
     Some(s)
 }
@@ -535,7 +537,7 @@ impl SaveData {
                 "part" => d.building.push(v.to_string()),
                 "placed" => {
                     if let [id, x, y, z, yaw] = parts[..]
-                        && let Some(item) = Item::from_id(id).filter(|i| i.station())
+                        && let Some(item) = Item::from_id(id).filter(|i| i.placeable())
                         && let (Ok(x), Ok(y), Ok(z), Ok(yaw)) = (x.parse(), y.parse(), z.parse(), yaw.parse())
                     {
                         d.placed.push((item, Vec3::new(x, y, z), yaw));
@@ -1234,7 +1236,7 @@ fn gather(world: &mut World, meta: Meta) -> SaveData {
         if let Some(c) = fire {
             fires.push((placed.len(), time + c.fire.fuel, crate::qol::campfire::Fire { fuel: 0.0, ..c.fire.clone() }));
         }
-        let yaw = if p.item == Item::Torch { crate::qol::torch::saved_yaw(tf.rotation) } else { tf.rotation.to_euler(EulerRot::YXZ).0 };
+        let yaw = crate::craft::saved_yaw(p.item, tf.rotation);
         placed.push((p.item, tf.translation, yaw));
     }
     let mine = crate::camp::underground::snapshot(world);

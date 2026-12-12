@@ -179,6 +179,12 @@ pub fn gazebo_ceiling(p: Vec3) -> Option<f32> {
     (off.abs().max_element() < GAZEBO_HALF && p.y > mine::MINE_TOP).then(|| layout::get().level + roof_height(off))
 }
 
+/// Точка внутри пола беседки (для постройки мебели на нём).
+pub fn in_gazebo_deck(p: Vec3) -> bool {
+    let level = layout::get().level;
+    (p.xz() - GAZEBO).abs().max_element() < GAZEBO_HALF && p.y < level + layout::DECK && p.y > level - 0.6
+}
+
 /// E по фонарю беседки — снять его.
 fn take_lamp(
     mut commands: Commands,
@@ -398,13 +404,15 @@ pub fn build_camp(
     // Фонарь под крышей.
     let (body, core, light) = models::lantern_hanging(LAMP_CHAIN);
     let lamp = lantern(&mut commands, &mut meshes, &smat, &glow, body, core, at(GAZEBO, roof_height(Vec2::ZERO)), light);
-    commands.entity(lamp).insert(CampLamp);
+    commands.entity(lamp).insert((CampLamp, crate::qol::lamp_swing::Swing::new((LAMP_CHAIN as f32 + 2.5) * VOX)));
 
     // Стоянка со стогами: два стога, фонарь на столбе (верстак и сундук ставит `give_kit`).
     for (k, off) in [Vec2::new(-1.7, 0.4), Vec2::new(1.6, 0.9)].into_iter().enumerate() {
         let p = l.hay + rot(off, l.hay_yaw);
         let id = spawn_s(&mut commands, &mut meshes, models::haystack(k as i32 + l.hay.x as i32), at(p, -0.1), l.hay_yaw + k as f32);
-        let obstacle = obstacles.add_circle(p, 1.25);
+        // Стог купольный, ~2,75 м: широкий низ и узкая макушка, выше — воздух.
+        let base = y - 0.1;
+        let obstacle = obstacles.add_mound(p, &[(1.25, base + 1.5), (1.0, base + 2.2), (0.6, base + 2.75)]);
         commands.entity(id).insert(Haystack { k: k as u8, hp: HAY_HP, obstacle });
     }
     let post = l.hay + rot(Vec2::new(-0.2, 2.6), l.hay_yaw);

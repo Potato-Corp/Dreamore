@@ -36,8 +36,9 @@ use std::f32::consts::{PI, TAU};
 // ---------- Числа ----------
 
 /// Шанс улья на пальме и на клёне.
-const HIVE_CHANCE_PALM: f32 = 0.04;
-const HIVE_CHANCE_MAPLE: f32 = 0.10;
+/// Своих роёв у полянок нет (пчёлы — только где улей, правки 2026-12-12c), поэтому ульев больше.
+const HIVE_CHANCE_PALM: f32 = 0.07;
+const HIVE_CHANCE_MAPLE: f32 = 0.16;
 /// Рой появляется ближе, пропадает дальше, м.
 const SWARM_NEAR: f32 = 40.0;
 const SWARM_FAR: f32 = 60.0;
@@ -823,8 +824,8 @@ mod tests {
         let _lock = terrain::lock_seed(0);
         let palms = (0..10_000u64).filter(|k| hive_roll(*k, false)).count();
         let maples = (0..10_000u64).filter(|k| hive_roll(*k, true)).count();
-        assert!((300..500).contains(&palms), "пальмы: {palms}");
-        assert!((850..1150).contains(&maples), "клёны: {maples}");
+        assert!((580..820).contains(&palms), "пальмы: {palms}");
+        assert!((1450..1750).contains(&maples), "клёны: {maples}");
         assert_eq!(hive_roll(42, false), hive_roll(42, false));
     }
 

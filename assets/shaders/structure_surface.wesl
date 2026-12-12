@@ -1,6 +1,6 @@
 // Постройки мира: свет StandardMaterial, поверх цвета вершин — пиксельный узор материала.
 // Вид материала в альфе цвета вершины (geo::classify): 1 дерево, 2 ткань, 3 металл, 4 камень, 5 верёвка,
-// 6 крашеное, 7 листва, 8 плитка, 9 кора бревна избы, 10 тёсаный камень избы (только явно через Geo::kind).
+// 6 крашеное, 7 листва, 8 плитка, 9 кора бревна избы, 10 тёсаный камень избы, 11 солома стога (только явно через Geo::kind).
 // uv — метры по поверхности, u вдоль волокон. Тексели 16 на метр, как у остальной игры.
 
 import bevy_pbr::render::pbr_fragment::pbr_input_from_standard_material;
@@ -163,6 +163,28 @@ fn hewn(t: vec2<f32>) -> vec3<f32> {
     return vec3<f32>(k);
 }
 
+// Солома (вид 11): u — по кругу стога (или вдоль соломинки), v — сверху вниз. Соломинки —
+// столбики в один тексель со сдвигом, разной длины и тона, между ними тёмные щели;
+// редкие косые соломинки поперёк, светлые блики на концах.
+fn straw(t: vec2<f32>) -> vec3<f32> {
+    let col = t.x;
+    let len = 3.0 + floor(hash(vec2<f32>(col, 4.0)) * 5.0);
+    let shift = floor(hash(vec2<f32>(col, 9.0)) * len);
+    let seg = floor((t.y + shift) / len);
+    var k = tone(hash(vec2<f32>(col, seg)), 0.78, 1.18);
+    let m = t.y + shift - seg * len;
+    if (m < 0.5) { k = k * 0.62; }
+    if (m > len - 1.5 && hash(vec2<f32>(col, seg + 3.0)) > 0.6) { k = k * 1.12; }
+    if (hash(vec2<f32>(col, 17.0)) > 0.82) { k = k * 0.8; }
+    // Косые соломинки поверх.
+    let d = floor((t.x + t.y * 0.5) / 1.0);
+    let dseg = floor(t.y / 4.0);
+    if (hash(vec2<f32>(d, dseg + 31.0)) > 0.93) { k = 1.2; }
+    let q = (t + 0.5) / 16.0;
+    k = k * (0.88 + 0.24 * vnoise(q * 3.0 + 11.0));
+    return vec3<f32>(k);
+}
+
 @fragment
 fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
     var pbr_input = pbr_input_from_standard_material(in, is_front);
@@ -197,6 +219,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         k = bark(t);
     } else if (kind == 10) {
         k = hewn(t);
+    } else if (kind == 11) {
+        k = straw(t);
     }
     pbr_input.material.base_color = vec4<f32>(base * k, 1.0);
     var color = apply_pbr_lighting(pbr_input);

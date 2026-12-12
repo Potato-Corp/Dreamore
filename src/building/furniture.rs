@@ -16,9 +16,6 @@ use std::f32::consts::FRAC_PI_2;
 /// Кубиков на клетку.
 const N: i32 = 16;
 const POP: f32 = 0.12;
-/// Наклон лампы, рад, и частота качания, Гц.
-const SWAY: f32 = 0.035;
-const SWAY_HZ: f32 = 0.45;
 /// Свес крыши за край клетки и толщина свеса (в клетках).
 const EAVE: f32 = 0.15;
 const EAVE_THICK: f32 = 0.1;
@@ -27,6 +24,15 @@ type Rgb = [f32; 3];
 const IRON: Rgb = [0.30, 0.31, 0.35];
 const SHINE: Rgb = [0.56, 0.58, 0.64];
 const BRASS: Rgb = [0.85, 0.66, 0.24];
+
+/// Бит `orient` лампы: стоит на полу (без цепи), а не висит (правки 2026-12-12c).
+pub const LAMP_STAND: u16 = 32;
+/// Насколько стоящая лампа ниже висящей: низ корпуса на полу (кубиков).
+const STAND_DROP: f32 = 1.9;
+
+fn standing(part: Part) -> bool {
+    part.block == Block::Lamp && part.orient & LAMP_STAND != 0
+}
 
 /// Высота сиденья стула, м (крючок для «сесть»).
 #[allow(dead_code)]
@@ -382,8 +388,12 @@ fn local_boxes(block: Block) -> Vec<(Vec3, Vec3)> {
 
 /// Коробки части (клетка 0..1): по ним бьют, целятся и упираются.
 pub fn boxes(part: Part) -> Vec<(Vec3, Vec3)> {
-    local_boxes(part.block)
-        .into_iter()
+    let list = if standing(part) {
+        vec![(Vec3::new(5.0, 0.0, 5.0) / 16.0, Vec3::new(11.0, 12.5, 11.0) / 16.0)]
+    } else {
+        local_boxes(part.block)
+    };
+    list.into_iter()
         .map(|(lo, hi)| {
             let (a, b) = (
                 super::doors::turn(lo, part.orient),
@@ -502,6 +512,9 @@ pub fn roof_mesh(part: Part) -> Mesh {
 struct FurnitureAssets {
     meshes: HashMap<Block, Handle<Mesh>>,
     glow: Handle<Mesh>,
+    /// Лампа на полу: без цепи, с дужкой, и её пламя.
+    stand: Handle<Mesh>,
+    stand_glow: Handle<Mesh>,
     mat: Handle<StandardMaterial>,
     /// Гладкая мебель и фонарь: шейдер построек, узор дерева, ткани, камня или металла
     /// по виду материала вершин (правки 2026-12-11: «сделай нормальную текстуру»).
@@ -521,7 +534,7 @@ pub fn plugin(app: &mut App) {
         .add_systems(Update, (sync, animate).chain());
 }
 
-/// Ось модели в клетке: у лампы — точка подвеса, у остального — середина пола.
+/// Ось модели в клетке: у висящей лампы — точка подвеса, у остального — середина пола.
 fn pivot(block: Block) -> Vec3 {
     if block == Block::Lamp {
         Vec3::new(0.5, 1.0, 0.5)
@@ -538,7 +551,11 @@ fn setup(
 ) {
     let mut list = HashMap::default();
     // Фонарь в мире — гладкий (этап B правок 2026-12-10), кубики только в руке и на значке.
-    list.insert(Block::Lamp, meshes.add(super::smooth_parts::lamp(-pivot(Block::Lamp) * CELL, CELL / N as f32)));
+    list.insert(Block::Lamp, meshes.add(super::smooth_parts::lamp(-pivot(Block::Lamp) * CELL, CELL / N as f32, true)));
+    let unit = CELL / N as f32;
+    let floor = -Vec3::new(0.5, 0.0, 0.5) * CELL - Vec3::Y * STAND_DROP * unit;
+    let stand = meshes.add(super::smooth_parts::lamp(floor, unit, false));
+    let stand_glow = meshes.add(super::smooth_parts::lamp_glow(floor, unit));
     // Стулья, столы, пуфики, тумбы — гладкие модели «как рыба» (`furniture_smooth`).
     for block in Block::ALL {
         if let Some(l) = look(block) {
@@ -549,13 +566,17 @@ fn setup(
     commands.insert_resource(FurnitureAssets {
         meshes: list,
         glow,
+        stand,
+        stand_glow,
         mat: mats.add(StandardMaterial {
             perceptual_roughness: 0.95,
             reflectance: 0.1,
             ..default()
         }),
         smooth: crate::structures::new_material(&mut smats),
+        // Пламя ярче белого: его подхватывает блум (`structures::GLOW`).
         hot: mats.add(StandardMaterial {
+            base_color: Color::linear_rgb(crate::structures::GLOW * 0.6, crate::structures::GLOW * 0.6, crate::structures::GLOW * 0.6),
             unlit: true,
             ..default()
         }),
@@ -564,7 +585,8 @@ fn setup(
 
 fn place(cell: IVec3, part: Part, sway: Quat) -> Transform {
     let rot = Quat::from_rotation_y(f32::from(part.orient & 3) * FRAC_PI_2);
-    let at = grid::world_center(cell) + rot * ((pivot(part.block) - 0.5) * CELL);
+    let pivot = if standing(part) { Vec3::new(0.5, 0.0, 0.5) } else { pivot(part.block) };
+    let at = grid::world_center(cell) + rot * ((pivot - 0.5) * CELL);
     Transform::from_translation(at).with_rotation(rot * sway)
 }
 
@@ -596,7 +618,7 @@ fn sync(
                 part,
                 age: 0.0,
             },
-            Mesh3d(assets.meshes[&part.block].clone()),
+            Mesh3d(if standing(part) { assets.stand.clone() } else { assets.meshes[&part.block].clone() }),
             place(cell, part, Quat::IDENTITY).with_scale(Vec3::splat(0.85)),
             Visibility::Visible,
         ));
@@ -605,41 +627,41 @@ fn sync(
         } else {
             e.insert(MeshMaterial3d(assets.mat.clone()));
         }
+        if part.block == Block::Lamp && !standing(part) {
+            e.insert(crate::qol::lamp_swing::Swing::new(CELL * 9.0 / 16.0));
+        }
         if part.block == Block::Lamp {
             e.with_children(|c| {
+                let stand = standing(part);
                 c.spawn((
-                    Mesh3d(assets.glow.clone()),
+                    Mesh3d(if stand { assets.stand_glow.clone() } else { assets.glow.clone() }),
                     MeshMaterial3d(assets.hot.clone()),
                     NotShadowCaster,
                 ));
+                let y = if stand { (7.4 - STAND_DROP) / 16.0 } else { -8.6 / 16.0 };
                 c.spawn((
                     LightSource::new(crate::qol::torch::PLACED),
-                    Transform::from_xyz(0.0, -CELL * 9.0 / 16.0, 0.0),
+                    Transform::from_xyz(0.0, CELL * y, 0.0),
                 ));
             });
         }
     }
 }
 
-/// Выскакивание при установке и лёгкое качание ламп (у каждой своя фаза).
+/// Выскакивание при установке. Лампы качает `qol::lamp_swing` от касания головой
+/// (раньше было постоянное лёгкое качание, а от удара — ничего).
 fn animate(time: Res<Time>, mut q: Query<(&mut Piece, &mut Transform)>) {
-    let now = time.elapsed_secs();
     for (mut p, mut tf) in &mut q {
-        let lamp = p.part.block == Block::Lamp;
-        if p.age >= POP && !lamp {
+        if p.age >= POP {
             continue;
         }
         p.age += time.delta_secs();
         let k = 1.0 - (1.0 - (p.age / POP).min(1.0)).powi(3);
-        let sway = if lamp {
-            let phase = super::blocks::noise(p.cell.x, p.cell.z, p.cell.y) * std::f32::consts::TAU;
-            let w = now * SWAY_HZ * std::f32::consts::TAU + phase;
-            Quat::from_rotation_x(SWAY * w.sin())
-                * Quat::from_rotation_z(SWAY * 0.6 * (w * 0.7).cos())
-        } else {
-            Quat::IDENTITY
-        };
-        *tf = place(p.cell, p.part, sway).with_scale(Vec3::splat(0.85 + 0.15 * k));
+        let rot = tf.rotation;
+        *tf = place(p.cell, p.part, Quat::IDENTITY).with_scale(Vec3::splat(0.85 + 0.15 * k));
+        if p.part.block == Block::Lamp {
+            tf.rotation = rot;
+        }
     }
 }
 

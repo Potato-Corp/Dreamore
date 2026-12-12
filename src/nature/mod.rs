@@ -328,6 +328,18 @@ impl Obstacles {
         self.add(Shape::Circle { at, r, below, top, stand: true }, at, r)
     }
 
+    /// Куча (стог): несколько вложенных кругов-ступенек одним номером, `(радиус, верх)`. Над кучей проход
+    /// свободен — раньше стог был бесконечным столбом и в полёте над ним игрок упирался в воздух.
+    pub fn add_mound(&mut self, at: Vec2, rings: &[(f32, f32)]) -> u32 {
+        let below = crate::camp::mine::MINE_TOP;
+        self.next_id += 1;
+        let id = self.next_id;
+        for &(r, top) in rings {
+            self.add_with(id, Shape::Circle { at, r, below, top, stand: true }, at, r);
+        }
+        id
+    }
+
     /// Глыбы подземного камня (центр, полуоси, поворот) одним номером: на низкие встают,
     /// высокие не пускают сквозь себя. Убирать — `remove_all`.
     pub fn add_boulders(&mut self, list: &[(Vec3, Vec3, Quat)]) -> u32 {
@@ -382,6 +394,11 @@ impl Obstacles {
     /// Над мебелью (ступни не ниже её верха) проход свободен.
     pub fn push_out_at(&self, p: Vec2, r: f32, feet: f32) -> Vec2 {
         self.push_circles(p, r, Some(feet))
+    }
+
+    /// Точка внутри мебели или стога (круг с конечной высотой): на них ставят постройки (правки 2026-12-12c).
+    pub fn furniture_at(&self, p: Vec3) -> bool {
+        self.here(p.xz()).any(|s| matches!(*s, Shape::Circle { at, r, below, top, stand: true } if top.is_finite() && p.y < top && p.y > below && p.xz().distance(at) < r))
     }
 
     /// Верх мебели под ступнями (с запасом `r` по краю, как у `push_out_at`).
@@ -1329,7 +1346,8 @@ pub(crate) fn grass_chunk(chunk: IVec2, cuts: &[Vec3]) -> GrassMeshes {
     let mut tufts = 0;
     let test = crate::testworld::active();
     let mut cell = cell_rng(cx, cz, 55);
-    let step = 0.62;
+    // Правки 2026-12-12c: «траву гуще» — шаг сетки пучков 0,5 м (было 0,62, пучков ×1,5).
+    let step = 0.5;
     let n = (CHUNK as f32 / step) as i32;
     for gz in 0..n {
         for gx in 0..n {
@@ -1393,7 +1411,7 @@ pub(crate) fn grass_chunk(chunk: IVec2, cuts: &[Vec3]) -> GrassMeshes {
             let density = terrain::fbm(x * 0.06, z * 0.06, 2, 66);
             let edge = (terrain::above_beach(x, z) / 1.8).clamp(0.0, 1.0);
             let edge = 0.15 + 0.85 * edge * edge * (3.0 - 2.0 * edge);
-            if roll > (density * 1.6 + 0.35).min(1.0) * edge {
+            if roll > (density * 1.6 + 0.5).min(1.0) * edge {
                 continue;
             }
             let color = terrain::grass_color(nx, nz);

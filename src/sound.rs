@@ -62,10 +62,15 @@ pub enum SfxId {
     BeeSting,
     /// Шаги других игроков в мультиплеере (`net::visible`): тихий звук приземления.
     Step,
+    /// Правки 2026-12-12c, этап E: сундук открыт, крафт (молоток по дереву), толкнули фонарь, убита улитка.
+    ChestOpen,
+    Craft,
+    LampPush,
+    SnailSquish,
 }
 
 impl SfxId {
-    const ALL: [SfxId; 38] = [
+    const ALL: [SfxId; 42] = [
         SfxId::Jump,
         SfxId::Land,
         SfxId::PickRock,
@@ -104,6 +109,10 @@ impl SfxId {
         SfxId::BeeBuzz,
         SfxId::BeeSting,
         SfxId::Step,
+        SfxId::ChestOpen,
+        SfxId::Craft,
+        SfxId::LampPush,
+        SfxId::SnailSquish,
     ];
 
     /// Имя файла, число вариантов, громкость.
@@ -136,7 +145,8 @@ impl SfxId {
             SfxId::FishBite => ("fish_bite", 2, 0.55),
             SfxId::Drop => ("drop", 1, 0.4),
             SfxId::ItemSplash => ("item_splash", 2, 0.5),
-            SfxId::PdaText => ("pda_text", 3, 0.25),
+            // Правки 2026-12-12c: тише (было 0,25).
+            SfxId::PdaText => ("pda_text", 3, 0.1),
             SfxId::RecordStart => ("record_start", 2, 0.45),
             SfxId::DoorOpen => ("door_open", 2, 0.5),
             SfxId::DoorClose => ("door_close", 1, 0.5),
@@ -149,6 +159,10 @@ impl SfxId {
             SfxId::BeeSting => ("bee_sting", 2, 0.14),
             // Отдельных файлов шагов нет: мягкие варианты приземления, тихо.
             SfxId::Step => ("land", 3, 0.16),
+            SfxId::ChestOpen => ("chest_open", 2, 0.45),
+            SfxId::Craft => ("craft", 3, 0.5),
+            SfxId::LampPush => ("lamp_push", 2, 0.35),
+            SfxId::SnailSquish => ("snail_squish", 2, 0.5),
         }
     }
 
@@ -193,6 +207,10 @@ impl SfxId {
             SfxId::BeeBuzz => "Жужжит пчела",
             SfxId::BeeSting => "Укус пчелы",
             SfxId::Step => "Шаги",
+            SfxId::ChestOpen => "Сундук открылся",
+            SfxId::Craft => "Стук молотка",
+            SfxId::LampPush => "Качнулся фонарь",
+            SfxId::SnailSquish => "Плюх",
         }
     }
 }
@@ -288,8 +306,11 @@ fn open_fast() -> Option<rodio::MixerDeviceSink> {
 
 /// Убрать отзвучавшие голоса `FastOut`.
 fn reap(mut commands: Commands, voices: Query<(Entity, &FastVoice)>) {
+    let hush = crate::death_system::hushed();
     for (e, v) in &voices {
-        if v.0.empty() {
+        // Начался терминал — недозвучавшее обрывается.
+        if v.0.empty() || hush {
+            v.0.stop();
             commands.entity(e).despawn();
         }
     }
@@ -305,7 +326,7 @@ impl Plugin for SoundPlugin {
             .add_systems(Startup, start_loops)
             .insert_resource(FastOut(None))
             .add_systems(Startup, |mut out: ResMut<FastOut>| out.0 = open_fast())
-            .add_systems(Update, (body, hits, gains, doors, damage, vitals, fishing, foliage, play, ambient, reap).chain());
+            .add_systems(Update, (body, hits, gains, doors, chests, damage, vitals, fishing, foliage, play, ambient, reap).chain());
     }
 }
 
@@ -345,7 +366,8 @@ fn play(
     }
     // Снимки идут без звука, как и музыка.
     // Во время титров звуки заглушены (`ending::hush`): через свой вывод их просто не играем.
-    let master = if crate::music::muted() || crate::sector::ending::playing() { 0.0 } else { settings.sfx_volume() };
+    // Терминал (смерть, создание мира) — тишина (`death_system::hushed`).
+    let master = if crate::music::muted() || crate::sector::ending::playing() || crate::death_system::hushed() { 0.0 } else { settings.sfx_volume() };
     let here = player.single().ok().map(|t| t.translation);
     let mut count = playing.iter().count();
     let queued: Vec<Sfx> = QUEUE.lock().map(|mut q| std::mem::take(&mut *q)).unwrap_or_default();
@@ -406,7 +428,8 @@ fn body(
         return;
     };
     let pos = tf.translation;
-    let depth = crate::water::depth_at(pos);
+    // Вход в воду — и в море, и в пруд или речку Янтарного леса.
+    let depth = crate::water::depth_at(pos).max(crate::water::surface_level(pos.x, pos.z).map_or(-100.0, |l| l - pos.y));
     if let Some((was_ground, vy, was_depth, was_pos)) = *last {
         // Телепорт (команда, лифт, загрузка) — не звук.
         if pos.distance(was_pos) < 3.0 {
@@ -460,6 +483,18 @@ fn doors(mut msgs: MessageReader<crate::building::DoorSound>, mut out: MessageWr
         };
         out.write(Sfx { id, at: Some(d.at) });
     }
+}
+
+/// Открыли сундук (любой: постройки, бочка, сундук мира, `/chest`) — скрип крышки у него.
+/// Листание ленты сундуков (сундук сменился на другой) звука не даёт.
+fn chests(chest: Res<crate::inventory::ChestView>, at: Query<&GlobalTransform>, mut out: MessageWriter<Sfx>, mut was: Local<Option<Entity>>) {
+    let now = chest.open;
+    if was.is_none()
+        && let Some(e) = now
+    {
+        out.write(Sfx { id: SfxId::ChestOpen, at: at.get(e).ok().map(|g| g.translation()) });
+    }
+    *was = now;
 }
 
 fn damage(time: Res<Time>, rules: Res<crate::rules::Rules>, mut hits: MessageReader<crate::survival::Damage>, mut out: MessageWriter<Sfx>, mut last: Local<f32>) {
@@ -633,7 +668,7 @@ fn ambient(
 ) {
     let dt = time.delta_secs();
     let playing = *screen == crate::menu::Screen::Playing;
-    let master = if crate::music::muted() || !playing { 0.0 } else { settings.sfx_volume() };
+    let master = if crate::music::muted() || !playing || crate::death_system::hushed() { 0.0 } else { settings.sfx_volume() };
     let me = player.single().ok().map(|t| t.translation);
     let wet = under.is_some_and(|u| u.active());
     // Лифт: едет — гул у клетки, встал после езды — лязг.

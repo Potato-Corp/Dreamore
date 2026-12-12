@@ -19,6 +19,7 @@ const STRAW: Rgb = [0.92, 0.76, 0.38];
 const STRAW_DARK: Rgb = [0.74, 0.56, 0.24];
 const TRUNK: Rgb = [0.86, 0.62, 0.38];
 const GLOW_CORE: Rgb = [1.0, 0.86, 0.48];
+const WAX: Rgb = [0.95, 0.90, 0.78];
 
 /// Доска со скруглёнными рёбрами, чуть светлее сверху.
 fn board(g: &mut Geo, c: Vec3, half: Vec3, col: Rgb) {
@@ -101,13 +102,13 @@ pub fn gazebo() -> Mesh {
     g.build()
 }
 
-/// Стог сена: лохматая куча, не гладкий купол. Основа — купол с крупной неровностью
-/// (буграми по шуму, не по синусу), поверх — десятки накиданных охапок разного цвета и наклона,
-/// низ рваный и чуть расползается по земле. Торчащих палочек нет (правки 2026-12-11:
-/// «прилизанное, рандомные палочки из него выходят»).
+/// Стог сена: купол с узором соломы (вид 11 шейдера построек: соломинки-столбики сверху вниз),
+/// поверх — сотни соломинок, лежащих по куполу сверху вниз (как сено, сброшенное вилами),
+/// у земли — рваная юбка из соломинок, расползающихся по земле. Соломинки прижаты к куполу
+/// и не торчат палками (правки 2026-12-11: «рандомные палочки»; 2026-12-12c: «пластилин и глина»).
 pub fn haystack(seed: i32) -> Mesh {
     let mut g = Geo::default();
-    g.kind = Some(5);
+    g.kind = Some(11);
     let hs = |a: i32, b: i32| ((a as u32).wrapping_mul(0x8da6_b343) ^ (b as u32).wrapping_mul(0xd816_3841)) >> 7;
     let r = (10.0 + (hs(seed, 1) % 3) as f32) * VOX;
     let hgt = (21.0 + (hs(seed, 3) % 3) as f32) * VOX;
@@ -115,7 +116,7 @@ pub fn haystack(seed: i32) -> Mesh {
     // Гладкий шум по углу и высоте (решётка 9×6 со сглаживанием): бугры случайные, не волны.
     let cell = |i: i32, j: i32| (hs(i.rem_euclid(9) + seed * 13, j + 71) % 1000) as f32 / 1000.0;
     let noise = |a: f32, t: f32| {
-        let (x, y) = (a / TAU * 9.0, t * 6.0);
+        let (x, y) = (a.rem_euclid(TAU) / TAU * 9.0, t * 6.0);
         let (i, j) = (x.floor() as i32, y.floor() as i32);
         let (fx, fy) = (x - x.floor(), y - y.floor());
         let (sx, sy) = (fx * fx * (3.0 - 2.0 * fx), fy * fy * (3.0 - 2.0 * fy));
@@ -124,43 +125,66 @@ pub fn haystack(seed: i32) -> Mesh {
         top + (bot - top) * sy
     };
     let radius = |t: f32, a: f32| -> f32 {
-        // Классический стог: пузо ниже середины, кверху сужается в округлую макушку
-        // (правки 2026-12-11b: старый с плоским верхом выглядел «обрезанным»).
+        // Классический стог: пузо ниже середины, кверху сужается в округлую макушку.
         let k = (1.0 - t).max(0.0).powf(0.5) * (1.0 + 0.45 * t * (1.0 - t)) * (1.0 + 0.10 * (1.0 - t) * (1.0 - t));
-        r * k * (0.86 + 0.28 * noise(a + ph, t))
+        r * k * (0.92 + 0.16 * noise(a + ph, t))
     };
-    g.surface(40, 18, true, |u, v| {
+    let point = |t: f32, a: f32, lift: f32| {
+        let rr = radius(t, a) + lift;
+        Vec3::new(a.cos() * rr, t * hgt + lift * t, a.sin() * rr)
+    };
+    g.surface(48, 20, true, |u, v| {
         let a = u * TAU;
-        let t = v;
-        let rr = radius(t, a);
-        let p = Vec3::new(a.cos() * rr, t * hgt * (0.97 + 0.06 * noise(a * 0.5 + 2.0, 0.5) * (1.0 - t)), a.sin() * rr);
-        let n = noise(a * 1.3 + 5.0, t * 1.7);
-        let c = mix(STRAW_DARK, STRAW, 0.25 + 0.7 * n);
-        (p, shade(c, 0.78 + 0.22 * t))
+        let n = noise(a * 1.3 + 5.0, v * 1.7);
+        let c = mix(STRAW_DARK, STRAW, 0.3 + 0.6 * n);
+        (point(v, a, 0.0), shade(c, 0.74 + 0.26 * v))
     });
-    // Охапки: пухлые комки, утоплены в купол наполовину — дают бугристость, но не торчат
-    // хлопьями. Цвет близкий к основе, чуть светлее или темнее.
     let mut d = Dice::new((seed as u64).wrapping_mul(31).wrapping_add(7));
-    for k in 0..56 {
-        let a = d.range(0.0, TAU);
-        let t = (d.next().sqrt() * 0.95).min(0.92);
-        let rr = radius(t, a);
-        let out = Vec3::new(a.cos(), 0.0, a.sin());
-        let up = (out * (hgt / r.max(0.01)) * t + Vec3::Y).normalize();
-        let size = d.range(0.16, 0.26) * (1.1 - 0.3 * t);
-        let center = out * (rr - size * 0.35) + Vec3::Y * t * hgt;
-        let c = mix(STRAW_DARK, STRAW, d.range(0.35, 0.9));
-        let rot = Quat::from_rotation_arc(Vec3::Y, up) * Quat::from_rotation_y(d.range(0.0, TAU));
-        g.at(Transform::from_translation(center).with_rotation(rot), |g| {
-            g.blob(Vec3::ZERO, Vec3::new(size, size * 0.6, size * 0.85), c, 0.12, k);
-        });
+    // Соломинки по куполу: сверху вниз, чуть вбок, на 1–4 см над ним, к концу отходят сильнее.
+    for _ in 0..420 {
+        let a0 = d.range(0.0, TAU);
+        let t0 = d.next().powf(0.8) * 0.97;
+        let len = d.range(0.22, 0.5) / hgt;
+        let drift = d.range(-0.25, 0.25);
+        let c = mix(STRAW_DARK, [1.0, 0.86, 0.48], d.range(0.25, 1.0));
+        let c = shade(c, 0.8 + 0.2 * t0);
+        let w = d.range(0.009, 0.016);
+        let lift = d.range(0.01, 0.035);
+        let pts: Vec<Vec3> = (0..4)
+            .map(|k| {
+                let s = k as f32 / 3.0;
+                let t = (t0 - len * s).max(0.0);
+                point(t, a0 + drift * len * s * 3.0, lift + 0.03 * s * s)
+            })
+            .collect();
+        for k in 0..3 {
+            let (wa, wb) = (w * (1.0 - 0.25 * k as f32), w * (1.0 - 0.25 * (k + 1) as f32));
+            g.tube(pts[k], pts[k + 1], wa, wb.max(0.004), 4, c, None);
+        }
     }
-    // Низ чуть расползается: невысокие валики у земли, наполовину в куполе.
-    for k in 0..12 {
-        let a = k as f32 / 12.0 * TAU + d.range(-0.2, 0.2);
-        let rr = radius(0.03, a) * d.range(0.88, 0.98);
-        let c = mix(STRAW_DARK, STRAW, d.range(0.2, 0.6));
-        g.blob(Vec3::new(a.cos() * rr, 0.07, a.sin() * rr), Vec3::new(0.24, 0.12, 0.24), c, 0.12, 100 + k);
+    // Макушка: пучок соломинок, свисающих во все стороны.
+    for k in 0..36 {
+        let a = k as f32 / 36.0 * TAU + d.range(-0.1, 0.1);
+        let top = Vec3::Y * (hgt + 0.02);
+        let out = Vec3::new(a.cos(), 0.0, a.sin());
+        let mid = top + out * d.range(0.1, 0.18) + Vec3::Y * d.range(0.0, 0.05);
+        let end = point(d.range(0.82, 0.9), a, 0.02);
+        let c = mix(STRAW_DARK, STRAW, d.range(0.4, 1.0));
+        g.tube(top, mid, 0.014, 0.012, 4, c, None);
+        g.tube(mid, end, 0.012, 0.005, 4, c, None);
+    }
+    // Юбка у земли: соломинки расползаются наружу и ложатся на землю.
+    for _ in 0..150 {
+        let a = d.range(0.0, TAU);
+        let out = Vec3::new(a.cos(), 0.0, a.sin());
+        let p0 = point(d.range(0.05, 0.16), a, 0.0);
+        let rr = radius(0.0, a);
+        let p1 = out * (rr + d.range(0.02, 0.1)) + Vec3::Y * 0.06;
+        let side = Vec3::new(-out.z, 0.0, out.x) * d.range(-0.12, 0.12);
+        let p2 = out * (rr + d.range(0.15, 0.4)) + side + Vec3::Y * 0.015;
+        let c = mix(STRAW_DARK, STRAW, d.range(0.15, 0.85));
+        g.tube(p0, p1, 0.014, 0.012, 4, c, None);
+        g.tube(p1, p2, 0.012, 0.005, 4, c, None);
     }
     g.build()
 }
@@ -176,6 +200,16 @@ fn lantern_body(g: &mut Geo, c: Vec3, handle: bool) {
     }
     // Стекло вокруг ядра (тёплое, полупрозрачным его не сделать — светлое матовое).
     g.lathe(c, &[(0.0, 0.5), (0.20, 0.5), (0.25, 0.53), (0.24, 0.60), (0.15, 0.66), (0.09, 0.71), (0.06, 0.75), (0.0, 0.76)], 16, |k| if k == 2 { IRON_LIGHT } else { IRON });
+    // Свеча на дне (правки 2026-12-12c: «внутри не овал, а нормальный источник света»):
+    // восковой столбик с наплывами, тарелочка-подсвечник и фитиль. Пламя — в `lantern_core`.
+    g.lathe(c, &[(0.0, 0.125), (0.10, 0.125), (0.105, 0.14), (0.0, 0.145)], 14, |_| IRON_LIGHT);
+    g.lathe(c, &[(0.0, 0.14), (0.052, 0.14), (0.05, 0.27), (0.044, 0.285), (0.02, 0.29), (0.0, 0.285)], 12, |_| WAX);
+    for k in 0..3 {
+        let a = k as f32 * 2.1 + 0.4;
+        let o = Vec3::new(a.cos(), 0.0, a.sin()) * 0.05;
+        g.blob(c + o + Vec3::Y * (0.25 - 0.03 * k as f32), Vec3::new(0.012, 0.03, 0.012), shade(WAX, 0.96), 0.0, 0);
+    }
+    g.tube(c + Vec3::Y * 0.28, c + Vec3::Y * 0.305, 0.004, 0.004, 4, [0.12, 0.1, 0.08], None);
     if handle {
         let pts: Vec<Vec3> = (0..=8).map(|k| {
             let a = k as f32 / 8.0 * PI;
@@ -187,7 +221,8 @@ fn lantern_body(g: &mut Geo, c: Vec3, handle: bool) {
 
 /// Светящееся ядро фонаря с основанием в `c`.
 fn lantern_core(g: &mut Geo, c: Vec3) {
-    g.blob(c + Vec3::Y * 0.31, Vec3::new(0.12, 0.19, 0.12), GLOW_CORE, 0.05, 3);
+    // Пламя свечи: капля с тёплым низом, ярче белого (свечение — блумом камеры).
+    g.lathe(c, &[(0.0, 0.295), (0.018, 0.305), (0.028, 0.325), (0.024, 0.35), (0.012, 0.375), (0.0, 0.395)], 12, |k| if k <= 1 { [1.0, 0.55, 0.18] } else { GLOW_CORE });
 }
 
 /// Цепочка звеньями от `top` вниз до `bottom` (по Y). Звенья ровно на весь отрезок и

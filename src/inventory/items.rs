@@ -399,11 +399,12 @@ impl Item {
 
     /// Сколько штук влезает в одну клетку.
     pub fn max_stack(self) -> u32 {
-        if self.tool().is_some() {
+        // Пластинки не стакаются (правки 2026-12-12c, этап E).
+        if self.tool().is_some() || matches!(self, Item::Record(_)) {
             1
         } else if self.station() && self != Item::Torch {
             8
-        } else if matches!(self, Item::Pearl | Item::SilicaScale | Item::Element(_) | Item::Minecart | Item::ChestCart | Item::Noob | Item::Picture | Item::Record(_)) {
+        } else if matches!(self, Item::Pearl | Item::SilicaScale | Item::Element(_) | Item::Minecart | Item::ChestCart | Item::Noob | Item::Picture) {
             16
         } else {
             MAX_STACK
@@ -416,6 +417,11 @@ impl Item {
     }
 
     /// Ставится в мир (ПКМ): верстак, печь.
+    /// Ставится в мир как постройка (`craft::Placed`): станции и картина.
+    pub fn placeable(self) -> bool {
+        self.station() || self == Item::Picture
+    }
+
     pub fn station(self) -> bool {
         matches!(self, Item::Workbench | Item::Furnace | Item::Chest | Item::Support | Item::Anvil | Item::Lamp | Item::Torch | Item::Campfire | Item::Irradiator | Item::TradingMachine | Item::RecordPlayer)
     }

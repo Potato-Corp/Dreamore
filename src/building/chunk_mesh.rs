@@ -61,7 +61,16 @@ fn build(g: &Grid, key: IVec3, ground: impl Fn(Vec3) -> bool) -> HashMap<Key, Qu
             }
             let see = p.block == Block::Glass;
             for f in shapes::faces(p.mask, g.cover(*cell, see), true, |d| g.cover(*cell + d, see)) {
+                let start = q.uv.len();
                 q.quad(base + f.at, f.u, f.v, f.n.as_vec3());
+                if see && p.mask == shapes::FULL {
+                    // Стекло соединяется: у края, за которым такое же стекло той же стены, рамы нет
+                    // (window.wesl, режим 3: +20·(1 + биты) по uv.x). Правки 2026-12-12c.
+                    let bits = glass_joins(g, *cell, f.u, f.v, f.n);
+                    for uv in &mut q.uv[start..] {
+                        uv[0] += 20.0 * f32::from(1 + bits);
+                    }
+                }
             }
             if see {
                 continue;
@@ -70,6 +79,21 @@ fn build(g: &Grid, key: IVec3, ground: impl Fn(Vec3) -> bool) -> HashMap<Key, Qu
         }
     }
     out
+}
+
+/// Края грани полного стекла, за которыми соседнее стекло с открытой той же стороной:
+/// бит 1 — край u = 0, 2 — u = 1, 4 — v = 0, 8 — v = 1.
+fn glass_joins(g: &Grid, cell: IVec3, u: Vec3, v: Vec3, n: IVec3) -> u16 {
+    let glass = |c: IVec3| g.cell(c).is_some_and(|s| s.parts.iter().any(|p| p.block == Block::Glass && p.mask == shapes::FULL));
+    let mut bits = 0;
+    for (k, d) in [-u, u, -v, v].into_iter().enumerate() {
+        let d = d.normalize_or_zero().round().as_ivec3();
+        let next = cell + d;
+        if glass(next) && !glass(next + n) {
+            bits |= 1 << k;
+        }
+    }
+    bits
 }
 
 /// Юбка: боковые стенки нижних октантов продолжаются в землю, если под клеткой пусто и земля близко.

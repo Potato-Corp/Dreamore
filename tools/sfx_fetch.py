@@ -35,6 +35,12 @@ WANT = {
     # Правки 2026-12-12: пчёлы.
     "bee_buzz": (["bee buzzing close", "single bee flying", "bee buzz"], 2, 0.8, 10.0, 1.8),
     "bee_sting": (["insect sting", "bee sting", "needle prick"], 2, 0.05, 2.0, 0.35),
+    # Правки 2026-12-12c, этап E.
+    "chest_open": (["wooden chest open", "wooden box lid open", "chest open creak"], 2, 0.3, 4.0, 1.0),
+    "craft": (["hammer on wood", "hammering wood", "hammer nail wood"], 3, 0.1, 4.0, 0.45),
+    "lamp_push": (["lantern rattle", "metal lantern swing", "small chain rattle"], 2, 0.2, 4.0, 0.8),
+    "snail_squish": (["squish", "slime splat", "wet squelch"], 2, 0.1, 2.0, 0.45),
+    "trapdoor": (["wooden trapdoor open", "cellar door open", "wooden hatch creak"], 2, 0.3, 4.0, 1.0),
 }
 
 
@@ -48,7 +54,9 @@ def api(path, **params):
 # Явные промахи поиска по названию.
 SKIP = ("laser", "shot", "coin", "fear", "scream", "landing")
 # Звуки, которые уже были и не понравились (кирка до 2026-12-05).
-SKIP_IDS = {431019, 638696, 233629, 233633}
+SKIP_IDS = {431019, 638696, 233629, 233633,
+            # Люк до 2026-12-12c: не понравился.
+            202106, 264061}
 
 
 def search(query, lo, hi):
@@ -61,6 +69,14 @@ def search(query, lo, hi):
         page_size=15,
     )
     return [r for r in res.get("results", []) if r["id"] not in SKIP_IDS and not any(w in r["name"].lower() for w in SKIP)]
+
+
+# Выбранные вручную записи (id на freesound), вместо поиска: правки 2026-12-12c.
+PICK = {
+    "craft": [494476, 540139, 173941],
+    "lamp_push": [368995, 593458],
+    "trapdoor": [422434, 214870],
+}
 
 
 def process(src, dst, cut):
@@ -81,6 +97,11 @@ def main():
         if only and name not in only:
             continue
         seen, picked = set(), []
+        for sid in PICK.get(name, []):
+            r = api(f"sounds/{sid}/", fields="id,name,username,duration,previews,url,license")
+            if "creativecommons.org/publicdomain/zero" in r.get("license", "") and len(picked) < count:
+                seen.add(sid)
+                picked.append(r)
         for q in queries:
             for s in search(q, lo, hi):
                 if s["id"] not in seen and len(picked) < count:
@@ -90,6 +111,9 @@ def main():
             raw = os.path.join(tmp, f"{s['id']}.ogg")
             urllib.request.urlretrieve(s["previews"]["preview-hq-ogg"], raw)
             process(raw, os.path.join(OUT, f"{name}_{k}.ogg"), cut)
+            # Тихое начало тоже срезаем: иначе звук кажется запоздалым (tools/sfx_trim.py).
+            import sfx_trim
+            sfx_trim.trim(os.path.join(OUT, f"{name}_{k}.ogg"))
             log.append(f"{name}_{k}.ogg\t{s['name']}\t{s['username']}\t{s['url']}\tCC0")
         print(name, len(picked), "/", count, "|", "; ".join(s["name"] for s in picked))
     if log:

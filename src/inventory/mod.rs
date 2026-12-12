@@ -90,6 +90,28 @@ pub fn pour(cells: &mut [Option<Stack>], s: Stack) -> u32 {
     left
 }
 
+/// Стопки больше предела (пластинки из старых сохранений, где их было до 16 в клетке):
+/// лишнее раскладывается по пустым клеткам; не влезло — остаётся в своей клетке.
+pub fn unstack_over(cells: &mut [Option<Stack>]) {
+    for i in 0..cells.len() {
+        let Some(s) = cells[i] else { continue };
+        let max = s.item.max_stack();
+        if s.count <= max {
+            continue;
+        }
+        cells[i] = Some(Stack { count: max, ..s });
+        let left = pour(cells, Stack { count: s.count - max, ..s });
+        if let Some(c) = cells[i].as_mut() {
+            c.count += left;
+        }
+    }
+}
+
+/// Есть ли стопки больше предела.
+pub fn over_stacked(cells: &[Option<Stack>]) -> bool {
+    cells.iter().flatten().any(|s| s.count > s.item.max_stack())
+}
+
 /// Клетка окна по номеру: инвентарь или открытый сундук.
 pub fn slot_mut<'a>(inv: &'a mut Inventory, chest: &'a mut ChestView, i: usize) -> &'a mut Option<Stack> {
     if i == OFF { &mut inv.off } else if i >= BENCH { &mut chest.bench[i - BENCH] } else if i >= FIRE { &mut chest.fire[i - FIRE] } else if i >= ANVIL { &mut chest.anvil[i - ANVIL] } else if i >= SLOTS { &mut chest.slots[i - SLOTS] } else { &mut inv.slots[i] }
@@ -651,6 +673,19 @@ fn select(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn records_do_not_stack_and_old_stacks_split() {
+        assert_eq!(Item::Record(0).max_stack(), 1);
+        let mut cells = [Some(Stack::new(Item::Record(0), 3)), None, Some(Stack::new(Item::Wood, 5)), None];
+        unstack_over(&mut cells);
+        assert!(!over_stacked(&cells));
+        assert_eq!(cells.iter().flatten().filter(|s| s.item == Item::Record(0)).count(), 3);
+        // Некуда разложить — лишнее остаётся, но не пропадает.
+        let mut full = [Some(Stack::new(Item::Record(1), 2)), Some(Stack::new(Item::Wood, 5))];
+        unstack_over(&mut full);
+        assert_eq!(full[0].unwrap().count, 2);
+    }
 
     #[test]
     fn add_fills_stacks_then_empty_slots() {

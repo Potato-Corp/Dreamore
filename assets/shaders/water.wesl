@@ -297,7 +297,8 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
             let up = clamp(reflect(-v, n).y, 0.0, 1.0);
             // У самого горизонта в пруду отразился бы тёмный берег с деревьями.
             refl = mix(water.fog_color.rgb * vec3<f32>(0.42, 0.45, 0.40), vec3<f32>(0.28, 0.50, 0.85) * light, smoothstep(0.03, 0.45, up));
-            refl_k = 0.5;
+            // Правки 2026-12-12c, этап D: при 0,5 вода читалась как плёнка на дне, а не как гладь.
+            refl_k = 0.85;
         }
         let cos_v = max(dot(n, v), 0.0);
         let fresnel = (0.02 + 0.98 * pow(1.0 - cos_v, 5.0)) * refl_k;

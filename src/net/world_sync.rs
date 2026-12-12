@@ -122,7 +122,7 @@ fn placed_now(world: &mut World) -> HashMap<PlacedKey, PlacedNow> {
     {
         let slots = store.map(|s| &s.0[..]).or(chamber.map(|c| &c.slots[..])).unwrap_or(&[]);
         let list = slots.iter().enumerate().filter_map(|(i, s)| Some((i as u8, crate::save::stack_text(s.as_ref()?)))).collect();
-        let yaw = if p.item == Item::Torch { crate::qol::torch::saved_yaw(tf.rotation) } else { tf.rotation.to_euler(EulerRot::YXZ).0 };
+        let yaw = crate::craft::saved_yaw(p.item, tf.rotation);
         out.insert(placed_key(p.item.id(), tf.translation), (tf.translation, yaw, list));
     }
     out

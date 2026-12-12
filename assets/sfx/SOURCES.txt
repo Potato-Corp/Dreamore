@@ -5,6 +5,11 @@ bee_sting_2.ogg	Sew Stitch Fix	qubodup	https://freesound.org/people/qubodup/soun
 birds_1.ogg	Bird 02.wav	LilMati	https://freesound.org/people/LilMati/sounds/519105/	CC0
 birds_2.ogg	seagull1.mp3	Joker313	https://freesound.org/people/Joker313/sounds/683400/	CC0
 cave_in_1.ogg	Explosion and Rubble/Debris	deleted_user_1887925	https://freesound.org/people/deleted_user_1887925/sounds/132929/	CC0
+chest_open_1.ogg	Wooden Creak	Mafon2	https://freesound.org/people/Mafon2/sounds/377552/	CC0
+chest_open_2.ogg	Wooden Chest Open.wav	The_Frisbee_of_Peace	https://freesound.org/people/The_Frisbee_of_Peace/sounds/573654/	CC0
+craft_1.ogg	Hit Wood	Abacagi	https://freesound.org/people/Abacagi/sounds/494476/	CC0
+craft_2.ogg	Hitting nails with Hammer.wav	aidansamuel	https://freesound.org/people/aidansamuel/sounds/540139/	CC0
+craft_3.ogg	wood hammer, gavel, knock, pound, jury, court.mp3	JohnsonBrandEditing	https://freesound.org/people/JohnsonBrandEditing/sounds/173941/	CC0
 crystal_heavy_1.ogg	★ твой выбор, ниже: Glass Hit	Ryanz-Official	https://freesound.org/people/Ryanz-Official/sounds/639745/	CC0
 crystal_heavy_2.ogg	★ твой выбор, ниже: Glass Bottle Clink	twohoursago	https://freesound.org/people/twohoursago/sounds/135039/	CC0
 crystal_heavy_3.ogg	★ твой выбор как есть: Glass Hit	Ryanz-Official	https://freesound.org/people/Ryanz-Official/sounds/639745/	CC0
@@ -57,6 +62,8 @@ jump_3.ogg	Jacket/Cloth Rustle 5	brandondelehoy	https://freesound.org/people/bra
 jump_4.ogg	Jacket/Cloth Rustle 1	brandondelehoy	https://freesound.org/people/brandondelehoy/sounds/494791/	CC0
 kevin_burrow_1.ogg	Digging in wet course sand (2)	f3bbbo	https://freesound.org/people/f3bbbo/sounds/651293/	CC0
 kevin_burrow_2.ogg	Dig wet sand-04.wav	RUncELL	https://freesound.org/people/RUncELL/sounds/349459/	CC0
+lamp_push_1.ogg	Chains Rattling	evantheblonde	https://freesound.org/people/evantheblonde/sounds/368995/	CC0
+lamp_push_2.ogg	Chain rattling	georgesavic	https://freesound.org/people/georgesavic/sounds/593458/	CC0
 land_1.ogg	Human Impact on Ground	alegemaate	https://freesound.org/people/alegemaate/sounds/364690/	CC0
 land_2.ogg	Jump Landing [remix MentalSanityOff's jumping 148796]	qubodup	https://freesound.org/people/qubodup/sounds/172960/	CC0
 land_3.ogg	Landing On The Ground [6]	SoundDesignForYou	https://freesound.org/people/SoundDesignForYou/sounds/646663/	CC0
@@ -90,6 +97,8 @@ ram_thud_2.ogg	PUNCH-BOXING-02.wav	newagesoup	https://freesound.org/people/newag
 ram_thud_3.ogg	PUNCH-BOXING-03.wav	newagesoup	https://freesound.org/people/newagesoup/sounds/348242/	CC0
 record_start_1.ogg	NeedleDrop02.wav	transitking	https://freesound.org/people/transitking/sounds/59286/	CC0
 record_start_2.ogg	Record Player Needle is dropped & Vinyl crackling	Breviceps	https://freesound.org/people/Breviceps/sounds/556722/	CC0
+snail_squish_1.ogg	Mud Splat	Breviceps	https://freesound.org/people/Breviceps/sounds/445109/	CC0
+snail_squish_2.ogg	Tomato squish;wet.wav	HonorHunter	https://freesound.org/people/HonorHunter/sounds/271666/	CC0
 splash_1.ogg	Big Water Splash	qubodup	https://freesound.org/people/qubodup/sounds/442773/	CC0
 splash_2.ogg	Splash	swordofkings128	https://freesound.org/people/swordofkings128/sounds/398032/	CC0
 splash_3.ogg	Watersplash	Sheyvan	https://freesound.org/people/Sheyvan/sounds/469608/	CC0
@@ -97,8 +106,8 @@ splash_4.ogg	Big Splash.wav	Bird_man	https://freesound.org/people/Bird_man/sound
 splash_small_1.ogg	Splash	swordofkings128	https://freesound.org/people/swordofkings128/sounds/398032/	CC0
 splash_small_2.ogg	Object Drops In Water.wav	danhelbling	https://freesound.org/people/danhelbling/sounds/272392/	CC0
 splash_small_3.ogg	Water drop (splash)	bolkmar	https://freesound.org/people/bolkmar/sounds/451126/	CC0
-trapdoor_1.ogg	Wood Thud Underfoot.wav	spookymodem	https://freesound.org/people/spookymodem/sounds/202106/	CC0
-trapdoor_2.ogg	SFX Door Open.wav	Paul368	https://freesound.org/people/Paul368/sounds/264061/	CC0
+trapdoor_1.ogg	trap door open .wav	BehanSean	https://freesound.org/people/BehanSean/sounds/422434/	CC0
+trapdoor_2.ogg	The Big Squeak (4) Old Wooden Door	Fantozzi	https://freesound.org/people/Fantozzi/sounds/214870/	CC0
 underwater_1.ogg	Underwater Ambience	Fission9	https://freesound.org/people/Fission9/sounds/504641/	CC0
 waves_1.ogg	Gentle Waves - Quiet Beach 2	amholma	https://freesound.org/people/amholma/sounds/376796/	CC0
 waves_2.ogg	Gentle Sea Birds Dawn.wav	jordir	https://freesound.org/people/jordir/sounds/360562/	CC0

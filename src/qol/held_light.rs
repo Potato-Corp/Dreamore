@@ -1,6 +1,7 @@
 //! Фонарь и факел в руке (Prerelease, этап B): гладкие объёмные модели вместо кубиков,
 //! светятся. Фонарь висит на дужке и качается маятником от движений игрока (разгон, торможение,
-//! поворот головы), факел горит языками пламени и пускает дым в мир.
+//! поворот головы), факел горит языками пламени и пускает дым в мир. Цветок (правки 2026-12-12c)
+//! стоит стеблем вверх и качается тем же маятником в обратную сторону, с головки летит пыльца.
 //!
 //! У `HeldModel` для них пустышка (`hands::setup`), рисует этот модуль: сущность `HeldLight3d`
 //! рядом с `HeldModel` под `ToolPivot`, в той же точке, но всегда стоит «вверх» по камере.
@@ -23,8 +24,14 @@ const PENDULUM: f32 = 0.11;
 const SMOKE_LIFE: f32 = 1.8;
 const SMOKE_STEPS: usize = 6;
 
+/// Сколько секунд живёт пылинка цветка.
+const POLLEN_LIFE: f32 = 2.6;
+
 #[derive(Resource)]
 struct HeldAssets {
+    flowers: Vec<Handle<Mesh>>,
+    flower_mat: Handle<StandardMaterial>,
+    pollen: Handle<StandardMaterial>,
     lamp: Handle<Mesh>,
     lamp_glass: Handle<Mesh>,
     torch: Handle<Mesh>,
@@ -41,6 +48,53 @@ struct HeldLight3d {
     kind: Option<Item>,
 }
 
+/// Пыльца с цветка в руке: редкие светлые пылинки уходят в мир, медленно плывут и тают.
+fn pollen(
+    mut commands: Commands,
+    time: Res<Time>,
+    assets: Res<HeldAssets>,
+    heads: Query<(&GlobalTransform, &InheritedVisibility), With<FlowerHead>>,
+    mut motes: Query<(Entity, &mut Pollen, &mut Transform)>,
+    mut acc: Local<f32>,
+    mut seed: Local<u32>,
+) {
+    let dt = time.delta_secs().min(1.0 / 30.0);
+    let t = time.elapsed_secs();
+    let mut rnd = || {
+        *seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (*seed >> 8) as f32 / (1u32 << 24) as f32
+    };
+    // Голова цветка — в слое руки; в мир пылинки выходят у камеры игрока, чуть впереди.
+    if let Some((gt, _)) = heads.iter().find(|(_, v)| v.get()) {
+        *acc += dt * 5.0;
+        while *acc >= 1.0 {
+            *acc -= 1.0;
+            let at = gt.translation() + Vec3::new(rnd() - 0.5, rnd() - 0.3, rnd() - 0.5) * 0.06;
+            let vel = Vec3::new((rnd() - 0.5) * 0.18, 0.05 + rnd() * 0.12, (rnd() - 0.5) * 0.18);
+            commands.spawn((
+                Pollen { vel, age: 0.0 },
+                Mesh3d(assets.ball.clone()),
+                MeshMaterial3d(assets.pollen.clone()),
+                Transform::from_translation(at).with_scale(Vec3::splat(0.006)),
+                NotShadowCaster,
+            ));
+        }
+    }
+    for (e, mut p, mut tf) in &mut motes {
+        p.age += dt;
+        if p.age >= POLLEN_LIFE {
+            commands.entity(e).despawn();
+            continue;
+        }
+        p.vel *= (-0.8 * dt).exp();
+        p.vel.x += (t * 1.7 + p.age * 3.0 + tf.translation.z * 9.0).sin() * 0.06 * dt;
+        p.vel.y -= 0.02 * dt;
+        tf.translation += p.vel * dt;
+        let k = p.age / POLLEN_LIFE;
+        tf.scale = Vec3::splat(0.006 * (1.0 - k * k));
+    }
+}
+
 /// Фонарь во второй руке: корень под `offhand::OffRoot`, рядом с моделью второй руки.
 #[derive(Component)]
 struct OffLamp;
@@ -48,6 +102,21 @@ struct OffLamp;
 /// Подвес фонаря (качается).
 #[derive(Component)]
 struct LampSwing;
+
+/// Стебель цветка (качается против фонаря: опора внизу).
+#[derive(Component)]
+struct FlowerSway;
+
+/// Головка цветка: отсюда летит пыльца.
+#[derive(Component)]
+struct FlowerHead;
+
+/// Пылинка цветка в мире.
+#[derive(Component)]
+struct Pollen {
+    vel: Vec3,
+    age: f32,
+}
 
 /// Язык пламени факела: номер (0 — нижний, крупный).
 #[derive(Component)]
@@ -78,7 +147,8 @@ impl Pendulum {
     /// Шаг маятника. `push` — разгон камеры в её осях (м/с²): фонарь отстаёт в обратную сторону.
     fn step(&mut self, push: Vec2, dt: f32) {
         let g = 9.8 / PENDULUM.max(0.02);
-        let acc = -self.angle * g - self.speed * 3.2 - push / PENDULUM * 0.9;
+        // Затухание сильнее, толчок слабее (правки 2026-12-12c: «убавь дёргание лампы при ходьбе»).
+        let acc = -self.angle * g - self.speed * 5.5 - push / PENDULUM * 0.45;
         self.speed += acc * dt;
         self.angle += self.speed * dt;
         self.angle = self.angle.clamp(Vec2::splat(-0.9), Vec2::splat(0.9));
@@ -140,7 +210,13 @@ fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mats: Res
         let a = 0.42 * (1.0 - k as f32 / SMOKE_STEPS as f32);
         mats.add(StandardMaterial { base_color: Color::srgba(0.32, 0.30, 0.29, a), alpha_mode: AlphaMode::Blend, unlit: true, ..default() })
     });
+    let flowers = crate::nature::flowers::Species::ALL.iter().map(|s| meshes.add(crate::nature::flowers::held_geo(*s).build())).collect();
+    let pollen = mats.add(StandardMaterial { base_color: Color::srgb(1.0, 0.92, 0.55), emissive: LinearRgba::rgb(2.4, 2.0, 0.8), unlit: true, ..default() });
     commands.insert_resource(HeldAssets {
+        flowers,
+        // Без освещения: лицом к камере цветок оказывался против солнца, и белая ромашка выходила серой.
+        flower_mat: mats.add(StandardMaterial { base_color: Color::srgb(0.92, 0.92, 0.92), unlit: true, perceptual_roughness: 0.8, reflectance: 0.15, double_sided: true, cull_mode: None, ..default() }),
+        pollen,
         lamp: meshes.add(lamp.build()),
         lamp_glass: meshes.add(glass.build()),
         torch: meshes.add(torch_geo().build()),
@@ -154,7 +230,7 @@ fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mats: Res
 
 /// Что из света сейчас в главной руке.
 fn shown(inv: &Inventory) -> Option<Item> {
-    inv.held().filter(|i| matches!(i, Item::Lamp | Item::Torch))
+    inv.held().filter(|i| matches!(i, Item::Lamp | Item::Torch | Item::Flower(_)))
 }
 
 /// Модель рядом с `HeldModel`: создать, переключить фонарь/факел, поставить в кулак «вверх» по камере.
@@ -187,6 +263,15 @@ fn follow(
                     });
                 });
             }
+            Some(Item::Flower(sp)) => {
+                let i = crate::nature::flowers::Species::ALL.iter().position(|x| *x == sp).unwrap_or(0);
+                commands.entity(e).with_children(|c| {
+                    c.spawn((FlowerSway, Transform::from_scale(Vec3::splat(0.8)), Visibility::Inherited)).with_children(|s| {
+                        s.spawn(part(&assets.flowers[i], &assets.flower_mat));
+                        s.spawn((FlowerHead, Transform::from_xyz(0.01, 0.17, 0.0), Visibility::Inherited));
+                    });
+                });
+            }
             Some(_) => {
                 commands.entity(e).with_children(|c| {
                     c.spawn(part(&assets.torch, &assets.body));
@@ -203,20 +288,28 @@ fn follow(
     let (Ok(cam), Ok(pivot)) = (cam.single(), pivots.get(parent.parent())) else { return };
     let up = pivot.rotation().inverse() * cam.rotation();
     // Фонарь выше кулака (иначе его закрывает хотбар): рука держит его приподнятым.
-    tf.translation = htf.translation + up * if want == Some(Item::Torch) { Vec3::ZERO } else { Vec3::new(-0.04, 0.17, -0.03) };
+    let lift = match want {
+        Some(Item::Torch) => Vec3::ZERO,
+        Some(Item::Flower(_)) => Vec3::new(-0.03, 0.07, -0.03),
+        _ => Vec3::new(-0.04, 0.17, -0.03),
+    };
+    tf.translation = htf.translation + up * lift;
     tf.rotation = up * Quat::from_rotation_z(if want == Some(Item::Torch) { -0.18 } else { 0.0 }) * Quat::from_rotation_x(if want == Some(Item::Torch) { -0.12 } else { 0.0 });
 }
 
 /// Маятник фонаря: разгон и поворот камеры раскачивают его, потом он успокаивается.
-fn swing(time: Res<Time>, cam: Query<&GlobalTransform, With<PlayerCamera>>, mut pend: ResMut<Pendulum>, mut q: Query<&mut Transform, With<LampSwing>>) {
+#[allow(clippy::type_complexity)]
+fn swing(time: Res<Time>, cam: Query<&GlobalTransform, With<PlayerCamera>>, mut pend: ResMut<Pendulum>, mut q: Query<(&mut Transform, Has<FlowerSway>), Or<(With<LampSwing>, With<FlowerSway>)>>) {
     let dt = time.delta_secs().clamp(1e-4, 1.0 / 30.0);
     let Ok(cam) = cam.single() else { return };
     let pos = cam.translation();
     let vel = pend.last_pos.map_or(Vec3::ZERO, |p| (pos - p) / dt);
     // Телепорт или возрождение — не рывок.
     let vel = if vel.length() > 30.0 { pend.last_vel } else { vel };
-    let acc = (vel - pend.last_vel) / dt;
     pend.last_pos = Some(pos);
+    // Скорость сглажена: покачивание головы при шагах не дёргает фонарь каждый шаг.
+    let vel = pend.last_vel.lerp(vel, 1.0 - (-dt * 6.0).exp());
+    let acc = (vel - pend.last_vel) / dt;
     pend.last_vel = vel;
     let (yaw, _, _) = cam.rotation().to_euler(EulerRot::YXZ);
     let turn = pend.last_yaw.map_or(0.0, |y| {
@@ -231,11 +324,13 @@ fn swing(time: Res<Time>, cam: Query<&GlobalTransform, With<PlayerCamera>>, mut 
     pend.last_yaw = Some(yaw);
     let local = cam.rotation().inverse() * acc.clamp_length_max(25.0);
     // Вбок: разгон вбок и поворот головы (кулак уезжает, фонарь отстаёт); вперёд-назад: разгон вперёд.
-    let push = Vec2::new(local.x + turn.clamp(-8.0, 8.0) * 0.9, -local.z);
+    let push = Vec2::new(local.x + turn.clamp(-8.0, 8.0) * 0.5, -local.z);
     pend.step(push, dt);
     let rot = Quat::from_rotation_z(-pend.angle.x) * Quat::from_rotation_x(pend.angle.y);
-    for mut tf in &mut q {
-        tf.rotation = rot;
+    for (mut tf, flower) in &mut q {
+        // Цветок стоит на опоре снизу: головка отстаёт туда же, куда низ фонаря, — наклон обратный.
+        // Цветок чуть наклонён головкой к камере: видно лицо цветка, а не изнанку.
+        tf.rotation = if flower { Quat::from_rotation_x(0.6) * rot.inverse() } else { rot };
     }
 }
 
@@ -368,7 +463,7 @@ pub struct HeldLightPlugin;
 
 impl Plugin for HeldLightPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Pendulum>().add_systems(Startup, setup).add_systems(PostUpdate, (follow, off_lamp, swing, flame, lamp_light).chain().before(TransformSystems::Propagate));
+        app.init_resource::<Pendulum>().add_systems(Startup, setup).add_systems(PostUpdate, (follow, off_lamp, swing, flame, pollen, lamp_light).chain().before(TransformSystems::Propagate));
     }
 }
 

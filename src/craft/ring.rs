@@ -75,7 +75,9 @@ pub(super) fn update(
     mut stores: Query<(Entity, &Transform, &mut ChestStore)>,
     mut chest: ResMut<ChestView>,
     mut arrows: Query<(&Arrow, &RelativeCursorPosition, &mut Node, &mut ImageNode), Without<CraftPanel>>,
-    mut craft: Query<&mut Node, With<CraftPanel>>,
+    // Окно крафта или каталог креатива — что справа от инвентаря: стрелка встаёт между ними
+    // (правки 2026-12-12c: в креативе стрелка пряталась за каталогом).
+    mut craft: Query<&mut Node, (Or<(With<CraftPanel>, With<crate::inventory::catalog::CatalogPanel>)>, Without<Arrow>)>,
     mut title: Query<&mut Text, With<ChestTitle>>,
     mut section: Query<&mut UiTransform, With<ChestSection>>,
     mut slide: Local<(f32, f32, bool)>,
@@ -114,10 +116,10 @@ pub(super) fn update(
         }
     }
     let gap = Val::Px(if on { GAP_ARROW } else { GAP });
-    if let Ok(mut n) = craft.single_mut()
-        && n.margin.left != gap
-    {
-        n.margin.left = gap;
+    for mut n in &mut craft {
+        if n.margin.left != gap {
+            n.margin.left = gap;
+        }
     }
     if on && !chat.open {
         if keys.just_pressed(KeyCode::ArrowLeft) {

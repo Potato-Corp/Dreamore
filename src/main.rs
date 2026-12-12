@@ -43,6 +43,7 @@ mod shop;
 mod larbador;
 mod pda;
 mod tour;
+mod picture;
 mod pick;
 mod pixel;
 mod pixel_near;
@@ -194,7 +195,7 @@ fn main() {
         .add_plugins((drops::DropsPlugin, item_physics::ItemPhysicsPlugin, fishing::FishingPlugin, save::SavePlugin, menu::MenuPlugin))
         .add_plugins((music::MusicPlugin, sound::SoundPlugin, subtitles::SubtitlesPlugin))
         .add_plugins((survival::SurvivalPlugin, death_system::DeathPlugin))
-        .add_plugins(camp::CampPlugin)
+        .add_plugins((camp::CampPlugin, picture::PicturePlugin))
         .add_plugins((viewmodel::ViewmodelAnimPlugin, icon_atlas::IconAtlasPlugin, ui_skin::UiSkinPlugin, hud::HudPlugin, effects::EffectsPlugin, anvil::AnvilPlugin, books::BooksPlugin, records::RecordsPlugin))
         .add_plugins((pixel_material::PixelMaterialPlugin, crystal::CrystalPlugin))
         .add_plugins((rules::RulesPlugin, pick::PickPlugin, qol::QolPlugin))

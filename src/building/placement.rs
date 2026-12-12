@@ -46,7 +46,7 @@ impl Why {
             Why::Buried => "Здесь почти всё занято землёй",
             Why::Floating => "Не к чему прикрепить",
             Why::NoFloor => "Нужна опора снизу",
-            Why::NoCeiling => "Лампу надо вешать под блок",
+            Why::NoCeiling => "Лампу вешают под блок или ставят на пол",
             Why::Player => "Ты стоишь на этом месте",
             Why::Object => "Здесь что-то мешает",
             Why::Leg => "Угол гнутого стекла: от 1 до 4 блоков в каждую сторону",
@@ -183,7 +183,9 @@ fn check(g: &Grid, cell: IVec3, part: Part, solid: impl Fn(Vec3) -> bool) -> (Re
         Err(Why::Floating)
     } else if matches!(part.block.form(), Form::Door | Form::Furniture) && !door_floor(g, cell, &solid) {
         Err(Why::NoFloor)
-    } else if part.block.form() == Form::Lamp && !lamp_ceiling(g, cell, &solid) {
+    } else if part.block.form() == Form::Lamp && part.orient & super::furniture::LAMP_STAND != 0 && !door_floor(g, cell, &solid) {
+        Err(Why::NoFloor)
+    } else if part.block.form() == Form::Lamp && part.orient & super::furniture::LAMP_STAND == 0 && !lamp_ceiling(g, cell, &solid) {
         Err(Why::NoCeiling)
     } else {
         Ok(())
@@ -199,7 +201,10 @@ fn door_floor(g: &Grid, cell: IVec3, solid: impl Fn(Vec3) -> bool) -> bool {
 
 /// Опора над лампой: низ блока или земля (потолок шахты) у самого верха.
 fn lamp_ceiling(g: &Grid, cell: IVec3, solid: impl Fn(Vec3) -> bool) -> bool {
-    g.cover(cell + IVec3::Y, true) & shapes::SLAB_LOW != 0 || solid(cell.as_vec3() + Vec3::new(0.5, 1.2, 0.5))
+    let top = (cell.as_vec3() + Vec3::new(0.5, 1.0, 0.5)) * CELL;
+    // Под крышей беседки тоже можно повесить.
+    let gazebo = crate::camp::gazebo_ceiling(top).is_some_and(|c| c >= top.y - 0.05 && c - top.y < 0.45);
+    g.cover(cell + IVec3::Y, true) & shapes::SLAB_LOW != 0 || solid(cell.as_vec3() + Vec3::new(0.5, 1.2, 0.5)) || gazebo
 }
 
 /// Пересекает ли часть коробку.
@@ -221,28 +226,39 @@ pub fn box_hits_player(cell: IVec3, (lo, hi): (Vec3, Vec3), feet: Vec3) -> bool 
 }
 
 /// Где строить нельзя совсем: край мира, пол беседки и место под её крышей, ствол лифта.
-/// Вплотную к беседке снаружи — можно: так её расширяют блоками.
-fn allowed(cell: IVec3) -> bool {
+/// Вплотную к беседке снаружи — можно: так её расширяют блоками. В беседке можно мебель, лампы
+/// и станции, остальные блоки — нет (правки 2026-12-12c).
+fn allowed(cell: IVec3, block: Block) -> bool {
     let c = grid::world_center(cell);
     let edge = crate::world::world_half_size() - 1.0;
-    let camp = c.y > crate::camp::mine::MINE_TOP && in_gazebo_or_hole(c);
+    // Мебель в беседке — только целиком над полом, не на краю и не в крыше.
+    let on_deck = (c.xz() - crate::camp::layout::GAZEBO).abs().max_element() < crate::camp::layout::GAZEBO_HALF - CELL * 0.5;
+    let inside = matches!(block.form(), Form::Furniture | Form::Lamp | Form::Station) && on_deck && !in_roof_or_hole(c);
+    let camp = c.y > crate::camp::mine::MINE_TOP && in_gazebo_or_hole(c) && !inside;
     let lift = crate::camp::layout::in_shaft(c.x, c.z) || crate::camp::mine::in_cage(c);
     c.x.abs() < edge && c.z.abs() < edge && !camp && !lift
 }
 
 /// Клетка с центром `c` задевает пол беседки, упирается в свес её крыши или стоит у ямы шахты.
 fn in_gazebo_or_hole(c: Vec3) -> bool {
+    use crate::camp::layout::{GAZEBO, GAZEBO_HALF};
+    let half = CELL * 0.5 - 0.02;
+    let g = (c.xz() - GAZEBO).abs().max_element();
+    g < GAZEBO_HALF + half || in_roof_or_hole(c)
+}
+
+/// Клетка упирается в крышу беседки (или выходит за край пола под свесом) или стоит у ямы шахты.
+fn in_roof_or_hole(c: Vec3) -> bool {
     use crate::camp::layout::{GAZEBO, GAZEBO_HALF, HOLE_HALF, MINE};
     let half = CELL * 0.5 - 0.02;
     let g = (c.xz() - GAZEBO).abs().max_element();
-    let deck = g < GAZEBO_HALF + half;
     // Под свесом крыши — только пока верх блока ниже её изнанки.
     let roof = g < GAZEBO_HALF + crate::camp::ROOF_OVERHANG + half && {
         let off = (c.xz() - GAZEBO).clamp(Vec2::splat(-GAZEBO_HALF - crate::camp::ROOF_OVERHANG), Vec2::splat(GAZEBO_HALF + crate::camp::ROOF_OVERHANG));
         c.y + half > crate::camp::layout::get().level + crate::camp::roof_height(off)
     };
     let hole = (c.xz() - MINE).abs().max_element() < HOLE_HALF as f32 + 1.2;
-    deck || roof || hole
+    roof || hole
 }
 
 pub fn plugin(app: &mut App) {
@@ -280,7 +296,7 @@ pub fn find(
     things: Things,
     mut aim: ResMut<Aim>,
     (mut cache, verbose, carry): (Local<Cache>, Res<Verbose>, Res<crate::item_physics::Carry>),
-    (mut tool, mouse): (ResMut<CurveTool>, Res<ButtonInput<MouseButton>>),
+    (mut tool, mouse, obstacles): (ResMut<CurveTool>, Res<ButtonInput<MouseButton>>, Res<crate::nature::Obstacles>),
 ) {
     let off = keys.pressed(settings.key_offuse) && inv.off_active().is_some_and(|s| blocks::of(s.item).is_some());
     let (hand, held) = if off { (OFF, inv.off_active().map(|s| s.item)) } else { (inv.selected, inv.held()) };
@@ -315,7 +331,8 @@ pub fn find(
         solids.iter().filter(|(s, tf)| tf.translation.distance(eye) < REACH + 1.5 + s.body.reach()).collect();
     let solid = |p: Vec3| {
         let p = p * CELL;
-        grid::terrain_solid(p) || near.iter().any(|(s, tf)| s.kind == Kind::Rock && s.body.contains(tf, p))
+        // Пол беседки, её стол и стул, стога — тоже опора: на них ставят (правки 2026-12-12c).
+        grid::terrain_solid(p) || near.iter().any(|(s, tf)| s.kind == Kind::Rock && s.body.contains(tf, p)) || obstacles.furniture_at(p) || crate::camp::in_gazebo_deck(p)
     };
     let empty = Grid::default();
     let seen = grid::with(|g| look(g, o, dir, solid)).unwrap_or_else(|| look(&empty, o, dir, solid));
@@ -323,7 +340,11 @@ pub fn find(
         aim.set_if_neq(Aim { target: None, hand, mark: false });
         return;
     };
-    let (cell, part) = grid::with(|g| aimed(g, seen, block, dir, cache.turns)).unwrap_or_else(|| aimed(&empty, seen, block, dir, cache.turns));
+    let (cell, mut part) = grid::with(|g| aimed(g, seen, block, dir, cache.turns)).unwrap_or_else(|| aimed(&empty, seen, block, dir, cache.turns));
+    // Лампа: прицел на пол или верх блока — стоит, иначе висит.
+    if block == Block::Lamp && seen.normal.y > 0.5 {
+        part.orient |= super::furniture::LAMP_STAND;
+    }
     let (mut cell, mut part, mut mark, mut short) = (cell, part, false, false);
     if block == Block::Curved {
         let made = tool.first.map(|a| curved_glass::from_points(a, cell.with_y(a.y), cache.turns % 2 == 1));
@@ -347,7 +368,7 @@ pub fn find(
         _ => {
             let (mut verdict, fill) = grid::with(|g| check(g, cell, part, solid)).unwrap_or_else(|| check(&empty, cell, part, solid));
             if verdict.is_ok() {
-                if !part.cells(cell).all(allowed) {
+                if !part.cells(cell).all(|c| allowed(c, block)) {
                     verdict = Err(Why::Area);
                 } else if part.cells(cell).any(|cell| grid::fill(cell, mask, |p| near.iter().any(|(s, tf)| s.kind != Kind::Rock && s.body.contains(tf, p * CELL))) > 0.0)
                     || things.iter().any(|(tf, b)| {
@@ -739,7 +760,7 @@ fn test_house(at: IVec3) {
         for (x, z) in [(7, -5), (8, -5), (9, -5), (9, -4), (9, -3)] {
             g.add(at + IVec3::new(x, 0, z), Part { block: Block::Pane, mask: shapes::FULL, orient: 0 });
         }
-        for (x, y) in [(7, 0), (8, 0), (7, 1)] {
+        for (x, y) in [(7, 0), (8, 0), (7, 1), (8, 1), (9, 0), (9, 1)] {
             g.add(at + IVec3::new(x, y, 0), Part { block: Block::Glass, mask: shapes::FULL, orient: 1 });
         }
         for y in 0..2 {
@@ -761,6 +782,7 @@ fn test_house(at: IVec3) {
         }
         g.add(at + IVec3::new(0, 2, 0), Part { block: Block::Lamp, mask: shapes::FULL, orient: 0 });
         g.add(at + IVec3::new(6, 2, 4), Part { block: Block::Lamp, mask: shapes::FULL, orient: 0 });
+        g.add(at + IVec3::new(8, 0, 2), Part { block: Block::Lamp, mask: shapes::FULL, orient: super::furniture::LAMP_STAND });
         for x in 5..=8 {
             for (z, rot) in [(3, 2u8), (4, 2), (5, 0), (6, 0)] {
                 let y = if z == 3 || z == 6 { 2 } else { 3 };
@@ -783,6 +805,15 @@ mod tests {
         assert!(!in_gazebo_or_hole(outside), "у края снаружи");
         assert!(in_gazebo_or_hole(Vec3::new(GAZEBO_HALF - 1.0, y, 0.0)), "на полу");
         assert!(in_gazebo_or_hole(Vec3::new(GAZEBO_HALF + 0.5, y + 6.0, 0.0)), "в крыше");
+    }
+
+    #[test]
+    fn gazebo_takes_furniture_but_not_blocks() {
+        use crate::camp::layout::{GAZEBO, get};
+        let deck = Vec3::new(GAZEBO.x + 1.0, get().level + 0.6, GAZEBO.y + 1.0);
+        let cell = grid::world_cell(deck);
+        assert!(allowed(cell, Block::Table) && allowed(cell, Block::Lamp) && allowed(cell, Block::Locksmith));
+        assert!(!allowed(cell, Block::Stone), "обычный блок в беседке нельзя");
     }
 
     #[test]

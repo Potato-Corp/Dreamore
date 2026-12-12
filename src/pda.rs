@@ -969,6 +969,7 @@ fn toasts(
     if showing.0.is_none()
         && !ui.open
         && now - since > 1.5
+        && !crate::death_system::hushed()
         && let Some(t) = pda.queue.pop_front()
     {
         if let Some(b) = &beep {

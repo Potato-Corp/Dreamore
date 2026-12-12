@@ -231,6 +231,11 @@ pub(super) fn noob_crates() -> Vec<Vec3> {
     sites::all().into_iter().filter(|s| s.kind == Kind::Hq).map(|s| s.origin() + s.rot() * (crate::structures::hq::NOOB_CRATE + Vec3::Y * 0.7)).collect()
 }
 
+/// Точка внутри главного корпуса (любого этажа или верхнего блока).
+pub(super) fn in_hq(p: Vec3) -> bool {
+    sites::all().into_iter().filter(|s| s.kind == Kind::Hq).any(|s| crate::structures::hq::indoors(s.rot().inverse() * (p - s.origin())))
+}
+
 // ---------- сцена ----------
 
 #[derive(Resource, Default)]

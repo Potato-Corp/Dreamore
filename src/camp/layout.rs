@@ -337,6 +337,14 @@ mod tests {
 
     // Глобальное зерно в тестах не трогаем (другие тесты идут параллельно на зерне 0).
 
+    /// Где стога и как повёрнуты (для снимков): `cargo test print_hay -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn print_hay() {
+        let l = build(0);
+        println!("hay {:?} yaw {} ground {}", l.hay, l.hay_yaw, terrain::raw_height(l.hay.x as i32, l.hay.y as i32));
+    }
+
     #[test]
     fn hay_never_stands_on_mine_or_gazebo() {
         for seed in 0..200 {

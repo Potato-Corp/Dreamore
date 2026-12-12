@@ -488,6 +488,8 @@ pub struct PlacedAssets {
     chest: Handle<Mesh>,
     shelf: Handle<Mesh>,
     torch: Handle<Mesh>,
+    /// Картина: на полу (0) и на стене (1).
+    pictures: [Handle<Mesh>; 2],
     campfire: Handle<Mesh>,
     /// Фонарь: корпус, ядро, точка света — стоячий и подвесной.
     lamps: [(Handle<Mesh>, Handle<Mesh>, Vec3); 2],
@@ -558,6 +560,7 @@ fn setup(
         chest: meshes.add(crate::camp::models::chest_mesh()),
         shelf: meshes.add(crate::camp::models::chest_shelf()),
         torch: meshes.add(crate::qol::torch::stick_mesh()),
+        pictures: [meshes.add(crate::picture::body(false)), meshes.add(crate::picture::body(true))],
         campfire: meshes.add(crate::qol::campfire::mesh()),
         support: meshes.add(crate::camp::models::support(
             crate::camp::models::PLACED_SUPPORT_H,
@@ -580,12 +583,30 @@ fn setup(
     });
 }
 
+/// Поворот поставленного по сохранённому `yaw` (у факела и картины в нём ещё «на стене»).
+pub fn placed_rotation(item: Item, yaw: f32) -> Quat {
+    match item {
+        Item::Torch => crate::qol::torch::rotation(yaw),
+        Item::Picture => crate::picture::rotation(yaw),
+        _ => Quat::from_rotation_y(yaw),
+    }
+}
+
+/// `yaw` для сохранения и сети (обратное к `placed_rotation`).
+pub fn saved_yaw(item: Item, rot: Quat) -> f32 {
+    match item {
+        Item::Torch => crate::qol::torch::saved_yaw(rot),
+        Item::Picture => crate::picture::saved_yaw(rot),
+        _ => rot.to_euler(EulerRot::YXZ).0,
+    }
+}
+
 /// Радиус для столкновений и лучей.
 fn radius(item: Item) -> f32 {
     match item {
         Item::Furnace => 0.62,
         Item::Chest => 0.68,
-        Item::Lamp | Item::Torch => 0.3,
+        Item::Lamp | Item::Torch | Item::Picture => 0.3,
         Item::Anvil | Item::Campfire => 0.5,
         Item::Irradiator => 0.62,
         Item::TradingMachine => 0.55,
@@ -600,6 +621,7 @@ fn height(item: Item) -> f32 {
         Item::Furnace => models::FURNACE.y as f32 * models::CELL,
         Item::Chest => crate::camp::models::CHEST_HEIGHT,
         Item::Lamp | Item::Torch => 0.7,
+        Item::Picture => 0.6,
         Item::Campfire => crate::qol::campfire::HEIGHT,
         Item::Anvil => models::ANVIL.y as f32 * models::CELL,
         Item::Irradiator => crate::cabinet::HEIGHT,
@@ -618,7 +640,7 @@ fn spawn_placed(commands: &mut Commands, assets: &PlacedAssets, obstacles: &mut 
     // Стоящая на другой постройке не должна мешать тем, кто ниже.
     let raised = s.at.y > crate::camp::mine::ground(s.at + Vec3::Y * 0.1) + 0.3;
     let below = s.at.y - if s.item == Item::Chest || raised { 0.3 } else { 1.5 };
-    let obstacle = if matches!(s.item, Item::Support | Item::Lamp | Item::Torch) {
+    let obstacle = if matches!(s.item, Item::Support | Item::Lamp | Item::Torch | Item::Picture) {
         obstacles.add_circle_from(s.at.xz(), 0.0, below)
     } else {
         obstacles.add_furniture(s.at.xz(), r * 0.85, below, s.at.y + height(s.item))
@@ -637,6 +659,7 @@ fn spawn_placed(commands: &mut Commands, assets: &PlacedAssets, obstacles: &mut 
         Item::TradingMachine => assets.shop.clone(),
         Item::RecordPlayer => assets.record_player.clone(),
         Item::Support => assets.support.clone(),
+        Item::Picture => assets.pictures[usize::from(crate::picture::on_wall(s.yaw))].clone(),
         _ => assets.bench.clone(),
     };
     let mut e = commands.spawn((
@@ -646,7 +669,7 @@ fn spawn_placed(commands: &mut Commands, assets: &PlacedAssets, obstacles: &mut 
         },
         Mesh3d(mesh),
         MeshMaterial3d(assets.mat.clone()),
-        Transform::from_translation(s.at).with_rotation(if s.item == Item::Torch { crate::qol::torch::rotation(s.yaw) } else { Quat::from_rotation_y(s.yaw) }),
+        Transform::from_translation(s.at).with_rotation(placed_rotation(s.item, s.yaw)),
         Visibility::Visible,
     ));
     if s.item == Item::Chest {
@@ -734,7 +757,7 @@ fn near(
     }
     blockers.0.clear();
     for (_, p, tf) in &placed {
-        if !matches!(p.item, Item::Support | Item::Lamp | Item::Torch) {
+        if !matches!(p.item, Item::Support | Item::Lamp | Item::Torch | Item::Picture) {
             blockers.0.push((tf.translation + Vec3::Y * height(p.item) * 0.5, radius(p.item)));
         }
     }
@@ -752,7 +775,7 @@ fn near(
         }
         match p.item {
             Item::Workbench => near.workbench = true,
-            Item::Chest | Item::Support | Item::Anvil | Item::Lamp | Item::Torch | Item::Campfire | Item::Irradiator | Item::TradingMachine | Item::RecordPlayer => {}
+            Item::Chest | Item::Support | Item::Anvil | Item::Lamp | Item::Torch | Item::Campfire | Item::Irradiator | Item::TradingMachine | Item::RecordPlayer | Item::Picture => {}
             _ if d < best => {
                 best = d;
                 near.furnace = Some(e);
@@ -872,7 +895,7 @@ fn lamp_spot(cam: &GlobalTransform, stations: &ChestColumns) -> Result<Vec3, &'s
     // На постройку под прицелом.
     if let Some((d, tf, item)) = stations
         .iter()
-        .filter(|(_, p, ..)| !matches!(p.item, Item::Lamp | Item::Torch | Item::Support | Item::Campfire))
+        .filter(|(_, p, ..)| !matches!(p.item, Item::Lamp | Item::Torch | Item::Support | Item::Campfire | Item::Picture))
         .filter_map(|(_, p, tf, b)| box_hit(cam, tf, b).map(|d| (d, tf, p.item)))
         .min_by(|a, b| a.0.total_cmp(&b.0))
         && d < 4.5
@@ -971,7 +994,14 @@ pub fn station_spot(cam: &GlobalTransform, item: Item, chests: &ChestColumns, sh
     if item == Item::Torch {
         return crate::qol::torch::spot(cam).map_err(String::from);
     }
-    ground_spot(cam, item)
+    if item == Item::Picture
+        && let Some(w) = crate::picture::wall_spot(cam)
+    {
+        return Ok(w);
+    }
+    // Картина не утоплена в землю, как тяжёлые постройки: стоит на подпорке.
+    let lift = if item == Item::Picture { 0.055 } else { 0.0 };
+    ground_spot(cam, item).map(|(at, yaw)| (at + Vec3::Y * lift, yaw))
 }
 
 /// Постройка на землю (или пол шахты) перед собой, лицом к себе.
@@ -1054,7 +1084,7 @@ fn station_ghost(
     mut ghost: Query<(&mut Mesh3d, &mut MeshMaterial3d<crate::building::ghost::GhostMaterial>, &mut Transform, &mut Visibility), (With<crate::building::ghost::StationGhost>, Without<Placed>)>,
 ) {
     let Ok((mut mesh, mut mat, mut tf, mut vis)) = ghost.single_mut() else { return };
-    let item = inv.held().filter(|i| i.station()).or_else(|| inv.off_active().map(|s| s.item).filter(|i| i.station()));
+    let item = inv.held().filter(|i| i.placeable()).or_else(|| inv.off_active().map(|s| s.item).filter(|i| i.placeable()));
     let (Some(item), Ok(cam), Some(ghosts)) = (item, camera.single(), ghosts) else {
         vis.set_if_neq(Visibility::Hidden);
         return;
@@ -1104,7 +1134,7 @@ fn place(
         return;
     }
     let (hand, held) = if off { (crate::inventory::OFF, inv.off_active().map(|s| s.item)) } else { (inv.selected, inv.held()) };
-    let Some(item) = held.filter(|i| i.station()) else {
+    let Some(item) = held.filter(|i| i.placeable()) else {
         return;
     };
     let Ok(cam) = camera.single() else {
@@ -1192,6 +1222,7 @@ fn aim(
                 None if p.item == Item::TradingMachine => "[E] Торговый автомат".into(),
                 None if p.item == Item::Lamp => "[E] Взять фонарь".into(),
                 None if p.item == Item::Torch => "[E] Взять факел".into(),
+                None if p.item == Item::Picture => "[E] Взять картину".into(),
                 None if p.item == Item::Support => "Крепь держит потолок".into(),
                 None => "[E] Верстак — крафт".into(),
             };
@@ -1237,7 +1268,7 @@ fn use_station(
     if p.item == Item::Support {
         return;
     }
-    if matches!(p.item, Item::Lamp | Item::Torch) {
+    if matches!(p.item, Item::Lamp | Item::Torch | Item::Picture) {
         taken.write(Gain { item: p.item, count: 1, at: p_tf.translation, wear: 0, mods: None });
         obstacles.remove(p.obstacle, p_tf.translation.xz());
         commands.entity(e).despawn();
@@ -1316,7 +1347,7 @@ pub fn station_aim(
     let best = placed
         .iter()
         // Крепь — рама: сквозь её середину бьют в камень.
-        .filter(|(_, p, ..)| !matches!(p.item, Item::Lamp | Item::Torch | Item::Support))
+        .filter(|(_, p, ..)| !matches!(p.item, Item::Lamp | Item::Torch | Item::Support | Item::Picture))
         .filter_map(|(_, p, tf, b)| box_hit(cam, tf, b).map(|d| (d, p.item)))
         .filter(|h| h.0 < limit)
         .min_by(|a, b| a.0.total_cmp(&b.0));
@@ -1364,7 +1395,7 @@ fn hit_station(
     for s in strikes.read() {
         let mut best: Option<(Entity, f32)> = None;
         for (e, p, tf, _, _, aabb, _, _) in &placed {
-            if matches!(p.item, Item::Lamp | Item::Torch) {
+            if matches!(p.item, Item::Lamp | Item::Torch | Item::Picture) {
                 continue;
             }
             let c = tf.translation + Vec3::Y * height(p.item) * 0.5;
@@ -1541,6 +1572,8 @@ fn do_craft(
             .single()
             .map(|c| c.translation() + c.forward().as_vec3() * 0.8)
             .unwrap_or(Vec3::ZERO);
+        // Правки 2026-12-12c, этап E: стук молотком по дереву.
+        crate::sound::play_here(crate::sound::SfxId::Craft);
         gain.write(Gain {
             item: out,
             count: r.count,
@@ -1757,7 +1790,7 @@ fn commands_in(
     for crate::chat::ChatCommand(c) in cmds.read() {
         match c.split_whitespace().collect::<Vec<_>>().as_slice() {
             ["place", id] if crate::structures::sites::Kind::from_id(id).is_none() => {
-                let (Some(item), Ok(p)) = (Item::from_id(id).filter(|i| i.station()), player.single()) else {
+                let (Some(item), Ok(p)) = (Item::from_id(id).filter(|i| i.placeable()), player.single()) else {
                     chat.reply("Что ставить? workbench или furnace", time.elapsed_secs());
                     continue;
                 };

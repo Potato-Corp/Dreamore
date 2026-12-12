@@ -21,12 +21,20 @@ pub(crate) struct BenchTitle;
 #[derive(Component)]
 pub(crate) struct BenchHint;
 
+/// Список рецептов: не выше `LIST_H`, дальше листается колесом (правки 2026-12-12c: на окне
+/// 1080 строк было больше, чем места, и окно вылезало за экран).
+#[derive(Component)]
+pub(crate) struct RecipeList;
+
+/// Видимая высота списка рецептов: пять рядов.
+const LIST_H: f32 = 5.0 * 48.0 - 4.0;
+
 /// Рецепт в списке справа: клик раскладывает набор.
 #[derive(Component)]
 pub(crate) struct RecipeIcon(usize);
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(Update, (show, give_back));
+    app.add_systems(Update, (show, give_back, scroll));
 }
 
 pub(crate) fn spawn(
@@ -57,7 +65,13 @@ pub(crate) fn spawn(
             });
             sec.spawn(Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(8.0), width: Val::Px(300.0), ..default() }).with_children(|col| {
                 col.spawn((BenchTitle, Text::new(""), fonts.text(24.0), TextColor(Color::WHITE)));
-                col.spawn(Node { flex_wrap: FlexWrap::Wrap, column_gap: Val::Px(GAP), row_gap: Val::Px(GAP), ..default() }).with_children(|list| {
+                col.spawn((
+                    RecipeList,
+                    RelativeCursorPosition::default(),
+                    ScrollPosition::default(),
+                    Node { flex_wrap: FlexWrap::Wrap, align_content: AlignContent::FlexStart, column_gap: Val::Px(GAP), row_gap: Val::Px(GAP), max_height: Val::Px(LIST_H), overflow: Overflow::scroll_y(), ..default() },
+                ))
+                .with_children(|list| {
                     for (i, r) in RECIPES.iter().enumerate() {
                         list.spawn((
                             RecipeIcon(i),
@@ -159,6 +173,7 @@ pub(crate) fn clicks(
     }
     set_cells(&mut chest, c);
     sounds.write(UiSound("click"));
+    crate::sound::play_here(crate::sound::SfxId::Craft);
 }
 
 /// Клетка результата — всегда то, что выйдет сейчас.
@@ -217,6 +232,19 @@ fn show(
     for (mut q, want) in title.iter_mut().zip([at.name().to_string()]).chain(hint.iter_mut().zip([text])) {
         if q.0 != want {
             q.0 = want;
+        }
+    }
+}
+
+/// Колесо над списком рецептов листает его.
+fn scroll(ui: Res<InventoryUi>, chest: Res<ChestView>, mut wheel: MessageReader<bevy::input::mouse::MouseWheel>, mut list: Query<(&mut ScrollPosition, &RelativeCursorPosition), With<RecipeList>>) {
+    let dy: f32 = wheel.read().map(|w| if w.unit == bevy::input::mouse::MouseScrollUnit::Line { w.y * 48.0 } else { w.y }).sum();
+    if !ui.open || chest.bench_open.is_none() || dy == 0.0 {
+        return;
+    }
+    for (mut sp, cur) in &mut list {
+        if cur.cursor_over() {
+            sp.y = (sp.y - dy).max(0.0);
         }
     }
 }

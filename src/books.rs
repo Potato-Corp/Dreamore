@@ -531,10 +531,14 @@ fn buttons(
         }
         return;
     }
-    let active = books.page.is_none() && !books.overlay() && ui.cursor.is_none() && !chat.open && !tour.on();
+    let active = books.page.is_none() && !books.overlay() && ui.cursor.is_none() && !chat.open;
+    // Во время тура нажимается только обведённая кнопка (`Tour::button`).
+    let allowed = tour.button(books.pda);
     let mut over = None;
     for (b, cur, mut img) in &mut q {
-        let hover = active && cur.cursor_over();
+        let index = BUTTONS.iter().position(|x| x.0 == *b);
+        let free = !tour.on() || (allowed.is_some() && index == allowed);
+        let hover = active && free && cur.cursor_over();
         if hover {
             over = Some(*b);
         }
@@ -674,9 +678,10 @@ fn show(
         } else if row {
             books.page.is_none() && !books.overlay()
         } else {
-            // В креативе вместо крафта — каталог всех предметов (`inventory::catalog`).
+            // В креативе вместо крафта — каталог всех предметов (`inventory::catalog`). Открыл верстак или
+            // печь по E — их крафт, а не каталог (правки 2026-12-12c).
             let side = craft || catalog;
-            let mode = !side || craft != rules.creative();
+            let mode = !side || craft != (rules.creative() && !books.station);
             books.page.is_none() && !books.overlay() && mode && (!side || books.craft_shown() && chest.anvil_open.is_none() && chest.bench_open.is_none() && chest.fire_open.is_none())
         };
         let want = if on { Display::Flex } else { Display::None };

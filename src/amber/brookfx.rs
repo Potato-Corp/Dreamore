@@ -1,5 +1,7 @@
-//! Янтарная вода (Prerelease, этап D): брызги и круги, когда идёшь по речке или пруду,
-//! и рыбы, которые плавают в прудах рядом с игроком.
+//! Янтарная вода (Prerelease, этап D): брызги из-под ног, когда идёшь по речке или пруду,
+//! и рыбы, которые плавают в прудах рядом с игроком. Круги на воде и всплеск при прыжке —
+//! шейдер воды и `splash.rs`, как у моря (правки 2026-12-12c, этап D: пластиковые кольца
+//! лежали поверх воды и не были похожи на волны).
 
 use crate::player::Player;
 use crate::structures::geo::Geo;
@@ -10,23 +12,14 @@ use bevy::prelude::*;
 /// Рыбы ставятся в прудах ближе этого и убираются дальше `FISH_FAR`, м.
 const FISH_NEAR: f32 = 60.0;
 const FISH_FAR: f32 = 80.0;
-/// Сколько круга живёт, с.
-const RING_LIFE: f32 = 1.1;
 const DROP_LIFE: f32 = 0.6;
 
 #[derive(Resource)]
 struct FxAssets {
-    ring: Handle<Mesh>,
     drop: Handle<Mesh>,
     fish: [Handle<Mesh>; 2],
-    ring_mats: [Handle<StandardMaterial>; 4],
     drop_mat: Handle<StandardMaterial>,
     fish_mat: Handle<StandardMaterial>,
-}
-
-#[derive(Component)]
-struct Ring {
-    age: f32,
 }
 
 #[derive(Component)]
@@ -60,40 +53,13 @@ fn fish_geo(body: [f32; 3], fin: [f32; 3]) -> Geo {
     g
 }
 
-/// Плоское кольцо (круг на воде) радиусом 1 в плоскости XZ.
-fn ring_mesh() -> Mesh {
-    let n = 24;
-    let (mut pos, mut idx) = (Vec::new(), Vec::new());
-    for i in 0..=n {
-        let a = i as f32 / n as f32 * std::f32::consts::TAU;
-        let d = Vec3::new(a.cos(), 0.0, a.sin());
-        pos.push((d * 0.86).to_array());
-        pos.push(d.to_array());
-    }
-    for i in 0..n as u32 {
-        let k = i * 2;
-        idx.extend_from_slice(&[k, k + 1, k + 3, k, k + 3, k + 2]);
-    }
-    let normals = vec![[0.0, 1.0, 0.0]; pos.len()];
-    Mesh::new(bevy::mesh::PrimitiveTopology::TriangleList, bevy::asset::RenderAssetUsages::default())
-        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
-        .with_inserted_indices(bevy::mesh::Indices::U32(idx))
-}
-
 fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mats: ResMut<Assets<StandardMaterial>>) {
-    let ring_mats = std::array::from_fn(|k| {
-        let a = 0.55 * (1.0 - k as f32 / 4.0);
-        mats.add(StandardMaterial { base_color: Color::srgba(0.80, 1.0, 0.96, a), alpha_mode: AlphaMode::Blend, unlit: true, cull_mode: None, ..default() })
-    });
     commands.insert_resource(FxAssets {
-        ring: meshes.add(ring_mesh()),
         drop: meshes.add(Sphere::new(1.0).mesh().ico(1).unwrap_or_else(|_| Sphere::new(1.0).mesh().uv(8, 6))),
         fish: [
             meshes.add(fish_geo([0.62, 0.14, 0.05], [0.40, 0.08, 0.04]).build()),
             meshes.add(fish_geo([0.97, 0.95, 0.88], [0.90, 0.40, 0.12]).build()),
         ],
-        ring_mats,
         drop_mat: mats.add(StandardMaterial { base_color: Color::srgba(0.55, 0.92, 0.88, 0.85), alpha_mode: AlphaMode::Blend, unlit: true, ..default() }),
         fish_mat: mats.add(StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.4, ..default() }),
     });
@@ -104,7 +70,7 @@ fn wade(
     mut commands: Commands,
     time: Res<Time>,
     assets: Res<FxAssets>,
-    player: Query<(&Player, &Transform), Without<Ring>>,
+    player: Query<(&Player, &Transform)>,
     mut acc: Local<f32>,
     mut seed: Local<u32>,
 ) {
@@ -128,7 +94,7 @@ fn wade(
         (*seed >> 8) as f32 / (1u32 << 24) as f32
     };
     let at = feet.with_y(level + 0.02);
-    commands.spawn((Ring { age: 0.0 }, Mesh3d(assets.ring.clone()), MeshMaterial3d(assets.ring_mats[0].clone()), Transform::from_translation(at).with_scale(Vec3::splat(0.15)), NotShadowCaster));
+    crate::sound::play_every(crate::sound::SfxId::SplashSmall, 0.8);
     let fwd = p.velocity.with_y(0.0).normalize_or_zero();
     for _ in 0..7 {
         let side = Vec3::new(rnd() - 0.5, 0.0, rnd() - 0.5);
@@ -143,21 +109,8 @@ fn wade(
     }
 }
 
-fn animate_fx(mut commands: Commands, time: Res<Time>, assets: Res<FxAssets>, mut rings: Query<(Entity, &mut Ring, &mut Transform, &mut MeshMaterial3d<StandardMaterial>), Without<Drop>>, mut drops: Query<(Entity, &mut Drop, &mut Transform), Without<Ring>>) {
+fn animate_fx(mut commands: Commands, time: Res<Time>, mut drops: Query<(Entity, &mut Drop, &mut Transform)>) {
     let dt = time.delta_secs().min(1.0 / 30.0);
-    for (e, mut r, mut tf, mut mat) in &mut rings {
-        r.age += dt;
-        if r.age >= RING_LIFE {
-            commands.entity(e).despawn();
-            continue;
-        }
-        let k = r.age / RING_LIFE;
-        tf.scale = Vec3::splat(0.15 + 0.85 * (1.0 - (1.0 - k).powi(2)));
-        let step = ((k * 4.0) as usize).min(3);
-        if mat.0 != assets.ring_mats[step] {
-            mat.0 = assets.ring_mats[step].clone();
-        }
-    }
     for (e, mut d, mut tf) in &mut drops {
         d.age += dt;
         d.vel.y -= 9.8 * dt;
@@ -227,6 +180,5 @@ mod tests {
     #[test]
     fn models_build() {
         assert!(!fish_geo([1.0; 3], [0.5; 3]).is_empty());
-        assert!(ring_mesh().count_vertices() > 40);
     }
 }

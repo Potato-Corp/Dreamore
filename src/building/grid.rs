@@ -71,7 +71,9 @@ impl Part {
 
     /// Коробки, которые не пускают тело: у открытой двери их нет.
     pub fn body(self) -> Vec<(Vec3, Vec3)> {
-        if doors::is_open(self) { Vec::new() } else { self.boxes() }
+        // Висящая лампа тело не держит: её задевают головой, и она качается (`qol::lamp_swing`).
+        let hanging = self.block == Block::Lamp && self.orient & super::furniture::LAMP_STAND == 0;
+        if doors::is_open(self) || hanging { Vec::new() } else { self.boxes() }
     }
 
     /// Все клетки части и что в каждой.

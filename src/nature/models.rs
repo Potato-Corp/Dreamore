@@ -1175,17 +1175,19 @@ pub fn grass_sway(_p: Vec3, uv: [f32; 2]) -> [f32; 2] {
 /// Текстура 64x64: гладкие травинки, широкие у корня и острые на кончике,
 /// изогнутые и светлее к верху. Сглаженная фильтрация, без крупных пиксельных ступенек.
 pub fn grass_texture() -> Image {
-    let size = 64u32;
+    // 128×128 и 26 травинок (правки 2026-12-12c: «траву менее пиксельной и гуще»; было 64×64 и 14).
+    let size = 128u32;
     let s = size as f32;
     // Пустые пиксели светлые, а не чёрные: при сглаживании края травинок не темнеют.
     let mut px = vec![[200u8, 200, 200, 0]; (size * size) as usize];
     let mut rng = Rng::new(17);
-    for i in 0..14 {
+    let blades = 26;
+    for i in 0..blades {
         // Корень, высота кончика, изгиб и ширина у корня — в пикселях.
-        let x0 = (i as f32 + 0.5) / 14.0 * s + rng.range(-1.5, 1.5);
+        let x0 = (i as f32 + 0.5) / blades as f32 * s + rng.range(-2.5, 2.5);
         let top = rng.range(0.02, 0.45) * s;
-        let bend = rng.range(-9.0, 9.0);
-        let width = rng.range(2.6, 4.2);
+        let bend = rng.range(-18.0, 18.0);
+        let width = rng.range(4.6, 7.0);
         let shade = rng.range(0.9, 1.0);
         for y in top as u32..size {
             let k = (s - y as f32) / (s - top);

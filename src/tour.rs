@@ -25,11 +25,14 @@ use bevy::ui::UiGlobalTransform;
 
 const SEEN_FILE: &str = "tour_seen";
 /// За столько секунд заполняется шкала под текстом; раньше шаг не листается.
-const READ_SECS: f32 = 2.2;
+const READ_SECS: f32 = 1.0;
 /// Через столько секунд игры в мире начинается тур.
 const START_DELAY: f32 = 2.5;
 const LIME: Color = Color::srgb(0.70, 1.0, 0.25);
-const CARD_BG: Color = Color::srgba(0.02, 0.07, 0.03, 0.94);
+/// Непрозрачная: линия к цели заходит под рамку и не должна просвечивать сквозь текст (правки 2026-12-12c).
+const CARD_BG: Color = Color::srgb(0.02, 0.07, 0.03);
+/// Столько секунд держать Esc, Enter или Пробел, чтобы пропустить тур целиком.
+const SKIP_SECS: f32 = 1.2;
 
 /// Метки частей КПК (`pda.rs`): вкладки, список записей, текст записи, «Назад».
 pub const PDA_TABS: usize = 20;
@@ -176,18 +179,30 @@ pub struct Tour {
     done: bool,
     /// Когда показан текущий шаг (секунды игры).
     shown_at: f32,
+    /// Сколько секунд зажата клавиша тура (долгое нажатие — пропуск).
+    hold: f32,
 }
 
 impl Default for Tour {
     fn default() -> Self {
         let shot = std::env::var_os("DREAMORE_SHOT").is_some() && std::env::var_os("DREAMORE_TOUR").is_none();
-        Self { step: None, done: shot || crate::save::root().join(SEEN_FILE).exists(), shown_at: 0.0 }
+        Self { step: None, done: shot || crate::save::root().join(SEEN_FILE).exists(), shown_at: 0.0, hold: 0.0 }
     }
 }
 
 impl Tour {
     pub fn on(&self) -> bool {
         self.step.is_some()
+    }
+
+    /// Какую кнопку инвентаря (`books::BUTTONS`) можно нажать сейчас: обведённую, а когда тур просит
+    /// открыть КПК — кнопку КПК. Раньше во время тура не нажималась ни одна, и тур застревал на КПК.
+    pub fn button(&self, pda_open: bool) -> Option<usize> {
+        match self.step.map(|i| STEPS[i].target)? {
+            Target::Button(b) => Some(b),
+            Target::Pda(_) if !pda_open => Some(PDA_BUTTON),
+            _ => None,
+        }
     }
 
     fn go(&mut self, step: Option<usize>, now: f32) {
@@ -288,7 +303,8 @@ fn commands_in(mut cmds: MessageReader<crate::chat::ChatCommand>, mut tour: ResM
 
 /// Тур начинается через `START_DELAY` секунд игры в мире. Открытый инвентарь шаги не листает
 /// (раньше он перескакивал к шагам инвентаря, правки 2026-12-11b).
-fn start(time: Res<Time>, screen: Res<crate::menu::Screen>, ui: Res<InventoryUi>, rules: Res<crate::rules::Rules>, mut tour: ResMut<Tour>, mut played: Local<f32>) {
+#[allow(clippy::too_many_arguments)]
+fn start(time: Res<Time>, screen: Res<crate::menu::Screen>, ui: Res<InventoryUi>, books: Res<crate::books::Books>, rules: Res<crate::rules::Rules>, mut tour: ResMut<Tour>, mut played: Local<f32>) {
     let survival = matches!(rules.mode, crate::rules::Mode::Survival | crate::rules::Mode::Hardcore);
     // Пауза, меню, свёрнутое окно: тур стоит на своём шаге (раньше сбрасывался в начало, просьба 2026-12-11).
     if tour.done || !in_game(&screen) {
@@ -309,6 +325,10 @@ fn start(time: Res<Time>, screen: Res<crate::menu::Screen>, ui: Res<InventoryUi>
             let forced = std::env::var("DREAMORE_TOUR_STEP").ok().and_then(|s| s.parse::<usize>().ok());
             tour.go(Some(forced.unwrap_or(0).min(STEPS.len() - 1)), now);
         }
+        // Нажал обведённую кнопку КПК — сразу к шагам внутри КПК.
+        Some(i) if books.pda && STEPS[i].target == Target::Button(PDA_BUTTON) => {
+            tour.go(Some(i + 1), now);
+        }
         // Инвентарь закрыли посреди шагов КПК — вернуть к кнопке КПК.
         Some(i) if !ui.open && STEPS[i].target.in_pda() => {
             let button = STEPS.iter().position(|s| s.target == Target::Button(PDA_BUTTON)).unwrap_or(0);
@@ -318,6 +338,7 @@ fn start(time: Res<Time>, screen: Res<crate::menu::Screen>, ui: Res<InventoryUi>
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn input(
     time: Res<Time>,
     mut keys: ResMut<ButtonInput<KeyCode>>,
@@ -325,20 +346,45 @@ fn input(
     chat: Res<ChatState>,
     ui: Res<InventoryUi>,
     books: Res<crate::books::Books>,
+    mut events: MessageReader<bevy::input::keyboard::KeyboardInput>,
     mut tour: ResMut<Tour>,
+    mut held: Local<Vec<KeyCode>>,
 ) {
+    const KEYS: [KeyCode; 4] = [KeyCode::Escape, KeyCode::Enter, KeyCode::NumpadEnter, KeyCode::Space];
+    // Какие клавиши тура зажаты: `reset` ниже стирает их из `ButtonInput`, поэтому — по событиям.
+    for e in events.read() {
+        if KEYS.contains(&e.key_code) {
+            held.retain(|k| *k != e.key_code);
+            if e.state.is_pressed() {
+                held.push(e.key_code);
+            }
+        }
+    }
     if !tour.on() || chat.open || ui.typing || !in_game(&screen) {
+        tour.hold = 0.0;
         return;
     }
     let mut pressed = false;
-    for k in [KeyCode::Escape, KeyCode::Enter, KeyCode::NumpadEnter, KeyCode::Space] {
+    for k in KEYS {
         if keys.just_pressed(k) {
             pressed = true;
+        }
+        if keys.pressed(k) || keys.just_pressed(k) {
             keys.reset(k);
         }
     }
     if pressed {
         tour.press(time.elapsed_secs(), ui.open, books.pda);
+    }
+    // Долго держит — пропустить тур целиком.
+    if held.is_empty() {
+        tour.hold = 0.0;
+    } else {
+        tour.hold += time.delta_secs();
+        if tour.hold >= SKIP_SECS {
+            tour.hold = 0.0;
+            tour.finish();
+        }
     }
 }
 
@@ -362,7 +408,7 @@ fn edges(p: &mut ChildSpawnerCommands) {
             Node { position_type: PositionType::Absolute, left, right, top, bottom, width, height, ..default() },
             BackgroundColor(LIME),
             halo(14.0, 0.85),
-            Pickable::IGNORE,
+            Pickable::IGNORE, bevy::ui::FocusPolicy::Pass,
         ));
     }
 }
@@ -381,7 +427,7 @@ fn spawn(mut commands: Commands, done: Query<(), With<Overlay>>, fonts: Res<crat
             Overlay,
             Node { position_type: PositionType::Absolute, width: Val::Percent(100.0), height: Val::Percent(100.0), ..default() },
             GlobalZIndex(400),
-            Pickable::IGNORE,
+            Pickable::IGNORE, bevy::ui::FocusPolicy::Pass,
             Visibility::Hidden,
         ))
         .with_children(|o| {
@@ -390,24 +436,24 @@ fn spawn(mut commands: Commands, done: Query<(), With<Overlay>>, fonts: Res<crat
                 Dim,
                 Node { position_type: PositionType::Absolute, border: UiRect::all(Val::Px(DIM_W)), border_radius: BorderRadius::all(Val::Percent(50.0)), ..default() },
                 BorderColor::all(DIM),
-                Pickable::IGNORE,
+                Pickable::IGNORE, bevy::ui::FocusPolicy::Pass,
                 Visibility::Hidden,
             ));
             // Линия: яркая, со свечением вокруг.
-            o.spawn((Line, Node { position_type: PositionType::Absolute, height: Val::Px(4.0), ..default() }, BackgroundColor(LIME), halo(10.0, 0.8), UiTransform::default(), Pickable::IGNORE));
-            o.spawn((Glow, Node { position_type: PositionType::Absolute, ..default() }, Pickable::IGNORE)).with_children(edges);
+            o.spawn((Line, Node { position_type: PositionType::Absolute, height: Val::Px(4.0), ..default() }, BackgroundColor(LIME), halo(10.0, 0.8), UiTransform::default(), Pickable::IGNORE, bevy::ui::FocusPolicy::Pass));
+            o.spawn((Glow, Node { position_type: PositionType::Absolute, ..default() }, Pickable::IGNORE, bevy::ui::FocusPolicy::Pass)).with_children(edges);
             let card = Node { width: Val::Px(420.0), padding: UiRect::all(Val::Px(14.0)), flex_direction: FlexDirection::Column, row_gap: Val::Px(6.0), ..framed() };
-            o.spawn((Card, card, BorderColor::all(LIME), BackgroundColor(CARD_BG), halo(22.0, 0.55), Pickable::IGNORE)).with_children(|c| {
+            o.spawn((Card, card, BorderColor::all(LIME), BackgroundColor(CARD_BG), halo(22.0, 0.55), Pickable::IGNORE, bevy::ui::FocusPolicy::Pass)).with_children(|c| {
                 c.spawn((CardTitle, Text::new(""), fonts.text(22.0), TextColor(LIME)));
                 c.spawn((CardText, Text::new(""), fonts.text(16.0), TextColor(Color::srgb(0.92, 0.96, 0.90))));
                 // Шкала: пока не заполнилась, дальше не пускает.
                 c.spawn((
                     Node { height: Val::Px(6.0), margin: UiRect::top(Val::Px(4.0)), border_radius: BorderRadius::all(Val::Px(3.0)), overflow: Overflow::clip(), ..default() },
                     BackgroundColor(LIME.with_alpha(0.15)),
-                    Pickable::IGNORE,
+                    Pickable::IGNORE, bevy::ui::FocusPolicy::Pass,
                 ))
                 .with_children(|b| {
-                    b.spawn((ReadFill, Node { width: Val::Percent(0.0), height: Val::Percent(100.0), ..default() }, BackgroundColor(LIME.with_alpha(0.6)), Pickable::IGNORE));
+                    b.spawn((ReadFill, Node { width: Val::Percent(0.0), height: Val::Percent(100.0), ..default() }, BackgroundColor(LIME.with_alpha(0.6)), Pickable::IGNORE, bevy::ui::FocusPolicy::Pass));
                 });
                 c.spawn((CardCount, Text::new(""), fonts.text(14.0), TextColor(grey), Node { align_self: AlignSelf::FlexEnd, ..default() }));
             });
@@ -583,7 +629,13 @@ fn draw(
         bg.set_if_neq(BackgroundColor(if k >= 1.0 { LIME } else { LIME.with_alpha(0.6) }));
     }
     let mut count = texts.p2();
-    let hint = if waiting { "" } else { "   Пробел, Enter, Esc →" };
+    let hint = if tour.hold > 0.15 {
+        format!("   пропуск {}%", (tour.hold / SKIP_SECS * 100.0).min(99.0) as u32)
+    } else if waiting {
+        "   держи Esc — пропустить".into()
+    } else {
+        "   Пробел, Enter, Esc →   (держи — пропустить)".into()
+    };
     set(&mut count.0.0, &format!("{} / {}{hint}", i + 1, STEPS.len()));
     let c = if k >= 1.0 { LIME } else { Color::srgb(0.40, 0.48, 0.40) };
     if count.1.0 != c {
@@ -602,14 +654,14 @@ mod tests {
     use super::*;
 
     fn fresh() -> Tour {
-        Tour { step: None, done: false, shown_at: 0.0 }
+        Tour { step: None, done: false, shown_at: 0.0, hold: 0.0 }
     }
 
     #[test]
     fn early_presses_do_nothing_and_a_full_bar_advances() {
         let mut t = fresh();
         t.go(Some(0), 0.0);
-        for k in 0..30 {
+        for k in 0..((READ_SECS / 0.05) as i32 - 1) {
             assert!(!t.press(k as f32 * 0.05, false, false), "шкала не полная — не листается");
         }
         assert_eq!(t.step, Some(0));
@@ -635,6 +687,18 @@ mod tests {
         t.go(Some(STEPS.len() - 1), 20.0);
         t.press(25.0, true, true);
         assert!(t.done);
+    }
+
+    #[test]
+    fn only_the_outlined_button_is_clickable() {
+        let mut t = fresh();
+        assert_eq!(t.button(false), None);
+        let pda = STEPS.iter().position(|s| s.target == Target::Button(PDA_BUTTON)).unwrap();
+        t.go(Some(pda), 0.0);
+        assert_eq!(t.button(false), Some(PDA_BUTTON));
+        t.go(Some(pda + 1), 0.0);
+        assert_eq!(t.button(false), Some(PDA_BUTTON), "просит открыть КПК — кнопка КПК нажимается");
+        assert_eq!(t.button(true), None);
     }
 
     #[test]

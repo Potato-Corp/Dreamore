@@ -213,7 +213,7 @@ fn face(n: Vec3) -> Option<Option<f32>> {
 }
 
 /// Нормаль камня шахты: куда от точки воздух.
-fn rock_normal(q: Vec3) -> Vec3 {
+pub(crate) fn rock_normal(q: Vec3) -> Vec3 {
     let mut n = Vec3::ZERO;
     for x in -1..=1 {
         for y in -1..=1 {
