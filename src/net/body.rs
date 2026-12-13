@@ -64,6 +64,17 @@ pub struct Drive {
     pub swim: f32,
     /// Время, с, — для дыхания.
     pub t: f32,
+    /// Инерция (`Motion`): наклон корпуса от разгона (> 0 — вперёд), руки вперёд при торможении,
+    /// присед от приземления 0..1, вертикальная скорость в воздухе (−1 падает .. 1 взлетает).
+    pub lean: f32,
+    pub carry: f32,
+    pub land: f32,
+    pub rise: f32,
+    /// Полёт в креативе 0..1 (плавно) и наклон корпуса по ходу полёта, рад (> 0 — вперёд).
+    pub fly: f32,
+    pub tilt: f32,
+    /// Вздрагивание от удара 0..~0,5: корпус и голова назад, руки в стороны.
+    pub flinch: f32,
 }
 
 /// Нога: X и Z тазобедренного (относительно таза), X колена (относительно бедра).
@@ -147,23 +158,35 @@ pub fn solve(d: &Drive) -> Body {
     let run = smoothstep(RUN_FROM, RUN_FULL, d.speed) * walk;
     let (s, c2) = (d.phase.sin(), (2.0 * d.phase).cos());
     let breath = (d.t * 1.7).sin() * 0.02 * (1.0 - walk);
+    let lean = d.lean.clamp(-0.3, 0.3);
+    let carry = d.carry.clamp(-0.3, 0.5);
+    let land = d.land.clamp(0.0, 1.0);
+    let rise = d.rise.clamp(-1.0, 1.0);
+    let fall = (-rise).max(0.0) * air;
+    let fly = d.fly.clamp(0.0, 1.0);
+    let tilt = d.tilt.clamp(-0.4, 0.9);
+    let flinch = d.flinch.clamp(-0.2, 0.6);
 
     let mut b = Body::default();
     // Таз: присед опускает и наклоняет вперёд; шаг слегка подбрасывает и качает с боку на бок.
     let bob = (0.025 + 0.04 * run) * walk * (0.5 + 0.5 * c2);
-    b.pelvis_y = HIP_Y - CROUCH_DROP * crouch - bob - 0.08 * air;
-    b.pelvis = -0.42 * crouch - 0.12 * run - 1.15 * swim;
+    // Приземление: таз проседает и подаётся вперёд, колени гасят удар (IK ставит стопы сама).
+    b.pelvis_y = HIP_Y - CROUCH_DROP * crouch - bob - 0.08 * air - 0.2 * land;
+    // Полёт: всё тело наклоняется по ходу (таз несёт корпус, голова сама держит взгляд).
+    b.pelvis = -0.42 * crouch - 0.12 * run - 1.15 * swim - 0.22 * land - tilt * fly;
     b.pelvis_roll = 0.05 * walk * s * (1.0 - 0.5 * run);
 
     // Корпус: взгляд делится по позвоночнику, при беге корпус подаётся вперёд,
     // в приседе грудь чуть выпрямляется (спина не складывается пополам).
     let look = pitch * (1.0 - 0.5 * swim);
-    b.waist = 0.12 * look - 0.12 * crouch - 0.1 * run;
-    b.chest = 0.2 * look + 0.1 * crouch + breath - 0.06 * run;
+    // Разгон наклоняет корпус вперёд, торможение — назад (голова всё равно смотрит куда надо).
+    b.waist = 0.12 * look - 0.12 * crouch - 0.1 * run - 0.55 * lean + 0.45 * flinch;
+    b.chest = 0.2 * look + 0.1 * crouch + breath - 0.06 * run - 0.35 * lean + 0.3 * flinch;
     b.neck = 0.26 * look + 0.18 * crouch;
     // Голова добирает взгляд до точного: всё, что не взял корпус. Плывущий держит голову над водой.
     let bent = b.pelvis + b.waist + b.chest + b.neck;
-    b.head = ((pitch - bent) * (1.0 - swim) + (0.25 - bent) * swim).clamp(-1.1, 1.3);
+    // Вздрогнул — голова на миг откидывается сверх взгляда.
+    b.head = ((pitch - bent) * (1.0 - swim) + (0.25 - bent) * swim + 0.35 * flinch).clamp(-1.1, 1.3);
     // Поворот головы: часть берёт грудь, остальное шея и голова. При ходьбе грудь качается навстречу ногам.
     b.chest_yaw = 0.25 * twist + 0.14 * walk * s;
     b.neck_yaw = 0.3 * twist - 0.07 * walk * s;
@@ -177,9 +200,9 @@ pub fn solve(d: &Drive) -> Body {
         let swing = ph.cos().max(0.0);
         let mut fwd = stride * ph.sin() + 0.07 * crouch;
         let mut up = lift * swing.powf(1.5);
-        // В воздухе ноги поджаты, одна чуть впереди.
+        // В воздухе ноги поджаты, одна чуть впереди; на взлёте сильнее, при падении тянутся к земле.
         fwd = mix(fwd, 0.1 + 0.08 * SIDES[i], air);
-        up = mix(up, 0.24, air);
+        up = mix(up, 0.24 + 0.07 * rise, air);
         // Бедро опущено (присед) — ставим стопу от его высоты. Таз качается — бедро выше или ниже.
         let hip_h = b.pelvis_y + SIDES[i] * HIP_X * b.pelvis_roll.sin();
         let (hip, knee) = leg_ik(fwd, up - hip_h);
@@ -190,6 +213,9 @@ pub fn solve(d: &Drive) -> Body {
         let kick = (2.0 * d.phase + i as f32 * PI).sin();
         hip = mix(hip, 0.15 + 0.3 * kick, swim);
         knee = mix(knee, -0.35 - 0.25 * kick.max(0.0), swim);
+        // Летит — ноги вытянуты вдоль наклонённого тела, чуть врозь по высоте, колени мягкие.
+        hip = mix(hip, -0.05 + 0.08 * SIDES[i] - 0.1 * tilt, fly);
+        knee = mix(knee, -0.2 - 0.15 * tilt.max(0.0), fly);
         *leg = Leg { hip, hip_z: -b.pelvis_roll + SIDES[i] * (0.04 + 0.05 * crouch + 0.12 * air), knee };
     }
 
@@ -197,16 +223,26 @@ pub fn solve(d: &Drive) -> Body {
     for (i, arm) in b.arms.iter_mut().enumerate() {
         let leg_ph = d.phase + (1 - i) as f32 * PI;
         let swing = (0.35 + 0.45 * run) * walk * leg_ph.sin() * d.ahead.signum();
-        let shoulder = swing + 0.35 * crouch - 0.1 * look - 0.15 * air;
-        let elbow = -(0.2 + 1.1 * run + 0.5 * crouch) * (1.0 - air * 0.5) + breath * 2.0;
-        let out = SIDES[i] * (0.08 + 0.55 * air + 0.04 * walk);
+        // Остановился — кисти по инерции уходят чуть вперёд; падает — руки поднимаются для равновесия.
+        let shoulder = swing + 0.35 * crouch - 0.1 * look - 0.15 * air + carry + 0.3 * land + 0.4 * fall;
+        let elbow = -(0.2 + 1.1 * run + 0.5 * crouch) * (1.0 - air * 0.5) + breath * 2.0 - 0.35 * land;
+        let out = SIDES[i] * (0.08 + 0.55 * air + 0.04 * walk + 0.12 * land + 0.15 * fall);
         // Гребок: руки уходят вперёд над головой и разводятся в стороны.
         let stroke = d.phase;
-        *arm = Arm {
+        let mut a = Arm {
             shoulder: mix(shoulder, 2.5 + 0.45 * stroke.sin(), swim),
             out: mix(out, SIDES[i] * (0.35 + 0.35 * stroke.cos()), swim),
             elbow: mix(elbow, -0.25 - 0.3 * stroke.cos().max(0.0), swim),
         };
+        // Полёт: руки чуть назад вдоль тела (быстрее — дальше), висит на месте — слегка в стороны.
+        let fast = (tilt / 0.6).clamp(0.0, 1.0);
+        a.shoulder = mix(a.shoulder, 0.05 - 0.4 * fast, fly);
+        a.out = mix(a.out, SIDES[i] * (0.25 - 0.1 * fast), fly);
+        a.elbow = mix(a.elbow, -0.3 + 0.15 * fast, fly);
+        // Вздрогнул — руки вскидываются в стороны.
+        a.shoulder += 0.35 * flinch;
+        a.out += SIDES[i] * 0.45 * flinch;
+        *arm = a;
     }
     b
 }
@@ -221,6 +257,32 @@ pub struct Seen {
     pub crouch: f32,
     pub air: bool,
     pub swim: bool,
+    /// Скорость по снимкам сети (м/с); `None` — считать по смещению между кадрами.
+    pub vel: Option<[f32; 3]>,
+    /// Летит в креативе.
+    pub fly: bool,
+    /// Счётчик ударов по игроку (`wire::Pose::hurt`).
+    pub hurt: u8,
+}
+
+/// Пружина с затуханием: значение тянется к цели, проскакивает её чуть-чуть и успокаивается.
+#[derive(Clone, Copy, Debug, Default)]
+struct Spring {
+    x: f32,
+    v: f32,
+}
+
+impl Spring {
+    /// Шаг на `dt` к `target`: жёсткость `k` (1/с²), затухание `c` (1/с). Мелкими шагами — устойчиво.
+    fn step(&mut self, target: f32, k: f32, c: f32, dt: f32) -> f32 {
+        let n = (dt / 0.01).ceil().max(1.0);
+        let h = dt / n;
+        for _ in 0..n as usize {
+            self.v += (k * (target - self.x) - c * self.v) * h;
+            self.x += self.v * h;
+        }
+        self.x
+    }
 }
 
 /// Сглаженное состояние фигуры между кадрами.
@@ -229,6 +291,20 @@ pub struct Motion {
     last: Option<[f32; 3]>,
     /// Сглаженная скорость по земле (x, z), м/с.
     vel: [f32; 2],
+    /// Скорость шага: растёт быстро, падает медленно — ноги и руки дотягивают шаг, а не замирают.
+    gait: f32,
+    /// Скорость вперёд по корпусу в прошлом кадре и сглаженное ускорение по ней.
+    fwd: f32,
+    accel: f32,
+    lean: Spring,
+    carry: Spring,
+    land: Spring,
+    /// Вертикальная скорость (сглаженная) и с какой скоростью падал перед приземлением.
+    vy: f32,
+    fall: f32,
+    was_air: bool,
+    /// Ход относительно корпуса в последнем движении: остановился — шаг дотягивается в ту же сторону.
+    ahead: f32,
     phase: f32,
     /// Куда повёрнут корпус (yaw).
     pub body_yaw: f32,
@@ -237,6 +313,11 @@ pub struct Motion {
     air: f32,
     swim: f32,
     t: f32,
+    fly: f32,
+    tilt: f32,
+    flinch: Spring,
+    /// Последний увиденный счётчик ударов (`None` — ещё не видели).
+    hurt: Option<u8>,
 }
 
 /// Доля пути к цели за `dt` при скорости `rate` (1/с): одинаково при любом FPS.
@@ -268,19 +349,32 @@ pub fn body_target(body: f32, look: f32, moving: Option<f32>) -> f32 {
 impl Motion {
     /// Новое состояние сразу в позе `s` (без доворота и шагов с нуля).
     pub fn new(s: &Seen) -> Motion {
-        Motion { last: Some(s.pos), body_yaw: s.yaw, pitch: s.pitch, crouch: s.crouch, ..Default::default() }
+        Motion {
+            last: Some(s.pos),
+            body_yaw: s.yaw,
+            pitch: s.pitch,
+            crouch: s.crouch,
+            was_air: s.air,
+            air: f32::from(u8::from(s.air)),
+            fly: f32::from(u8::from(s.fly)),
+            hurt: Some(s.hurt),
+            ahead: 1.0,
+            ..Default::default()
+        }
     }
 
     /// Шаг на `dt` секунд к позе `s` → параметры позы.
     pub fn step(&mut self, s: &Seen, dt: f32) -> Drive {
         let dt = dt.clamp(1e-4, 0.1);
         self.t += dt;
-        let (mut vx, mut vz) = (0.0, 0.0);
-        if let Some(l) = self.last {
-            let (dx, dz) = (s.pos[0] - l[0], s.pos[2] - l[2]);
+        let (mut vx, mut vz, mut vy) = (0.0, 0.0, 0.0);
+        if let Some(v) = s.vel {
+            (vx, vy, vz) = (v[0], v[1], v[2]);
+        } else if let Some(l) = self.last {
+            let (dx, dy, dz) = (s.pos[0] - l[0], s.pos[1] - l[1], s.pos[2] - l[2]);
             // Скачок (телепорт, рывок сети) — не шаг.
-            if dx * dx + dz * dz < 9.0 {
-                (vx, vz) = (dx / dt, dz / dt);
+            if dx * dx + dz * dz < 9.0 && dy.abs() < 3.0 {
+                (vx, vy, vz) = (dx / dt, dy / dt, dz / dt);
             }
         }
         self.last = Some(s.pos);
@@ -288,6 +382,8 @@ impl Motion {
         self.vel[0] += (vx - self.vel[0]) * k;
         self.vel[1] += (vz - self.vel[1]) * k;
         let speed = (self.vel[0].powi(2) + self.vel[1].powi(2)).sqrt();
+        self.gait += (speed - self.gait) * ease(if speed > self.gait { 9.0 } else { 3.2 }, dt);
+        self.vy += (vy.clamp(-30.0, 30.0) - self.vy) * ease(12.0, dt);
         self.pitch += (s.pitch - self.pitch) * ease(14.0, dt);
         self.crouch += (s.crouch - self.crouch) * ease(14.0, dt);
         self.air += (f32::from(u8::from(s.air)) - self.air) * ease(9.0, dt);
@@ -306,10 +402,40 @@ impl Motion {
         }
         let ahead = match moving {
             Some(dir) => wrap(dir - self.body_yaw).cos(),
-            None => 1.0,
+            None => self.ahead,
         };
+        self.ahead = ahead;
 
-        if speed > 0.25 || self.swim > 0.5 {
+        // Разгон и торможение по направлению корпуса: от них наклон и руки по инерции.
+        let (sin, cos) = self.body_yaw.sin_cos();
+        let fwd = -self.vel[0] * sin - self.vel[1] * cos;
+        let raw = ((fwd - self.fwd) / dt).clamp(-40.0, 40.0);
+        self.fwd = fwd;
+        self.accel += (raw - self.accel) * ease(12.0, dt);
+        let grounded = (1.0 - self.air) * (1.0 - self.swim);
+        let lean = self.lean.step((self.accel * 0.03).clamp(-0.2, 0.2) * grounded, 60.0, 9.0, dt);
+        let carry = self.carry.step((-self.accel * 0.05).clamp(-0.15, 0.4) * (1.0 - self.swim), 40.0, 5.0, dt);
+        // Приземление: толчок пружины, тем сильнее, чем быстрее падал.
+        if s.air {
+            self.fall = (-self.vy).max(0.0);
+        } else if self.was_air && !s.swim {
+            self.land.v += (self.fall / 9.0).clamp(0.15, 1.0) * 8.0;
+        }
+        self.was_air = s.air;
+        let land = self.land.step(0.0, 90.0, 12.0, dt).max(0.0);
+        // Полёт: наклон по ходу, тем больше, чем быстрее (спиной вперёд — назад), догоняет плавно.
+        self.fly += (f32::from(u8::from(s.fly)) - self.fly) * ease(4.0, dt);
+        let tilt = (0.1 + 0.6 * (self.gait / 11.0).clamp(0.0, 1.0)) * ahead.clamp(-0.5, 1.0) - 0.04 * (self.vy / 6.0).clamp(-1.0, 1.0);
+        self.tilt += (tilt - self.tilt) * ease(3.5, dt);
+        // Удар: толчок пружины, вздрагивание гаснет за ~0,4 с.
+        if self.hurt.is_some_and(|h| h != s.hurt) {
+            self.flinch.v += 7.0;
+        }
+        self.hurt = Some(s.hurt);
+        let flinch = self.flinch.step(0.0, 120.0, 14.0, dt);
+
+        if self.gait > 0.25 || self.swim > 0.5 {
+            let speed = self.gait;
             let rate = if self.swim > 0.5 { 3.0 + speed * 0.8 } else { 5.5 + speed * 1.45 };
             self.phase = (self.phase + dt * rate).rem_euclid(TAU);
         } else {
@@ -321,12 +447,19 @@ impl Motion {
             pitch: self.pitch,
             twist: wrap(s.yaw - self.body_yaw),
             crouch: self.crouch,
-            speed,
+            speed: self.gait,
             ahead,
             phase: self.phase,
             air: self.air,
             swim: self.swim,
             t: self.t,
+            lean,
+            carry,
+            land,
+            rise: (self.vy / 6.0).clamp(-1.0, 1.0),
+            fly: self.fly,
+            tilt: self.tilt,
+            flinch,
         }
     }
 }
@@ -578,6 +711,110 @@ mod tests {
         }
         assert!(d.speed < 0.05);
         assert!(d.phase.sin().abs() < 0.05, "ноги вместе: фаза {}", d.phase);
+    }
+
+    /// Шагов по 1/60 с: идёт со скоростью `v` м/с вперёд (к −Z), потом стоит. → позы за всё время.
+    fn walk_then_stand(v: f32, walk: usize, stand: usize) -> Vec<Drive> {
+        let mut m = Motion::new(&Seen::default());
+        let mut s = Seen::default();
+        let mut out = Vec::new();
+        for i in 0..walk + stand {
+            if i < walk {
+                s.pos[2] -= v / 60.0;
+            }
+            out.push(m.step(&s, 1.0 / 60.0));
+        }
+        out
+    }
+
+    #[test]
+    fn stopping_has_inertia() {
+        let d = walk_then_stand(4.0, 90, 120);
+        // Шаг не замирает сразу: через 0,1 с после остановки ноги ещё идут.
+        assert!(d[96].speed > 1.0, "через 0,1 с скорость шага {}", d[96].speed);
+        // Руки по инерции уходят вперёд, потом возвращаются; корпус отклоняется назад.
+        let carry = d[90..130].iter().map(|x| x.carry).fold(0.0f32, f32::max);
+        assert!(carry > 0.1, "руки вперёд: {carry}");
+        assert!(d[90..130].iter().any(|x| x.lean < -0.05), "корпус назад при торможении");
+        assert!(d.last().unwrap().carry.abs() < 0.02 && d.last().unwrap().lean.abs() < 0.02, "успокоился");
+        // Разгон наклоняет вперёд.
+        assert!(d[0..20].iter().any(|x| x.lean > 0.05), "разгон вперёд");
+        // Поза с инерцией в пределах.
+        for x in &d {
+            let b = solve(x);
+            assert!(b.arms.iter().all(|a| a.shoulder.is_finite() && a.shoulder.abs() < 1.5), "{b:?}");
+        }
+    }
+
+    #[test]
+    fn flying_leans_forward_and_hovering_barely() {
+        let fly = |v: f32| {
+            let mut m = Motion::new(&Seen { air: true, fly: true, ..Default::default() });
+            let mut s = Seen { air: true, fly: true, ..Default::default() };
+            let mut d = Drive::default();
+            for _ in 0..240 {
+                s.pos[2] -= v / 60.0;
+                d = m.step(&s, 1.0 / 60.0);
+            }
+            (d, solve(&d))
+        };
+        let (fast, fb) = fly(10.0);
+        let (still, sb) = fly(0.0);
+        assert!(fast.fly > 0.95 && fast.tilt > 0.45, "быстрый полёт: {}", fast.tilt);
+        assert!(still.tilt < 0.15, "висит: {}", still.tilt);
+        // Таз наклонён вперёд, голова всё равно смотрит ровно (взгляд 0).
+        assert!(fb.pelvis < sb.pelvis - 0.3, "{} {}", fb.pelvis, sb.pelvis);
+        let look = fb.pelvis + fb.waist + fb.chest + fb.neck + fb.head;
+        assert!(look.abs() < 0.05, "взгляд {look}");
+        for b in [fb, sb] {
+            assert!(b.legs.iter().all(|l| l.hip.is_finite() && l.knee.abs() < 1.0), "{b:?}");
+        }
+        // Без полёта наклона нет.
+        let mut m = Motion::new(&Seen::default());
+        let d = m.step(&Seen::default(), 1.0 / 60.0);
+        assert!(d.fly == 0.0);
+    }
+
+    #[test]
+    fn hurt_flinches_once_and_settles() {
+        let mut m = Motion::new(&Seen { hurt: 5, ..Default::default() });
+        let mut s = Seen { hurt: 5, ..Default::default() };
+        let calm: Vec<f32> = (0..10).map(|_| m.step(&s, 1.0 / 60.0).flinch).collect();
+        assert!(calm.iter().all(|f| f.abs() < 1e-4), "без удара не дёргается");
+        s.hurt = 6;
+        let d: Vec<Drive> = (0..60).map(|_| m.step(&s, 1.0 / 60.0)).collect();
+        let peak = d.iter().map(|x| x.flinch).fold(0.0f32, f32::max);
+        assert!((0.15..0.6).contains(&peak), "вздрогнул: {peak}");
+        assert!(d.last().unwrap().flinch.abs() < 0.03, "успокоился за 1 с");
+        let b = solve(&d.iter().copied().max_by(|a, b| a.flinch.total_cmp(&b.flinch)).unwrap());
+        assert!(b.arms[0].out < -0.2 && b.arms[1].out > 0.2, "руки в стороны: {b:?}");
+    }
+
+    #[test]
+    fn landing_dips_and_recovers() {
+        let mut m = Motion::new(&Seen::default());
+        let mut s = Seen { air: true, ..Default::default() };
+        // Падает 0,5 с со скоростью 6 м/с, потом на земле.
+        for _ in 0..30 {
+            s.pos[1] -= 0.1;
+            m.step(&s, 1.0 / 60.0);
+        }
+        let falling = m.step(&s, 1.0 / 60.0);
+        assert!(falling.rise < -0.5, "падает: {}", falling.rise);
+        s.air = false;
+        let mut peak: f32 = 0.0;
+        let mut last = Drive::default();
+        for _ in 0..90 {
+            last = m.step(&s, 1.0 / 60.0);
+            peak = peak.max(last.land);
+        }
+        assert!(peak > 0.2, "присел при приземлении: {peak}");
+        assert!(last.land < 0.02, "выпрямился: {}", last.land);
+        let b = solve(&Drive { land: peak, ..stand() });
+        assert!(b.pelvis_y < HIP_Y - 0.02, "таз проседает");
+        for i in 0..2 {
+            assert!(foot_y(&b, i).abs() < 0.02, "стопы на земле при приседе от приземления");
+        }
     }
 }
 

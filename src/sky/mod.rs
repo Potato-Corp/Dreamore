@@ -32,6 +32,8 @@ pub struct DayCycle {
     pub speed: f32,
     /// Время стоит (/tick freeze).
     pub frozen: bool,
+    /// `/gamerule doDaylightCycle false`: солнце стоит, но мир живёт (`ticking` не трогает).
+    pub halt: bool,
     /// Сколько игровых секунд ещё промотать быстро (/tick run).
     pub run: f32,
     /// Сколько прыгнуть в следующем кадре (/tick step).
@@ -49,7 +51,7 @@ impl DayCycle {
             let d = (real * RUN_SPEED).min(self.run);
             self.run -= d;
             d
-        } else if self.frozen {
+        } else if self.frozen || self.halt {
             0.0
         } else {
             real * self.speed
@@ -118,6 +120,7 @@ impl Plugin for SkyPlugin {
             time: START_TIME,
             speed: 1.0,
             frozen: false,
+            halt: false,
             run: 0.0,
             step: 0.0,
             dt: 0.0,
@@ -306,7 +309,7 @@ mod tests {
 
     #[test]
     fn freeze_run_and_step() {
-        let mut c = DayCycle { time: 0.0, speed: 1.0, frozen: true, run: 0.0, step: 0.0, dt: 0.0 };
+        let mut c = DayCycle { time: 0.0, speed: 1.0, frozen: true, halt: false, run: 0.0, step: 0.0, dt: 0.0 };
         assert_eq!(c.advance(0.1), 0.0);
         c.step = 1800.0;
         assert_eq!((c.advance(0.1), c.advance(0.1)), (1800.0, 0.0), "прыжок один раз");

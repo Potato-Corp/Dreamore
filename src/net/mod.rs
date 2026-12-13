@@ -19,6 +19,9 @@
 //! - Что делает игрок (`visible`): в `Pose` предмет в руке, пауза и счётчик ударов; у получателя —
 //!   предмет в руке фигуры, взмах, шаги и значок паузы над головой.
 //!
+//! - Команды с правами (`ops`): гость только просит хоста (`Msg::Cmd`), хост проверяет оператора и
+//!   раздаёт выполнение (`Msg::Exec`). Операторы и `/console` хранятся в описании мира (`save::Meta`).
+//!
 //! Команды: `/lan [порт|stop]`, `/join <адрес>`, `/leave`, `/net`. Переменные: `DREAMORE_NICK`,
 //! `DREAMORE_PORT`, `DREAMORE_JOIN=<адрес>` (подключиться сразу из меню). Для проверок:
 //! `DREAMORE_HOST=1` (открыть для сети, как только откроется свой мир), `DREAMORE_NET_EXIT=<сек>`
@@ -28,11 +31,17 @@
 //! `playit` — агент playit.gg, адрес туннеля и честная проверка туннеля (`Msg::Probe`).
 
 pub mod avatar;
+pub mod avatar_mesh;
 pub mod body;
+pub mod deaths;
 pub mod discovery;
 pub mod look;
 pub mod playerlist;
 pub mod playit;
+pub mod push;
+pub mod pvp;
+pub mod nameplate;
+pub mod ops;
 pub mod srv;
 pub mod sync_drops;
 pub mod sync_critters;
@@ -59,6 +68,10 @@ const PINGS_EVERY: f64 = 2.0;
 const TIME_EVERY: f64 = 5.0;
 /// Тишина дольше — соединение считается мёртвым.
 const SILENCE: f64 = 15.0;
+/// Соединение с тем же ником, что и новый вход, молчит дольше — это прежний заход того же игрока.
+/// Пинг идёт раз в секунду, а загрузка мира у гостя может подвесить его на 2–3 с: меньше 5 с
+/// выкинуло бы живого игрока с тем же ником (у двух ПК часто одно имя Windows).
+const STALE: f64 = 5.0;
 /// Сколько ждать `Hello` от нового соединения и `Welcome` от хоста.
 const HELLO_WAIT: f64 = 10.0;
 const WELCOME_WAIT: f64 = 60.0;
@@ -74,18 +87,26 @@ impl Plugin for NetPlugin {
             .init_resource::<Peers>()
             .add_message::<NetChat>()
             .add_message::<SayChat>()
+            .add_message::<ops::AskCommand>()
+            .add_message::<pvp::PlayerHit>()
             .add_systems(Startup, join_from_env)
             .add_systems(Update, (commands, tick, show_chat).chain())
+            .add_systems(Update, ops::chat_players)
             .add_plugins((avatar::AvatarPlugin, playerlist::PlayerListPlugin, discovery::DiscoveryPlugin, playit::PlayitPlugin, visible::VisiblePlugin))
-            .add_plugins(sync_drops::SyncDropsPlugin);
+            .add_plugins((sync_drops::SyncDropsPlugin, push::PushPlugin, nameplate::NameplatePlugin, pvp::PvpPlugin, deaths::DeathsPlugin));
     }
 }
 
-/// Ник этого игрока: `DREAMORE_NICK`, иначе файл `nickname.txt` в папке данных, иначе «Игрок».
+/// Ник этого игрока: `DREAMORE_NICK`, иначе файл `nickname.txt` в папке данных, иначе имя
+/// учётной записи Windows, и только потом «Игрок». Раньше без файла все были «Игрок», «Игрок 2»…
+/// и в списке по TAB нельзя было понять, кто есть кто.
 pub fn my_nick() -> String {
+    let filled = |v: String| (!v.trim().is_empty()).then_some(v);
     let raw = std::env::var("DREAMORE_NICK")
         .ok()
-        .or_else(|| std::fs::read_to_string(save::root().join("nickname.txt")).ok())
+        .and_then(filled)
+        .or_else(|| std::fs::read_to_string(save::root().join("nickname.txt")).ok().and_then(filled))
+        .or_else(|| std::env::var("USERNAME").ok().and_then(filled))
         .unwrap_or_default();
     wire::clean_nick(&raw)
 }
@@ -145,11 +166,13 @@ pub struct Net {
     next_ping: f64,
     next_pings: f64,
     next_time: f64,
+    /// Свой режим «в воздухе» с запаздыванием выхода (`my_pose`).
+    air: bool,
 }
 
 impl Default for Net {
     fn default() -> Self {
-        Self { link: Link::Off, status: Status::Off, next_pose: 0.0, next_ping: 0.0, next_pings: 0.0, next_time: 0.0 }
+        Self { link: Link::Off, status: Status::Off, next_pose: 0.0, next_ping: 0.0, next_pings: 0.0, next_time: 0.0, air: false }
     }
 }
 
@@ -165,22 +188,107 @@ pub struct Peer {
     pub nick: String,
     /// Задержка до хоста, мс. `None` — ещё не измерена.
     pub ping_ms: Option<u32>,
-    /// Пришедшие положения: (время прихода, положение).
+    /// Пришедшие положения: (момент снятия по своим часам, положение).
     track: VecDeque<(f64, Pose)>,
+    /// Часы отправителя → свои: сдвиг, разброс прихода и задержка показа (`Clock`).
+    clock: Option<Clock>,
+}
+
+/// Перевод часов отправителя в свои. Сдвиг — самый быстрый приход (меньше всего ждал в сети),
+/// медленно отпускается вверх, если путь стал длиннее. Разброс прихода решает, насколько показ
+/// отстаёт: в LAN около `DELAY`, через туннель с рывками — больше, чтобы буфер не пустел.
+#[derive(Clone, Copy, Debug)]
+struct Clock {
+    offset: f64,
+    jitter: f64,
+    delay: f64,
+}
+
+/// Пределы задержки показа и сколько можно продолжать движение, когда положения перестали приходить.
+const DELAY_MAX: f64 = 0.4;
+const AHEAD_MAX: f64 = 0.15;
+
+impl Clock {
+    /// Учесть приход снимка, снятого в `sent` (часы отправителя), в момент `now`.
+    fn hear(&mut self, sent: f64, now: f64) {
+        let o = now - sent;
+        if o < self.offset {
+            // Пришло быстрее прежнего: сдвиг вниз почти сразу (но не рывком из-за одного пакета).
+            self.offset += (o - self.offset) * 0.5;
+        } else {
+            self.offset += (o - self.offset) * 0.002;
+        }
+        let late = (o - self.offset).max(0.0);
+        self.jitter += (late - self.jitter) * 0.05;
+        let want = (DELAY + 2.0 * self.jitter).min(DELAY_MAX);
+        self.delay += (want - self.delay) * 0.05;
+    }
 }
 
 impl Peer {
-    fn push(&mut self, t: f64, pose: Pose) {
-        self.track.push_back((t, pose));
+    fn push(&mut self, now: f64, pose: Pose) {
+        let at = if pose.t > 0.0 {
+            let c = self.clock.get_or_insert(Clock { offset: now - pose.t, jitter: 0.0, delay: DELAY });
+            c.hear(pose.t, now);
+            pose.t + c.offset
+        } else {
+            now
+        };
+        // Повтор или старый снимок, пришедший позже нового, — не назад во времени.
+        if self.track.back().is_some_and(|(last, _)| at <= *last) {
+            return;
+        }
+        self.track.push_back((at, pose));
         while self.track.len() > 32 {
             self.track.pop_front();
         }
     }
 
-    /// Положение для показа в момент `now` (реальное время): `DELAY` назад, между двумя точками.
-    pub fn pose(&self, now: f64) -> Option<Pose> {
-        sample(&self.track, now - DELAY)
+    fn delay(&self) -> f64 {
+        self.clock.map_or(DELAY, |c| c.delay)
     }
+
+    /// Положение для показа в момент `now` (реальное время): на задержку назад, между двумя точками.
+    /// Новых точек нет (рывок сети) — движение чуть продолжается по последней скорости, не замирает.
+    pub fn pose(&self, now: f64) -> Option<Pose> {
+        sample_ahead(&self.track, now - self.delay())
+    }
+
+    /// Скорость (м/с) в момент показа — по отрезку между снимками, без дрожания кадров.
+    pub fn velocity(&self, now: f64) -> Option<[f32; 3]> {
+        velocity(&self.track, now - self.delay())
+    }
+}
+
+/// Скорость на отрезке, где лежит `t` (после последней точки — последнего отрезка).
+pub fn velocity(track: &VecDeque<(f64, Pose)>, t: f64) -> Option<[f32; 3]> {
+    if track.len() < 2 {
+        return None;
+    }
+    let i = track.iter().position(|(ti, _)| *ti > t).unwrap_or(track.len() - 1).max(1);
+    let ((ta, a), (tb, b)) = (track[i - 1], track[i]);
+    let dt = (tb - ta) as f32;
+    // Большая дыра или телепорт — скорость не по ним.
+    if dt <= 1e-3 || dt > 0.5 {
+        return Some([0.0; 3]);
+    }
+    let v = [(b.pos[0] - a.pos[0]) / dt, (b.pos[1] - a.pos[1]) / dt, (b.pos[2] - a.pos[2]) / dt];
+    Some(if v.iter().any(|x| x.abs() > 60.0) { [0.0; 3] } else { v })
+}
+
+/// Как `sample`, но за последней точкой — ещё до `AHEAD_MAX` с по последней скорости.
+pub fn sample_ahead(track: &VecDeque<(f64, Pose)>, t: f64) -> Option<Pose> {
+    let mut p = sample(track, t)?;
+    let last = track.back()?.0;
+    if t > last
+        && let Some(v) = velocity(track, last)
+    {
+        let ahead = (t - last).min(AHEAD_MAX) as f32;
+        for (x, vx) in p.pos.iter_mut().zip(v) {
+            *x += vx * ahead;
+        }
+    }
+    Some(p)
 }
 
 /// Плавное положение по буферу: между соседними точками — линейно (поворот — по короткой дуге),
@@ -337,6 +445,12 @@ fn say(world: &mut World, text: impl Into<String>) {
     world.resource_mut::<ChatState>().reply(text, now);
 }
 
+/// Строка чата своим цветом (вход, выход).
+fn say_tint(world: &mut World, text: impl Into<String>, color: Color) {
+    let now = world.resource::<Time>().elapsed_secs();
+    world.resource_mut::<ChatState>().tinted(text, now, color);
+}
+
 fn notice(world: &mut World, text: impl Into<String>) {
     world.resource_mut::<crate::inventory::Notice>().0 = Some(text.into());
 }
@@ -345,21 +459,26 @@ fn current_world(world: &World) -> Option<String> {
     world.resource::<Slot>().0.as_ref().map(|m| m.id.clone())
 }
 
-fn my_pose(world: &mut World) -> Option<Pose> {
+fn my_pose(world: &mut World, now: f64) -> Option<Pose> {
     let crouch = world.resource::<crate::rules::Crouch>().k;
     let fly = world.resource::<crate::rules::Fly>().0;
     let mut q = world.query::<(&Player, &Transform)>();
     let (p, tf) = q.iter(world).next()?;
     let t = tf.translation;
-    let mode = if p.swimming {
+    // Мелкие ступеньки (на миг без земли, почти без вертикальной скорости) прыжком не считаются.
+    // Прыжок уже начался — «в воздухе» до касания земли: на вершине прыжка скорость почти 0, и раньше
+    // фигура на миг «приземлялась» в воздухе.
+    let (swimming, on_ground, vy, yaw, pitch) = (p.swimming, p.on_ground, p.velocity.y, p.yaw, p.pitch);
+    let mut net = world.resource_mut::<Net>();
+    net.air = !swimming && !on_ground && (net.air || vy.abs() > 1.5);
+    let mode = if swimming {
         wire::Mode::Swim
-    } else if fly || (!p.on_ground && p.velocity.y.abs() > 1.5) {
-        // Мелкие ступеньки (на миг без земли, почти без вертикальной скорости) прыжком не считаются.
+    } else if fly || net.air {
         wire::Mode::Air
     } else {
         wire::Mode::Ground
     };
-    let mut pose = Pose { pos: [t.x, t.y, t.z], yaw: p.yaw, pitch: p.pitch, crouch: crouch.clamp(0.0, 1.0), mode, ..default() };
+    let mut pose = Pose { pos: [t.x, t.y, t.z], yaw, pitch, crouch: crouch.clamp(0.0, 1.0), mode, t: now, fly: fly && !swimming, ..default() };
     visible::fill(world, &mut pose);
     Some(pose)
 }
@@ -374,7 +493,10 @@ fn tick(world: &mut World) {
     }
     let link = std::mem::replace(&mut world.resource_mut::<Net>().link, Link::Off);
     let link = match link {
-        Link::Off => Link::Off,
+        Link::Off => {
+            ops::offline_tick(world);
+            Link::Off
+        }
         Link::Host(h) => host_tick(world, h),
         Link::Guest(g) => guest_tick(world, g),
     };
@@ -398,7 +520,7 @@ fn dummies(world: &mut World, now: f64) {
     if world.resource::<Net>().active() || *world.resource::<crate::menu::Screen>() != crate::menu::Screen::Playing {
         return;
     }
-    let Some(me) = my_pose(world) else {
+    let Some(me) = my_pose(world, 0.0) else {
         return;
     };
     let mut peers = world.resource_mut::<Peers>();
@@ -454,7 +576,7 @@ fn dummies(world: &mut World, now: f64) {
         let pos = centre + off;
         let pos = pos.with_y(crate::player::stand_y(pos.x, pos.z));
         let (held, paused, swing) = visible::dummy_extras(*id, now);
-        p.push(now, Pose { pos: pos.into(), yaw, pitch, crouch, mode: wire::Mode::Ground, held, paused, swing, vib: 0.0 });
+        p.push(now, Pose { pos: pos.into(), yaw, pitch, crouch, mode: wire::Mode::Ground, held, paused, swing, vib: 0.0, t: 0.0, ..default() });
     }
 }
 
@@ -474,6 +596,7 @@ fn test_hooks(world: &mut World) {
         world.resource_mut::<Request>().0.push(Req::Host(host_port()));
     }
     dummies(world, now);
+    script(world, now);
     world_sync::test_edit(world, now);
     sync_drops::test_drops(world, now);
     let Some(exit) = std::env::var("DREAMORE_NET_EXIT").ok().and_then(|s| s.parse::<f64>().ok()) else {
@@ -481,7 +604,7 @@ fn test_hooks(world: &mut World) {
     };
     if now as u64 / 2 != LOGGED.load(Ordering::Relaxed) {
         LOGGED.store(now as u64 / 2, Ordering::Relaxed);
-        let me = my_pose(world).map(|p| p.pos);
+        let me = my_pose(world, 0.0).map(|p| p.pos);
         let peers = world.resource::<Peers>();
         let list: Vec<String> = peers
             .list
@@ -492,6 +615,26 @@ fn test_hooks(world: &mut World) {
     }
     if now > exit {
         world.write_message(AppExit::Success);
+    }
+}
+
+/// Проверки двумя окнами: `DREAMORE_NET_SCRIPT="20:/gamerule deathMessages funny;30:/hurt kill fall"` —
+/// строки чата, как будто игрок их отправил, через столько секунд от запуска (только в мире).
+fn script(world: &mut World, now: f64) {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static DONE: AtomicUsize = AtomicUsize::new(0);
+    if !crate::DEV || *world.resource::<crate::menu::Screen>() != crate::menu::Screen::Playing {
+        return;
+    }
+    let Ok(list) = std::env::var("DREAMORE_NET_SCRIPT") else { return };
+    let steps: Vec<(f64, &str)> = list.split(';').filter_map(|s| s.split_once(':')).filter_map(|(t, c)| Some((t.trim().parse().ok()?, c.trim()))).collect();
+    let i = DONE.load(Ordering::Relaxed);
+    if let Some((at, line)) = steps.get(i)
+        && now >= *at
+    {
+        DONE.store(i + 1, Ordering::Relaxed);
+        info!("SCRIPT {line}");
+        world.resource_mut::<ChatState>().pending.push(line.to_string());
     }
 }
 
@@ -597,7 +740,7 @@ fn host_tick(world: &mut World, mut h: HostSide) -> Link {
             Event::Closed(id, _) => {
                 h.fresh.remove(&id);
                 h.heard.remove(&id);
-                drop_peer(world, &h, id);
+                drop_peer(world, &h, id, false);
             }
             Event::Msg(id, msg) => {
                 if h.heard.contains_key(&id) {
@@ -617,7 +760,7 @@ fn host_tick(world: &mut World, mut h: HostSide) -> Link {
     for id in silent {
         h.heard.remove(&id);
         h.server.kick(id);
-        drop_peer(world, &h, id);
+        drop_peer(world, &h, id, false);
     }
     // Свой чат — всем и себе.
     let said: Vec<SayChat> = world.resource_mut::<Messages<SayChat>>().drain().collect();
@@ -630,7 +773,7 @@ fn host_tick(world: &mut World, mut h: HostSide) -> Link {
     }
     let mut net = world.resource_mut::<Net>();
     let (pose_due, ping_due, pings_due, time_due) = timers(&mut net, now);
-    if pose_due && let Some(pose) = my_pose(world) {
+    if pose_due && let Some(pose) = my_pose(world, now) {
         h.server.broadcast(&Msg::State { id: 0, pose }, None);
     }
     if ping_due {
@@ -650,6 +793,19 @@ fn host_tick(world: &mut World, mut h: HostSide) -> Link {
     }
     sync_drops::host_tick(world, &h.server, now);
     sync_critters::host_tick(world, &h.server, now);
+    let asked: Vec<ops::AskCommand> = world.resource_mut::<Messages<ops::AskCommand>>().drain().collect();
+    for ops::AskCommand(text) in asked {
+        ops::run(world, Some(&h.server), 0, &text);
+    }
+    ops::flush(world, Some(&h.server));
+    let hits: Vec<pvp::PlayerHit> = world.resource_mut::<Messages<pvp::PlayerHit>>().drain().collect();
+    for hit in hits {
+        pvp::host_hit(world, &h.server, 0, hit.target, hit.amount);
+    }
+    let died: Vec<deaths::MyDeath> = world.resource_mut::<Messages<deaths::MyDeath>>().drain().collect();
+    for d in died {
+        deaths::host_died(world, &h.server, 0, d.cause, d.by);
+    }
     Link::Host(h)
 }
 
@@ -667,10 +823,13 @@ fn timers(net: &mut Net, now: f64) -> (bool, bool, bool, bool) {
     (due(&mut net.next_pose, 1.0 / POSE_HZ), due(&mut net.next_ping, PING_EVERY), due(&mut net.next_pings, PINGS_EVERY), due(&mut net.next_time, TIME_EVERY))
 }
 
-fn drop_peer(world: &mut World, h: &HostSide, id: u32) {
+/// Убрать игрока. `quiet` — без строки в чат (он тут же вернётся: переподключение).
+fn drop_peer(world: &mut World, h: &HostSide, id: u32, quiet: bool) {
     if let Some(p) = world.resource_mut::<Peers>().list.remove(&id) {
-        h.server.broadcast(&Msg::Left { id }, None);
-        say(world, format!("{} вышел из мира", p.nick));
+        h.server.broadcast(&Msg::Left { id, quiet }, None);
+        if !quiet {
+            say_tint(world, format!("{} вышел из мира", p.nick), deaths::LEAVE);
+        }
     }
 }
 
@@ -692,16 +851,37 @@ fn host_msg(world: &mut World, h: &mut HostSide, id: u32, msg: Msg, now: f64) {
             let Some((seed, text)) = save::guest_snapshot(world) else {
                 return reject(h, "Мир хоста сейчас не открыт");
             };
+            // Переподключение: прежнее соединение с тем же ником уже молчит (живое шлёт положение
+            // 20 раз в секунду) — оно убирается сразу, а не через 15 с тишины. Иначе в списке
+            // висели «Bob» и новый «Bob 2».
+            let wanted = wire::clean_nick(&nick).to_lowercase();
+            let stale: Vec<u32> = world
+                .resource::<Peers>()
+                .list
+                .iter()
+                .filter(|(pid, p)| **pid != 0 && p.nick.to_lowercase() == wanted && h.heard.get(pid).is_none_or(|t| now - t > STALE))
+                .map(|(pid, _)| *pid)
+                .collect();
+            let rejoin = !stale.is_empty();
+            for old in stale {
+                h.server.kick(old);
+                h.heard.remove(&old);
+                drop_peer(world, h, old, true);
+            }
             let peers = world.resource::<Peers>();
             let taken: Vec<&str> = peers.list.values().map(|p| p.nick.as_str()).collect();
             let nick = wire::unique_nick(&wire::clean_nick(&nick), &taken);
             let players = peers.list.iter().map(|(id, p)| PeerInfo { id: *id, nick: p.nick.clone() }).collect();
-            let host_pose = my_pose(world).unwrap_or_default();
+            let host_pose = my_pose(world, 0.0).unwrap_or_default();
             h.server.send(id, &Msg::Welcome { you: id, nick: nick.clone(), seed, world: text, players, host_pose });
-            h.server.broadcast(&Msg::Joined(PeerInfo { id, nick: nick.clone() }), Some(id));
+            let info = PeerInfo { id, nick: nick.clone() };
+            h.server.broadcast(&if rejoin { Msg::Rejoined(info) } else { Msg::Joined(info) }, Some(id));
             h.heard.insert(id, now);
             world.resource_mut::<Peers>().list.insert(id, Peer { nick: nick.clone(), ..default() });
-            say(world, format!("{nick} зашёл в мир"));
+            say_tint(world, format!("{nick} {}", if rejoin { "снова в мире" } else { "зашёл в мир" }), deaths::JOIN);
+            if ops::is_op(world, id) {
+                h.server.send(id, &Msg::Reply { lines: vec!["Ты оператор этого мира: команды с правами работают".into()] });
+            }
         }
         // Проверка туннеля: ответить и закрыть, игроком не считается.
         Msg::Probe { nonce } if h.fresh.remove(&id).is_some() => playit::answer_probe(&h.server, id, nonce),
@@ -736,10 +916,17 @@ fn host_msg(world: &mut World, h: &mut HostSide, id: u32, msg: Msg, now: f64) {
         }
         Msg::Drops(evs) if h.heard.contains_key(&id) => sync_drops::host_msg(world, &h.server, id, evs, now),
         m @ Msg::CritterHit { .. } => sync_critters::host_msg(world, id, m),
+        Msg::Cmd { text } => {
+            if let Some(text) = wire::clean_chat(&text) {
+                ops::run(world, Some(&h.server), id, &text);
+            }
+        }
+        Msg::Hit { target, amount } => pvp::host_hit(world, &h.server, id, target, amount),
+        Msg::Died { cause, by } => deaths::host_died(world, &h.server, id, cause, by),
         Msg::Bye => {
             h.heard.remove(&id);
             h.server.kick(id);
-            drop_peer(world, h, id);
+            drop_peer(world, h, id, false);
         }
         // Остальное гость хосту не шлёт.
         _ => {}
@@ -757,7 +944,7 @@ fn smooth_ping(old: Option<u32>, now: f64, sent_ms: u64) -> u32 {
 
 /// Положение без NaN и в разумных пределах (мир 3,3 км).
 fn pose_ok(p: &Pose) -> bool {
-    p.pos.iter().chain([&p.yaw, &p.pitch, &p.crouch]).all(|v| v.is_finite() && v.abs() < 100_000.0)
+    p.pos.iter().chain([&p.yaw, &p.pitch, &p.crouch]).all(|v| v.is_finite() && v.abs() < 100_000.0) && p.t.is_finite() && p.t >= 0.0
 }
 
 fn guest_tick(world: &mut World, mut g: GuestSide) -> Link {
@@ -812,7 +999,7 @@ fn guest_tick(world: &mut World, mut g: GuestSide) -> Link {
         let mut net = world.resource_mut::<Net>();
         let (pose_due, ping_due, _, _) = timers(&mut net, now);
         // Пока мир хоста грузится, своего положения в нём ещё нет.
-        if pose_due && g.entered && let Some(pose) = my_pose(world) {
+        if pose_due && g.entered && let Some(pose) = my_pose(world, now) {
             g.client.send(&Msg::State { id: 0, pose });
         }
         if ping_due {
@@ -825,6 +1012,26 @@ fn guest_tick(world: &mut World, mut g: GuestSide) -> Link {
             }
             sync_drops::guest_tick(world, &g.client, now);
             sync_critters::guest_tick(world, &g.client, now);
+        }
+    }
+    let asked: Vec<ops::AskCommand> = world.resource_mut::<Messages<ops::AskCommand>>().drain().collect();
+    for ops::AskCommand(text) in asked {
+        if g.welcomed {
+            g.client.send(&Msg::Cmd { text });
+        } else {
+            say(world, "Подожди: идёт подключение к миру");
+        }
+    }
+    let hits: Vec<pvp::PlayerHit> = world.resource_mut::<Messages<pvp::PlayerHit>>().drain().collect();
+    for hit in hits {
+        if g.welcomed {
+            g.client.send(&Msg::Hit { target: hit.target, amount: hit.amount });
+        }
+    }
+    let died: Vec<deaths::MyDeath> = world.resource_mut::<Messages<deaths::MyDeath>>().drain().collect();
+    for d in died {
+        if g.welcomed {
+            g.client.send(&Msg::Died { cause: d.cause, by: d.by });
         }
     }
     Link::Guest(g)
@@ -857,13 +1064,20 @@ fn guest_msg(world: &mut World, g: &mut GuestSide, msg: Msg, now: f64) -> Result
         Msg::Reject { reason } => return Err(reason),
         Msg::Bye => return Err("Хост закрыл мир".into()),
         _ if !g.welcomed => {}
+        Msg::Joined(info) | Msg::Rejoined(info) if world.resource::<Peers>().list.contains_key(&info.id) => {}
         Msg::Joined(info) => {
-            say(world, format!("{} зашёл в мир", info.nick));
+            say_tint(world, format!("{} зашёл в мир", info.nick), deaths::JOIN);
             world.resource_mut::<Peers>().list.insert(info.id, Peer { nick: info.nick, ..default() });
         }
-        Msg::Left { id } => {
-            if let Some(p) = world.resource_mut::<Peers>().list.remove(&id) {
-                say(world, format!("{} вышел из мира", p.nick));
+        Msg::Rejoined(info) => {
+            say_tint(world, format!("{} снова в мире", info.nick), deaths::JOIN);
+            world.resource_mut::<Peers>().list.insert(info.id, Peer { nick: info.nick, ..default() });
+        }
+        Msg::Left { id, quiet } => {
+            if let Some(p) = world.resource_mut::<Peers>().list.remove(&id)
+                && !quiet
+            {
+                say_tint(world, format!("{} вышел из мира", p.nick), deaths::LEAVE);
             }
         }
         Msg::State { id, pose } if pose_ok(&pose) => {
@@ -913,6 +1127,21 @@ fn guest_msg(world: &mut World, g: &mut GuestSide, msg: Msg, now: f64) -> Result
         Msg::World(changes) if world_sync::changes_ok(&changes) => world_sync::apply(world, changes),
         Msg::Drops(evs) => sync_drops::guest_msg(world, evs, now),
         m @ Msg::Critters(_) => sync_critters::guest_msg(world, m, now),
+        Msg::Exec { text, by } => world.resource_mut::<ChatState>().granted.push((text, by, None)),
+        Msg::Reply { lines } => {
+            for l in lines {
+                say(world, l);
+            }
+        }
+        Msg::GameRules { cheats, difficulty, game } => {
+            if let Some(m) = world.resource_mut::<Slot>().into_inner().0.as_mut() {
+                m.rules.cheats = cheats;
+                m.rules.difficulty = difficulty.min(2);
+                m.game = game;
+            }
+        }
+        Msg::Hurt { by, amount } => pvp::hurt(world, by, amount),
+        Msg::Death { victim, cause, by, style, roll } => deaths::show(world, victim, cause, by, style, roll),
         _ => {}
     }
     Ok(())
@@ -935,6 +1164,42 @@ mod tests {
         assert_eq!(sample(&t, 0.5).unwrap().pos[0], 0.0);
         assert!((sample(&t, 1.05).unwrap().pos[0] - 0.5).abs() < 1e-4);
         assert_eq!(sample(&t, 2.0).unwrap().pos[0], 1.0, "без угадывания вперёд");
+    }
+
+    #[test]
+    fn bursty_arrival_plays_back_evenly() {
+        // Отправитель снимает 20 раз в секунду и идёт 4 м/с, а TCP приносит снимки пачками по три.
+        let mut p = Peer::default();
+        for n in 0..60 {
+            let sent = 100.0 + n as f64 * 0.05;
+            let arrive = 7.0 + (n / 3 * 3 + 2) as f64 * 0.05 + 0.03;
+            p.push(arrive, Pose { pos: [n as f32 * 0.2, 0.0, 0.0], t: sent, ..default() });
+        }
+        // Показ равномерный: за каждые 1/60 с одинаковый шаг, без рывков от пачек.
+        let now0 = 7.0 + 2.0;
+        let xs: Vec<f32> = (0..30).map(|i| p.pose(now0 + i as f64 / 60.0).unwrap().pos[0]).collect();
+        for w in xs.windows(2) {
+            let step = w[1] - w[0];
+            assert!((step - 4.0 / 60.0).abs() < 0.01, "шаг {step}");
+        }
+        assert!((p.velocity(now0).unwrap()[0] - 4.0).abs() < 0.05, "{:?}", p.velocity(now0));
+        // Задержка выросла от разброса, но в пределах.
+        assert!(p.delay() > DELAY && p.delay() <= DELAY_MAX, "{}", p.delay());
+    }
+
+    #[test]
+    fn gap_in_poses_continues_briefly_then_holds() {
+        let mut t = VecDeque::new();
+        t.push_back((0.0, pose(0.0, 0.0)));
+        t.push_back((0.05, pose(0.2, 0.0)));
+        // Сразу за последней точкой — по скорости 4 м/с, но не дальше `AHEAD_MAX`.
+        assert!((sample_ahead(&t, 0.1).unwrap().pos[0] - 0.4).abs() < 1e-4);
+        assert!((sample_ahead(&t, 5.0).unwrap().pos[0] - (0.2 + 4.0 * AHEAD_MAX as f32)).abs() < 1e-3);
+        // Старый снимок после нового не уходит назад во времени.
+        let mut p = Peer::default();
+        p.push(1.0, Pose { t: 10.0, ..pose(1.0, 0.0) });
+        p.push(1.1, Pose { t: 9.9, ..pose(0.5, 0.0) });
+        assert_eq!(p.track.len(), 1);
     }
 
     #[test]

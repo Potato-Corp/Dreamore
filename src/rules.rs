@@ -1,6 +1,10 @@
 //! Правила мира (режим, сложность, читы, тип): выбираются при создании, хранятся в `Meta`
 //! (строка `rules` сохранения). Здесь же всё, что от них зависит и не живёт в других модулях:
 //! хардкор (питьё и бутылочка), креатив (полёт) и присед на Ctrl со спрятанным интерфейсом.
+//!
+//! `/gamerule` (`GAMERULES`): читы и сложность из `Rules` плюс `GameRules` (урон по своим, ход суток),
+//! хранится в `Meta::game` (строки `gamerule <имя> <значение>`). В сети меняет только хост (`net::ops`),
+//! рассылает всем `Msg::GameRules`.
 
 use crate::chat::chat_closed;
 use crate::drops::{Aiming, Interact};
@@ -47,6 +51,117 @@ pub struct Rules {
     /// 0 обычный (все биомы), 1 островной. Остальные биомы ещё не построены.
     pub kind: u8,
     pub bonus: bool,
+}
+
+/// Правила `/gamerule`, которых нет в `Rules`.
+#[derive(Resource, Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
+pub struct GameRules {
+    /// Игроки ранят друг друга ударами.
+    pub friendly_fire: bool,
+    /// Солнце движется (выкл. — время суток стоит, а жизнь мира идёт).
+    pub daylight: bool,
+    /// Сообщения о смерти в сети (`net::deaths`): стиль или выключены.
+    #[serde(default)]
+    pub deaths: DeathStyle,
+}
+
+/// Стиль сообщений о смерти (`/gamerule deathMessages`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub enum DeathStyle {
+    Off,
+    /// Редкие тревожные строки в духе снов Dreamore.
+    Serious,
+    #[default]
+    Normal,
+    /// Обычные, но иногда с шуткой.
+    Funny,
+}
+
+impl DeathStyle {
+    pub const ALL: [DeathStyle; 4] = [DeathStyle::Off, DeathStyle::Serious, DeathStyle::Normal, DeathStyle::Funny];
+    pub const WORDS: [&'static str; 4] = ["off", "serious", "normal", "funny"];
+
+    pub fn word(self) -> &'static str {
+        Self::WORDS[self as usize]
+    }
+
+    /// Слово или номер 0–3, без учёта регистра.
+    pub fn from_word(w: &str) -> Option<Self> {
+        let w = w.to_lowercase();
+        Self::WORDS.iter().position(|x| *x == w).or_else(|| w.parse::<usize>().ok().filter(|n| *n < 4)).map(|i| Self::ALL[i])
+    }
+}
+
+impl Default for GameRules {
+    fn default() -> Self {
+        GameRules { friendly_fire: true, daylight: true, deaths: DeathStyle::Normal }
+    }
+}
+
+/// Все правила `/gamerule`: имя и что значит.
+pub const GAMERULES: &[(&str, &str)] = &[
+    ("allowCheats", "команды с читами (true/false)"),
+    ("deathMessages", "сообщения о смерти: off, serious, normal, funny"),
+    ("difficulty", "сложность: easy, normal, hard"),
+    ("doDaylightCycle", "солнце движется (true/false)"),
+    ("friendlyFire", "игроки ранят друг друга (true/false)"),
+];
+
+const DIFFICULTY: [&str; 3] = ["easy", "normal", "hard"];
+
+/// Да или нет: true/false, 1/0, t/f, y/n (и yes/no, on/off), без учёта регистра.
+pub fn parse_bool(v: &str) -> Option<bool> {
+    match v.to_lowercase().as_str() {
+        "true" | "1" | "t" | "y" | "yes" | "on" => Some(true),
+        "false" | "0" | "f" | "n" | "no" | "off" => Some(false),
+        _ => None,
+    }
+}
+
+/// Имя правила как в списке (без учёта регистра).
+pub fn rule_name(name: &str) -> Option<&'static str> {
+    GAMERULES.iter().find(|r| r.0.eq_ignore_ascii_case(name)).map(|r| r.0)
+}
+
+/// Значение правила словами.
+pub fn rule_value(name: &str, rules: &Rules, game: &GameRules) -> Option<String> {
+    Some(match rule_name(name)? {
+        "allowCheats" => rules.cheats.to_string(),
+        "difficulty" => DIFFICULTY[rules.difficulty.min(2) as usize].to_string(),
+        "doDaylightCycle" => game.daylight.to_string(),
+        "deathMessages" => game.deaths.word().to_string(),
+        _ => game.friendly_fire.to_string(),
+    })
+}
+
+/// Поставить правило. Ответ — новое значение словами, ошибка — что не так.
+pub fn set_rule(name: &str, value: &str, rules: &mut Rules, game: &mut GameRules) -> Result<String, String> {
+    let Some(name) = rule_name(name) else {
+        return Err(format!("Нет правила {name}. Есть: {}", GAMERULES.iter().map(|r| r.0).collect::<Vec<_>>().join(", ")));
+    };
+    let flag = || parse_bool(value).ok_or_else(|| format!("{name}: нужно true или false (1/0, t/f, y/n), а не {value}"));
+    match name {
+        "allowCheats" => rules.cheats = flag()?,
+        "difficulty" => {
+            let low = value.to_lowercase();
+            let d = DIFFICULTY.iter().position(|d| *d == low).or_else(|| low.parse::<usize>().ok().filter(|d| *d < 3));
+            rules.difficulty = d.ok_or_else(|| format!("difficulty: easy, normal или hard (0, 1, 2), а не {value}"))? as u8;
+        }
+        "doDaylightCycle" => game.daylight = flag()?,
+        "deathMessages" => game.deaths = DeathStyle::from_word(value).ok_or_else(|| format!("deathMessages: off, serious, normal или funny, а не {value}"))?,
+        _ => game.friendly_fire = flag()?,
+    }
+    Ok(rule_value(name, rules, game).unwrap_or_default())
+}
+
+/// Подсказки значений правила.
+pub fn rule_values(name: &str) -> &'static [&'static str] {
+    match rule_name(name) {
+        Some("difficulty") => &DIFFICULTY,
+        Some("deathMessages") => &DeathStyle::WORDS,
+        Some(_) => &["true", "false"],
+        None => &[],
+    }
 }
 
 impl Default for Rules {
@@ -103,7 +218,7 @@ pub const CROUCH_DROP: f32 = 0.65;
 pub struct Fly(pub bool);
 
 /// Правила открытого мира — из его описания.
-fn sync(slot: Res<Slot>, mut rules: ResMut<Rules>, mut fly: ResMut<Fly>, mut cycle: ResMut<crate::sky::DayCycle>, mut world: Local<Option<String>>) {
+fn sync(slot: Res<Slot>, (mut rules, mut game_rules): (ResMut<Rules>, ResMut<GameRules>), mut fly: ResMut<Fly>, mut cycle: ResMut<crate::sky::DayCycle>, mut world: Local<Option<String>>) {
     if !slot.is_changed() {
         return;
     }
@@ -118,9 +233,15 @@ fn sync(slot: Res<Slot>, mut rules: ResMut<Rules>, mut fly: ResMut<Fly>, mut cyc
     }
     let want = slot.0.as_ref().map(|m| m.rules).unwrap_or_default();
     if *rules != want {
+        // Читы и сложность (/gamerule) не сбрасывают полёт: режим тот же.
+        if rules.mode != want.mode {
+            fly.0 = false;
+        }
         *rules = want;
-        fly.0 = false;
     }
+    let game = slot.0.as_ref().map(|m| m.game).unwrap_or_default();
+    game_rules.set_if_neq(game);
+    cycle.halt = !game.daylight;
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -336,6 +457,7 @@ pub struct RulesPlugin;
 impl Plugin for RulesPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Rules>()
+            .init_resource::<GameRules>()
             .init_resource::<Crouch>()
             .init_resource::<Fly>()
             .add_systems(Startup, setup)
@@ -366,5 +488,25 @@ mod tests {
         assert_eq!(Rules::from_text(&r.to_text()), r);
         assert_eq!(Rules::from_text(""), Rules::default());
         assert_eq!(Rules::from_text("мусор"), Rules::default());
+    }
+
+    #[test]
+    fn gamerules_parse_and_validate() {
+        for (v, want) in [("true", true), ("F", false), ("1", true), ("0", false), ("t", true), ("n", false), ("Y", true)] {
+            assert_eq!(parse_bool(v), Some(want), "{v}");
+        }
+        assert_eq!(parse_bool("maybe"), None);
+        let (mut r, mut g) = (Rules::default(), GameRules::default());
+        assert_eq!(set_rule("FRIENDLYFIRE", "f", &mut r, &mut g), Ok("false".into()));
+        assert!(!g.friendly_fire);
+        assert_eq!(set_rule("difficulty", "hard", &mut r, &mut g), Ok("hard".into()));
+        assert_eq!(set_rule("difficulty", "0", &mut r, &mut g), Ok("easy".into()));
+        assert_eq!(r.difficulty, 0);
+        assert!(set_rule("difficulty", "9", &mut r, &mut g).is_err());
+        assert!(set_rule("friendlyFire", "maybe", &mut r, &mut g).unwrap_err().contains("maybe"));
+        assert!(set_rule("noSuch", "1", &mut r, &mut g).unwrap_err().contains("friendlyFire"));
+        assert_eq!(set_rule("allowCheats", "n", &mut r, &mut g), Ok("false".into()));
+        assert_eq!(rule_value("dodaylightcycle", &r, &g), Some("true".into()));
+        assert_eq!(rule_values("difficulty"), ["easy", "normal", "hard"]);
     }
 }

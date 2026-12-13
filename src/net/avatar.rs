@@ -3,15 +3,22 @@
 //! без лица почти без шеи, толстые руки и ноги. Цвет, металличность и шероховатость — по нику
 //! (`look::look_for`), материал один на ник.
 //!
-//! Скелет из гладких частей (`Rig`): таз → поясница → грудь → шея → голова; бедро → колено; плечо →
-//! локоть. Части перекрываются, поэтому на сгибах нет щелей. Углы суставов каждый кадр считает
+//! Скелет (`Rig`): таз → поясница → грудь → шея → голова; бедро → колено; плечо → локоть. Тело — одна
+//! гладкая сетка со скиннингом на этих суставах (`avatar_mesh`): без швов и складок на сгибах. Углы суставов каждый кадр считает
 //! `body::solve` по `Peer::pose` (с задержкой `DELAY`, плавно) через `body::Motion`: по сети идут только
 //! положение, взгляд, присед и режим. Сменился ник у номера — фигура пересоздаётся с новым видом.
 //!
 //! Что делает игрок (`visible`): предмет в правой кисти (меш из `hands::models`, по размеру фигуры),
 //! взмах правой рукой при каждом ударе, шаги — звук, когда нога фигуры встаёт на землю.
+//!
+//! Реакции (Prerelease 4.2, этап 7): сменился `Pose::hurt` — фигура вздрагивает (`body`) и на миг
+//! светится красным (`FLASH`); `Pose::dead` — падает на колени, заваливается назад, светлеет и
+//! уменьшается до нуля (растворяется, без крови и ран), после возрождения появляется заново.
 
+use super::avatar_mesh::{self as shape, FOREARM_LEN, FOREARM_R};
 use super::body::{self, Body, Motion, Seen, SIDES};
+use bevy::camera::visibility::DynamicSkinnedMeshBounds;
+use bevy::mesh::skinning::{SkinnedMesh, SkinnedMeshInverseBindposes};
 use crate::inventory::Item;
 use crate::sound::SfxId;
 use super::look::look_for;
@@ -44,6 +51,34 @@ struct Acts {
     /// Доля идущего взмаха; `None` — не машет.
     swing_k: Option<f32>,
     phase: f32,
+    /// Последний увиденный счётчик ударов и сколько ещё светиться красным, с.
+    hurt: u8,
+    flash: f32,
+    /// Смерть: сколько секунд идёт, где и куда лицом упал.
+    dead_t: Option<f32>,
+    dead_at: Vec3,
+    dead_yaw: f32,
+}
+
+/// Вспышка удара, с, и её цвет (свечение материала).
+const FLASH: f32 = 0.22;
+const FLASH_COLOR: LinearRgba = LinearRgba::rgb(0.9, 0.08, 0.05);
+/// Смерть: на колени до `KNEEL`, заваливается до `TOPPLE`, растворяется с `FADE_FROM` до `GONE`.
+const KNEEL: f32 = 0.35;
+const TOPPLE: f32 = 1.0;
+const FADE_FROM: f32 = 1.6;
+const GONE: f32 = 2.5;
+
+/// Поза смерти на момент `t`: (присед 0..1, наклон назад рад, размер 0..1, свечение 0..1).
+pub fn death_pose(t: f32) -> (f32, f32, f32, f32) {
+    let s = |a: f32, b: f32| {
+        let x = ((t - a) / (b - a)).clamp(0.0, 1.0);
+        x * x * (3.0 - 2.0 * x)
+    };
+    let crouch = s(0.0, KNEEL);
+    let back = 1.35 * s(KNEEL * 0.6, TOPPLE);
+    let fade = s(FADE_FROM, GONE);
+    (crouch, back, 1.0 - fade, fade.min(1.0 - fade) * 2.0)
 }
 
 /// Кисть правой руки: на столько ниже локтя (почти конец предплечья).
@@ -119,6 +154,7 @@ pub struct Avatar {
     motion: Motion,
     rig: Rig,
     acts: Acts,
+    mat: Handle<StandardMaterial>,
 }
 
 /// Суставы фигуры. Ноги и руки: [левая, правая].
@@ -136,13 +172,9 @@ struct Rig {
 
 #[derive(Resource)]
 struct AvatarAssets {
-    belly: Handle<Mesh>,
-    chest: Handle<Mesh>,
-    head: Handle<Mesh>,
-    upper_arm: Handle<Mesh>,
-    forearm: Handle<Mesh>,
-    thigh: Handle<Mesh>,
-    shin: Handle<Mesh>,
+    /// Цельное тело (`avatar_mesh`) и обратные позы привязки его суставов.
+    body: Handle<Mesh>,
+    binds: Handle<SkinnedMeshInverseBindposes>,
     /// Материал по нику.
     mats: HashMap<String, Handle<StandardMaterial>>,
     /// Предметы в руке: меш и масштаб; материал один (цвета в вершинах, как у предметов на земле).
@@ -150,32 +182,31 @@ struct AvatarAssets {
     item_mat: Handle<StandardMaterial>,
 }
 
-// Части (м): радиусы и длины цилиндров капсул. Суставы — в `body`.
-const BELLY_R: f32 = 0.27;
-const BELLY_LEN: f32 = 0.1;
-const BELLY_UP: f32 = 0.12;
-const CHEST_R: f32 = 0.28;
-const CHEST_LEN: f32 = 0.12;
-const CHEST_UP: f32 = 0.22;
-const HEAD_R: f32 = 0.235;
-const ARM_R: f32 = 0.11;
-const FOREARM_R: f32 = 0.105;
-const FOREARM_LEN: f32 = 0.15;
-const THIGH_R: f32 = 0.135;
-const SHIN_R: f32 = 0.125;
-/// Тело чуть сплющено спереди назад.
-const FLAT: Vec3 = Vec3::new(1.0, 1.0, 0.8);
+/// Цельное тело: сетка `avatar_mesh` со скиннингом (суставы, веса) и рамкой для отсечения.
+fn body_mesh() -> Mesh {
+    use bevy::asset::RenderAssetUsages;
+    use bevy::mesh::{Indices, PrimitiveTopology, VertexAttributeValues};
+    let m = shape::build();
+    let mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD | RenderAssetUsages::MAIN_WORLD)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, m.positions)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, m.normals)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_JOINT_INDEX, VertexAttributeValues::Uint16x4(m.joints))
+        .with_inserted_attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT, m.weights)
+        .with_inserted_indices(Indices::U32(m.indices));
+    match mesh.clone().with_generated_skinned_mesh_bounds() {
+        Ok(m) => m,
+        Err(e) => {
+            warn!("avatar: рамка скиннинга не построена: {e:?}");
+            mesh
+        }
+    }
+}
 
-fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
-    let mut capsule = |r: f32, len: f32| meshes.add(Capsule3d::new(r, len).mesh().rings(6).latitudes(12).longitudes(16));
+fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>, mut binds: ResMut<Assets<SkinnedMeshInverseBindposes>>) {
+    let inverse: Vec<Mat4> = shape::binds().iter().map(|m| m.inverse()).collect();
     let assets = AvatarAssets {
-        belly: capsule(BELLY_R, BELLY_LEN),
-        chest: capsule(CHEST_R, CHEST_LEN),
-        upper_arm: capsule(ARM_R, body::UPPER_ARM),
-        forearm: capsule(FOREARM_R, FOREARM_LEN),
-        thigh: capsule(THIGH_R, body::THIGH),
-        shin: capsule(SHIN_R, body::SHIN - SHIN_R),
-        head: meshes.add(Sphere::new(HEAD_R).mesh().uv(20, 14)),
+        body: meshes.add(body_mesh()),
+        binds: binds.add(inverse),
         mats: HashMap::new(),
         items: HashMap::new(),
         item_mat: materials.add(StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.6, reflectance: 0.3, ..default() }),
@@ -183,9 +214,9 @@ fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials
     commands.insert_resource(assets);
 }
 
-/// Что видно у игрока сейчас — вход для `body::Motion`.
-fn seen(p: &super::wire::Pose) -> Seen {
-    Seen { pos: p.pos, yaw: p.yaw, pitch: p.pitch, crouch: p.crouch, air: p.mode == Mode::Air, swim: p.mode == Mode::Swim }
+/// Что видно у игрока сейчас — вход для `body::Motion`. Скорость — по снимкам сети (`vel`).
+fn seen(p: &super::wire::Pose, vel: Option<[f32; 3]>) -> Seen {
+    Seen { pos: p.pos, yaw: p.yaw, pitch: p.pitch, crouch: p.crouch, air: p.mode == Mode::Air, swim: p.mode == Mode::Swim, vel, fly: p.fly, hurt: p.hurt }
 }
 
 /// Поставить суставы фигуры в позу `b`.
@@ -212,7 +243,7 @@ fn apply(rig: &Rig, b: &Body, joints: &mut Query<&mut Transform, Without<Avatar>
     }
 }
 
-/// Собрать фигуру: суставы — пустые узлы, части висят на них.
+/// Собрать фигуру: суставы — пустые узлы, на них натянута одна сетка тела.
 fn spawn_rig(commands: &mut Commands, root: Entity, a: &AvatarAssets, mat: &Handle<StandardMaterial>) -> Rig {
     let mut joint = |parent: Entity, at: Vec3| commands.spawn((Transform::from_translation(at), Visibility::default(), ChildOf(parent))).id();
     let pelvis = joint(root, Vec3::Y * body::HIP_Y);
@@ -232,19 +263,23 @@ fn spawn_rig(commands: &mut Commands, root: Entity, a: &AvatarAssets, mat: &Hand
         shoulders[i] = joint(chest, Vec3::new(side * body::SHOULDER_X, above(body::SHOULDER_UP), 0.0));
         elbows[i] = joint(shoulders[i], Vec3::NEG_Y * body::UPPER_ARM);
     }
-    let mut part = |parent: Entity, mesh: &Handle<Mesh>, tf: Transform| {
-        commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(mat.clone()), tf, ChildOf(parent)));
-    };
-    part(pelvis, &a.belly, Transform::from_xyz(0.0, BELLY_UP, 0.0).with_scale(FLAT));
-    part(chest, &a.chest, Transform::from_xyz(0.0, CHEST_UP - body::CHEST_AT, 0.0).with_scale(FLAT));
-    part(neck, &a.head, Transform::from_xyz(0.0, body::HEAD_UP, 0.0));
-    for i in 0..2 {
-        let side = SIDES[i];
-        part(hips[i], &a.thigh, Transform::from_xyz(0.0, -body::THIGH * 0.5, 0.0));
-        part(knees[i], &a.shin, Transform::from_xyz(0.0, -(body::SHIN - SHIN_R) * 0.5, 0.0));
-        part(shoulders[i], &a.upper_arm, Transform::from_xyz(side * 0.03, -body::UPPER_ARM * 0.5, 0.0));
-        part(elbows[i], &a.forearm, Transform::from_xyz(side * 0.03, -FOREARM_LEN * 0.5, 0.0));
-    }
+    // Порядок — как `avatar_mesh::JOINTS`. Положение самой сетки не важно (её ведут суставы), но она
+    // дочерняя корню — уходит вместе с фигурой.
+    let mut joints = vec![pelvis, waist, chest, neck];
+    joints.extend(hips);
+    joints.extend(knees);
+    joints.extend(shoulders);
+    joints.extend(elbows);
+    debug_assert_eq!(joints.len(), shape::JOINTS);
+    commands.spawn((
+        Mesh3d(a.body.clone()),
+        MeshMaterial3d(mat.clone()),
+        SkinnedMesh { inverse_bindposes: a.binds.clone(), joints },
+        DynamicSkinnedMeshBounds,
+        Transform::default(),
+        Visibility::default(),
+        ChildOf(root),
+    ));
     Rig { pelvis, waist, chest, neck, hips, knees, shoulders, elbows }
 }
 
@@ -263,16 +298,64 @@ fn sync(
     let dt = time.delta_secs();
     let mut have: HashMap<u32, Entity> = HashMap::new();
     for (e, mut a, mut tf) in &mut bodies {
-        let pose = peers.others().find(|(id, p)| *id == a.id && p.nick == a.nick).and_then(|(_, p)| p.pose(now));
+        let peer = peers.others().find(|(id, p)| *id == a.id && p.nick == a.nick).map(|(_, p)| p);
         // Игрок ушёл, сменил ник или ещё ни разу не прислал положение — фигуры нет.
-        let Some(pose) = pose else {
+        let Some((pose, vel)) = peer.and_then(|p| Some((p.pose(now)?, p.velocity(now)))) else {
             commands.entity(e).despawn();
             continue;
         };
         have.insert(a.id, e);
-        let drive = a.motion.step(&seen(&pose), dt);
-        tf.translation = Vec3::from(pose.pos);
+        // Смерть: фигура остаётся там, где упала; возродился — заново, без шагов через полмира.
+        let a = &mut *a;
+        match (pose.dead, a.acts.dead_t) {
+            (true, None) => {
+                a.acts.dead_t = Some(0.0);
+                a.acts.dead_at = tf.translation;
+                a.acts.dead_yaw = a.motion.body_yaw;
+            }
+            (true, Some(t)) => a.acts.dead_t = Some(t + dt),
+            (false, Some(_)) => {
+                a.acts.dead_t = None;
+                a.motion = Motion::new(&seen(&pose, None));
+                tf.scale = Vec3::ONE;
+                if let Some(mut m) = materials.get_mut(&a.mat) {
+                    m.emissive = LinearRgba::BLACK;
+                }
+            }
+            (false, None) => {}
+        }
+        let mut s = seen(&pose, vel);
+        let dying = a.acts.dead_t.map(death_pose);
+        if let Some((crouch, ..)) = dying {
+            s = Seen { pos: a.acts.dead_at.into(), yaw: a.acts.dead_yaw, pitch: -0.6 * crouch, crouch, vel: Some([0.0; 3]), ..s };
+        }
+        let drive = a.motion.step(&s, dt);
+        tf.translation = Vec3::from(s.pos);
         tf.rotation = Quat::from_rotation_y(a.motion.body_yaw);
+        if let Some((_, back, size, glow)) = dying {
+            // Заваливается назад вокруг ступней, потом светлеет и тает.
+            tf.rotation *= Quat::from_rotation_x(back);
+            tf.scale = Vec3::splat(size.max(0.001));
+            if let Some(m) = materials.get(&a.mat)
+                && m.emissive != LinearRgba::gray(0.55 * glow)
+                && let Some(mut m) = materials.get_mut(&a.mat)
+            {
+                m.emissive = LinearRgba::gray(0.55 * glow);
+            }
+        }
+        // Удар: короткая красная вспышка (материал трогается только пока она идёт).
+        if pose.hurt != a.acts.hurt {
+            a.acts.hurt = pose.hurt;
+            if dying.is_none() {
+                a.acts.flash = FLASH;
+            }
+        }
+        if a.acts.flash > 0.0 {
+            a.acts.flash = (a.acts.flash - dt).max(0.0);
+            if let Some(mut m) = materials.get_mut(&a.mat) {
+                m.emissive = FLASH_COLOR * (a.acts.flash / FLASH);
+            }
+        }
         let rig = a.rig;
         let mut b = body::solve(&drive);
         let acts = &mut a.acts;
@@ -316,8 +399,8 @@ fn sync(
             continue;
         };
         let mat = assets.mats.entry(p.nick.clone()).or_insert_with(|| materials.add(look_for(&p.nick).material())).clone();
-        let motion = Motion::new(&seen(&pose));
-        let acts = Acts { swing: pose.swing, ..default() };
+        let motion = Motion::new(&seen(&pose, None));
+        let acts = Acts { swing: pose.swing, hurt: pose.hurt, ..default() };
         let root = commands
             .spawn((
                 Name::new(format!("avatar {}", p.nick)),
@@ -326,7 +409,7 @@ fn sync(
             ))
             .id();
         let rig = spawn_rig(&mut commands, root, &assets, &mat);
-        commands.entity(root).insert(Avatar { id, nick: p.nick.clone(), motion, rig, acts });
+        commands.entity(root).insert(Avatar { id, nick: p.nick.clone(), motion, rig, acts, mat });
     }
 }
 
@@ -334,6 +417,19 @@ fn sync(
 mod tests {
     use super::*;
     use body::Drive;
+    use shape::{BELLY_LEN, BELLY_R, BELLY_UP, CHEST_LEN, CHEST_R, CHEST_UP, HEAD_R};
+
+    #[test]
+    fn death_kneels_topples_then_dissolves() {
+        let (c0, b0, s0, g0) = death_pose(0.0);
+        assert!(c0 == 0.0 && b0 == 0.0 && s0 == 1.0 && g0 == 0.0);
+        let (c1, b1, s1, _) = death_pose(TOPPLE);
+        assert!(c1 > 0.99 && b1 > 1.3 && s1 == 1.0);
+        let (_, _, sm, gm) = death_pose((FADE_FROM + GONE) * 0.5);
+        assert!(sm < 0.9 && sm > 0.1 && gm > 0.5, "{sm} {gm}");
+        let (_, _, s2, g2) = death_pose(GONE + 1.0);
+        assert!(s2 == 0.0 && g2 == 0.0);
+    }
 
     #[test]
     fn figure_stands_on_ground() {

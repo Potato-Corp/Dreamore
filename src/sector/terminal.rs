@@ -362,7 +362,7 @@ pub(super) struct SkipTyping(pub bool);
 /// Строки окна для терминала `i`: заголовок, статус, счётчик и текст (печатается по буквам).
 fn texts(i: usize, st: &SectorState, shown: f32) -> [(Slot, String); 5] {
     let info = &INFO[i];
-    let body: String = info.lines.join("\n");
+    let body: String = crate::lang::tr(&info.lines.join("\n"));
     let n = (shown * TYPE_SPEED) as usize;
     let mut typed: String = body.chars().take(n).collect();
     if n < body.chars().count() {

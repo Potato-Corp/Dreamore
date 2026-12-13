@@ -8,7 +8,7 @@ use std::net::IpAddr;
 /// Адрес для соединения: с портом — как есть; имя без порта — сначала SRV, иначе порт по умолчанию.
 /// Блокирует на время DNS-запроса: звать только из фонового потока.
 pub fn resolve(addr: &str) -> String {
-    let a = addr.trim();
+    let a = clean(addr);
     let full = wire::with_port(a);
     if full.len() == a.len() || !a.contains('.') || a.parse::<IpAddr>().is_ok() {
         return full;
@@ -17,6 +17,13 @@ pub fn resolve(addr: &str) -> String {
         Some((host, port)) => format!("{host}:{port}"),
         None => full,
     }
+}
+
+/// Адрес, как его вставили из сайта playit: без `tcp://` и подобного спереди и `/` в конце.
+pub fn clean(addr: &str) -> &str {
+    let a = addr.trim();
+    let a = a.split_once("://").map_or(a, |(_, rest)| rest);
+    a.trim_end_matches('/').trim()
 }
 
 #[cfg(windows)]
@@ -103,6 +110,13 @@ mod tests {
         assert_eq!(resolve(" x.ply.gg:12345 "), "x.ply.gg:12345");
         assert_eq!(resolve("192.168.1.5"), format!("192.168.1.5:{}", wire::DEFAULT_PORT));
         assert_eq!(resolve("DESKTOP-PC"), format!("DESKTOP-PC:{}", wire::DEFAULT_PORT));
+        assert_eq!(resolve("[::1]:5000"), "[::1]:5000");
+    }
+
+    #[test]
+    fn pasted_scheme_and_slash_are_dropped() {
+        assert_eq!(resolve("tcp://x.ply.gg:12345/"), "x.ply.gg:12345");
+        assert_eq!(resolve(" minecraft://192.168.1.5 "), format!("192.168.1.5:{}", wire::DEFAULT_PORT));
     }
 
     #[test]

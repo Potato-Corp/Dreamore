@@ -39,6 +39,7 @@ mod critters;
 mod mining;
 mod nature;
 mod irradiator;
+mod lang;
 mod shop;
 mod larbador;
 mod pda;
@@ -73,6 +74,7 @@ mod water_fx;
 mod window_mode;
 mod loading;
 mod net;
+mod os_keys;
 mod film;
 mod world;
 mod structures;
@@ -99,8 +101,8 @@ fn main() {
         }
         None => world::pick_seed(),
     };
-    println!("Dreamore: зерно мира {seed}, запуск {:?}", launch.start);
     let settings = save::Settings::load();
+    println!("Dreamore: зерно мира {seed}, запуск {:?}, язык {:?}", launch.start, settings.lang);
     let screen = match &launch.start {
         save::Start::Menu => menu::Screen::Main,
         // Для снимков меню: DREAMORE_SCREEN=main|worlds|settings|credits|pause|remote.
@@ -117,7 +119,7 @@ fn main() {
     };
     let (slot, pending, flag) = match &launch.start {
         save::Start::Load(id) => (save::read_meta(id), Some(id.clone()), false),
-        save::Start::New => (Some(save::Meta::fresh(seed)), None, true),
+        save::Start::New => (Some(save::Meta { kit: Some(save::NewWorldStart::from_env().kit), ..save::Meta::fresh(seed) }), None, true),
         _ => (None, None, false),
     };
     let mut app = App::new();
@@ -190,7 +192,7 @@ fn main() {
             hands::HandsPlugin,
             mining::MiningPlugin,
         ))
-        .add_plugins(style::StylePlugin)
+        .add_plugins((style::StylePlugin, lang::LangPlugin))
         .add_plugins(craft::CraftPlugin)
         .add_plugins((drops::DropsPlugin, item_physics::ItemPhysicsPlugin, fishing::FishingPlugin, save::SavePlugin, menu::MenuPlugin))
         .add_plugins((music::MusicPlugin, sound::SoundPlugin, subtitles::SubtitlesPlugin))
@@ -200,6 +202,7 @@ fn main() {
         .add_plugins((pixel_material::PixelMaterialPlugin, crystal::CrystalPlugin))
         .add_plugins((rules::RulesPlugin, pick::PickPlugin, qol::QolPlugin))
         .add_plugins(map::MapPlugin)
+        .add_plugins(os_keys::OsKeysPlugin)
         .add_plugins((pda::PdaPlugin, tour::TourPlugin))
         .add_plugins(larbador::LarbadorPlugin)
         .add_plugins(irradiator::IrradiatorPlugin)

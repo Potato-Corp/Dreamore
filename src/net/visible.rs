@@ -3,7 +3,7 @@
 //! Устройство:
 //! - По сети — три поля `wire::Pose` (все с `serde(default)`): `held` — код предмета (`held_code`,
 //!   хэш его id, 0 — пусто), `paused` — открыта пауза или настройки, `swing` — счётчик ударов по кругу
-//!   (каждый `hands::Strike` +1). Своё заполняет `fill` из `my_pose`.
+//!   (каждый `hands::Strike` и удар пустой рукой `building::breaking::Blow` +1). Своё заполняет `fill` из `my_pose`.
 //! - Получатель (`avatar`): предмет — меш из `hands::models` в правой кисти фигуры, сменился счётчик —
 //!   взмах `body::swing_arm`, шаги — `body::footfall` по фазе шага фигуры, звук `SfxId::Step` в точке
 //!   фигуры (тише вдали, как все звуки мира). Лишних данных для шагов не нужно.
@@ -29,7 +29,8 @@ pub struct VisiblePlugin;
 impl Plugin for VisiblePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Swings>()
-            .add_systems(Update, (count_swings, pause_badges.after(super::tick)));
+            .init_resource::<Hurts>()
+            .add_systems(Update, (count_swings, count_hurts, pause_badges.after(super::tick)));
     }
 }
 
@@ -37,10 +38,33 @@ impl Plugin for VisiblePlugin {
 #[derive(Resource, Default)]
 struct Swings(u8);
 
-fn count_swings(mut strikes: MessageReader<crate::hands::Strike>, mut swings: ResMut<Swings>) {
-    for _ in strikes.read() {
-        swings.0 = swings.0.wrapping_add(1);
+/// Удар инструментом — `Strike`, удар пустой рукой — `Blow` без инструмента (у руки `Strike` нет,
+/// и раньше другие игроки удара кулаком не видели).
+fn count_swings(mut strikes: MessageReader<crate::hands::Strike>, mut blows: MessageReader<crate::building::breaking::Blow>, mut swings: ResMut<Swings>) {
+    let n = strikes.read().count() + blows.read().filter(|b| b.tool.is_none()).count();
+    swings.0 = swings.0.wrapping_add(n as u8);
+}
+
+/// Свои заметные удары (`Pose::hurt`): счётчик по кругу и здоровье в прошлом кадре.
+#[derive(Resource, Default)]
+struct Hurts {
+    count: u8,
+    last: Option<f32>,
+}
+
+/// Здоровье упало сразу на `HURT_MIN` и больше — удар (мелкий голод по капле фигуру не дёргает).
+const HURT_MIN: f32 = 2.0;
+
+fn count_hurts(vitals: Option<Res<crate::hud::Vitals>>, death: Option<Res<crate::death_system::DeathState>>, mut h: ResMut<Hurts>) {
+    let Some(v) = vitals else { return };
+    let alive = death.is_none_or(|d| d.alive());
+    if let Some(last) = h.last
+        && alive
+        && last - v.health >= HURT_MIN
+    {
+        h.count = h.count.wrapping_add(1);
     }
+    h.last = Some(v.health);
 }
 
 /// Код предмета для сети: FNV-1a от его id (id не меняются — на них стоят сохранения). 0 — пусто.
@@ -67,6 +91,9 @@ pub fn fill(world: &World, pose: &mut Pose) {
     pose.paused = world.get_resource::<Screen>().is_some_and(|s| matches!(s, Screen::Pause | Screen::Settings));
     pose.swing = world.get_resource::<Swings>().map_or(0, |s| s.0);
     pose.vib = world.get_resource::<crate::dunes::seismo::Vibration>().map_or(0.0, |v| v.value);
+    pose.hurt = world.get_resource::<Hurts>().map_or(0, |h| h.count);
+    // Мёртв — от смерти до возрождения; терминал создания мира смертью не считается.
+    pose.dead = world.get_resource::<crate::death_system::DeathState>().is_some_and(|d| !d.alive() && !d.booting());
 }
 
 /// Подставным фигурам: (предмет, пауза, счётчик взмахов) по переменным из шапки.
@@ -115,10 +142,15 @@ fn pause_badges(
                 continue;
             };
             let top = tf.translation() + Vec3::Y * (BADGE_UP - super::body::CROUCH_DROP * pose.crouch);
-            if top.distance(cam_tf.translation()) > BADGE_RANGE {
+            let dist = top.distance(cam_tf.translation());
+            if dist > BADGE_RANGE {
                 continue;
             }
-            if let Some(p) = crate::inventory::ui::to_screen(window, cam, cam_tf, top) {
+            if let Some(mut p) = crate::inventory::ui::to_screen(window, cam, cam_tf, top) {
+                // Над ником (`nameplate`), если он виден: значок не закрывает имя.
+                if super::nameplate::alpha(dist) > 0.0 {
+                    p.y -= super::nameplate::line_px(window.height());
+                }
                 tips.insert(a.id, p);
             }
         }

@@ -169,6 +169,8 @@ enum Act {
     InvertY,
     /// Субтитры звуков.
     Subtitles,
+    /// Язык интерфейса.
+    Lang(crate::lang::Lang),
     /// Индикатор взаимодействия: true — экранный, false — над предметом.
     PromptScreen(bool),
     /// Раздел настроек: 0 графика, 1 звук, 2 управление, 3 разное.
@@ -502,6 +504,12 @@ fn clicks(
             }
             Act::InvertY => {
                 settings.invert_y = !settings.invert_y;
+                settings.store();
+                dirty.0 = true;
+            }
+            Act::Lang(l) => {
+                settings.lang = *l;
+                crate::lang::set(*l);
                 settings.store();
                 dirty.0 = true;
             }
@@ -994,7 +1002,7 @@ fn shadow() -> TextShadow {
 }
 
 fn text(b: &mut ChildSpawnerCommands, f: &Fonts, s: impl Into<String>, size: f32, color: Color) {
-    b.spawn((Text::new(s), tfont(f, size), TextColor(color), shadow()));
+    b.spawn((Text::new(crate::lang::tr(&s.into())), tfont(f, size), TextColor(color), shadow()));
 }
 
 /// Градиент кнопки: светлый верх, насыщенная середина, глубокий низ. Под мышью — светлее.
@@ -1115,7 +1123,7 @@ fn pill(b: &mut ChildSpawnerCommands, f: &Fonts, label: &str, act: Act, width: f
                 shadow(),
             ));
         });
-        p.spawn((Text::new(label), tfont(f, 28.0), TextColor(Color::WHITE), shadow()));
+        p.spawn((Text::new(crate::lang::tr(label)), tfont(f, 28.0), TextColor(Color::WHITE), shadow()));
     });
 }
 
@@ -1141,7 +1149,7 @@ fn small(b: &mut ChildSpawnerCommands, f: &Fonts, label: &str, act: Act, width: 
     ))
     .with_children(|p| {
         gloss(p, 18.0);
-        p.spawn((Text::new(label), tfont(f, 19.0), TextColor(Color::WHITE), shadow()));
+        p.spawn((Text::new(crate::lang::tr(label)), tfont(f, 19.0), TextColor(Color::WHITE), shadow()));
     });
 }
 
@@ -1175,7 +1183,7 @@ fn choice(b: &mut ChildSpawnerCommands, f: &Fonts, label: &str, act: Act, width:
     }
     e.with_children(|p| {
         gloss(p, 16.0);
-        p.spawn((Text::new(label), tfont(f, 18.0), TextColor(Color::WHITE), shadow()));
+        p.spawn((Text::new(crate::lang::tr(label)), tfont(f, 18.0), TextColor(Color::WHITE), shadow()));
     });
 }
 
@@ -1510,7 +1518,7 @@ fn form_row(p: &mut ChildSpawnerCommands, f: &Fonts, label: &str, right: impl Fn
 /// Поле ввода: светлая рамка, когда в него печатают.
 fn input(b: &mut ChildSpawnerCommands, f: &Fonts, value: &str, hint: &str, field: Field, focused: bool, width: f32) {
     let shown = if value.is_empty() && !focused {
-        hint.to_string()
+        crate::lang::tr(hint)
     } else if focused {
         format!("{value}|")
     } else {
@@ -2027,8 +2035,8 @@ fn settings_screen(commands: &mut Commands, f: &Fonts, s: &Settings, scroll: f32
                             setting_row(l, f, "Ник", |b| {
                                 input(b, f, &net_ui.nick, "Игрок", Field::Nick, focus == Some(Field::Nick), 300.0);
                             });
-                            let shown = crate::net::wire::clean_nick(&net_ui.nick);
-                            note(l, &format!("Так тебя увидят другие: «{shown}». До {} символов. Пустой ник — «Игрок». Если такой ник уже есть в мире, хост добавит цифру.", crate::net::wire::MAX_NICK));
+                            let shown = if net_ui.nick.trim().is_empty() { crate::net::my_nick() } else { crate::net::wire::clean_nick(&net_ui.nick) };
+                            note(l, &format!("Так тебя увидят другие: «{shown}». До {} символов. Пустой ник — имя учётной записи Windows. Если такой ник уже есть в мире, хост добавит цифру.", crate::net::wire::MAX_NICK));
                             note(l, "От ника зависят цвет, блеск и шероховатость твоей фигуры — у всех одинаково. Новый ник действует со следующего подключения.");
                             setting_row(l, f, "Твой цвет", |b| {
                                 crate::net::playerlist::spawn_head_icon(b, crate::net::look::look_for(&shown).color(), 34.0);
@@ -2039,6 +2047,11 @@ fn settings_screen(commands: &mut Commands, f: &Fonts, s: &Settings, scroll: f32
                             toggle(l, "Автозамена из рюкзака", s.auto_replace, Act::AutoReplace);
                             toggle(l, "Статус в Discord", s.discord, Act::Discord);
                             toggle(l, "Esc на экране смерти — выход в меню", s.death_esc_quits, Act::DeathEsc);
+                            setting_row(l, f, "Язык / Language", |b| {
+                                use crate::lang::Lang;
+                                choice(b, f, "English", Act::Lang(Lang::En), 120.0, s.lang == Lang::En);
+                                choice(b, f, "Русский", Act::Lang(Lang::Ru), 120.0, s.lang == Lang::Ru);
+                            });
                             setting_row(l, f, "Миникарта", |b| {
                                 let size = if s.minimap_scale == 0 { "Авто".to_string() } else { format!("x{}", s.minimap_scale) };
                                 choice(b, f, on(s.minimap_enabled), Act::Minimap(0), 78.0, s.minimap_enabled);

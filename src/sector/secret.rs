@@ -227,8 +227,8 @@ pub(super) fn input(
 
 fn text_len(s: &Secret, page: Page) -> usize {
     match page {
-        Page::Story => STORY.chars().count(),
-        Page::Review => s.review.chars().count(),
+        Page::Story => crate::lang::tr(STORY).chars().count(),
+        Page::Review => crate::lang::tr(&s.review).chars().count(),
     }
 }
 
@@ -281,10 +281,10 @@ pub(super) fn draw(s: Res<Secret>, mut roots: Query<(&SecretRoot, &mut Node)>, m
     }
     let Some(page) = s.page else { return };
     let n = (s.t * TYPE_RATE) as usize;
-    let full = match page {
+    let full = crate::lang::tr(match page {
         Page::Story => STORY,
         Page::Review => s.review.as_str(),
-    };
+    });
     for (t, mut txt) in &mut texts {
         if t.0 == page {
             let shown: String = full.chars().take(n).collect();

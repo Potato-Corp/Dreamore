@@ -1,0 +1,546 @@
+# en_texts
+# Длинные тексты (этап 3): книги, тур, КПК, сектор, субтитры, титры.
+
+# --- Книги инвентаря ---
+Бестиарий рыб и морских жителей полон!
+= The bestiary of fish and sea creatures is complete!
+Бестиарий рыб
+= Fish Bestiary
+Бестиарий кристаллов и минералов
+= Crystal and Mineral Bestiary
+Слесарский стол: скрыть крафт
+= Carpentry table: hide crafting
+Слесарский стол: показать крафт
+= Carpentry table: show crafting
+Книга рецептов
+= Recipe Book
+Таблица Ларбадора
+= Larbador Table
+КПК: заметки, лор и сообщения
+= PDA: notes, lore and messages
+Бестиарий собран! Награда появится позже.
+= Bestiary complete! The reward is coming later.
+Открой всех и получи случайную награду (появится позже).
+= Discover them all and get a random reward (coming later).
+Рыбы и водные жители
+= Fish and Water Creatures
+Всего открыто {} из {}
+= Discovered {} of {} in total
+Рецепт Облучателя открыт!
+= Irradiator recipe unlocked!
+Для рецепта Облучателя: {} из {}.
+= For the Irradiator recipe: {} of {}.
+Кристаллы и минералы
+= Crystals and Minerals
+Открыто {} из {}
+= Discovered {} of {}
+Рецепты
+= Recipes
+Замочек: не хватает материалов
+= Lock: missing materials
+ПКМ: закрепить рецепт на экране
+= RMB: pin the recipe to the screen
+стр. {} из {}
+= p. {} of {}
+Редкость: {}
+= Rarity: {}
+Янтарный Лес: пруды и речки
+= Amber Forest: ponds and streams
+море у Пальмового острова
+= the sea around Palm Island
+Где: {}
+= Where: {}
+Назначение: {}
+= Use: {}
+Глубина: от {} м
+= Depth: from {} m
+Глубина: любая
+= Depth: any
+Ловится удочкой в прудах и речках
+= Caught with a rod in ponds and streams
+Живёт на дне: бери руками (E)
+= Lives on the bottom: pick it up by hand (E)
+Клюёт только ночью
+= Bites only at night
+Клюёт днём и ночью
+= Bites day and night
+{}: сытность {}
+= {}: filling {}
+Жареная: ещё не готовил
+= Fried: not cooked yet
+Редкость: {} из 5
+= Rarity: {} of 5
+Цена: {} – {} $
+= Price: {} – {} $
+Получится: {} шт.
+= Makes: {} pcs
+Делается руками
+= Made by hand
+Где: {}{}
+= Where: {}{}
+ (рядом)
+=  (nearby)
+Чертёж найден. Собрать его пока нельзя: материалы появятся позже.
+= Blueprint found. It can't be built yet: the materials are coming later.
+
+# --- КПК (интерфейс) ---
+ЗАМЕТКИ
+= NOTES
+ЛОР
+= LORE
+СООБЩЕНИЯ
+= MESSAGES
+КПК · НОВАЯ ЗАМЕТКА
+= PDA · NEW NOTE
+КПК · НОВАЯ ЗАПИСЬ ЛОРА
+= PDA · NEW LORE ENTRY
+КПК · НОВОЕ СООБЩЕНИЕ
+= PDA · NEW MESSAGE
+КПК
+= PDA
+
+# --- Титры ---
+> ИДЕЯ, ДИЗАЙН, СЮЖЕТ
+= > IDEA, DESIGN, STORY
+> КОД И ГРАФИКА
+= > CODE AND GRAPHICS
+> МУЗЫКА
+= > MUSIC
+Треки биомов — Potato Corp. (Suno)
+= Biome tracks — Potato Corp. (Suno)
+Пластинки — Potato Corp.
+= Records — Potato Corp.
+Титры — Potato Corp.
+= Credits — Potato Corp.
+Меню: Creo — Marine Snow
+= Menu: Creo — Marine Snow
+> ТАБЛИЦА ЛАРБАДОРА
+= > LARBADOR TABLE
+только настоящие минералы
+= real minerals only
+(пока что)
+= (for now)
+> ОТСЫЛКИ
+= > REFERENCES
+Картина: Boyfriend —
+= Painting: Boyfriend —
+Нубы в ящике — Roblox
+= Noobs in the crate — Roblox
+> ДВИЖОК
+= > ENGINE
+> ОТДЕЛЬНОЕ СПАСИБО
+= > SPECIAL THANKS
+всем, кто дошёл до сектора
+= everyone who made it to the sector
+Спасибо, что играл.
+= Thanks for playing.
+TWILIGHT продолжает работу.
+= TWILIGHT continues operation.
+
+# --- Сектор Velora ---
+ (прочитан)
+=  (read)
+ · новый
+=  · new
+[E] Терминал {}{}
+= [E] Terminal {}{}
+[E] Лифт наверх
+= [E] Elevator up
+[E] Достать нуба
+= [E] Take a noob
+[E] Спуститься в технический сектор
+= [E] Go down to the technical sector
+Люк заперт. Красная лампа горит
+= The hatch is locked. The red lamp is on
+Ты достал нуба из ящика
+= You took a noob out of the crate
+Люк в главном корпусе Velora открыт
+= The hatch in the Velora main building is open
+Технический сектор Velora
+= Velora Technical Sector
+≈ {} дн.
+= ≈ {} days
+≈ {} ч
+= ≈ {} h
+
+# --- Обзор мира от Бретта (построчно) ---
+>> ВХОДЯЩЕЕ: БРЕТТ (неофициально)
+= >> INCOMING: BRETT (unofficial)
+Эй, player_1! Освальд говорит, что ты всё равно ничего не изменишь.
+= Hey, player_1! Oswald says you won't change anything anyway.
+А я говорю: посмотри, сколько ты тут наворотил.
+= And I say: look how much stuff you've done here.
+МИР ........ {}
+= WORLD ...... {}
+без имени
+= unnamed
+ВРЕМЯ ...... снаружи {}, в TWILIGHT {}
+= TIME ....... outside {}, in TWILIGHT {}
+МИНЕРАЛЫ ... {} из {}
+= MINERALS ... {} of {}
+РЫБЫ ....... {} из {}
+= FISH ....... {} of {}
+ЛАРБАДОР ... {} из {} клеток
+= LARBADOR ... {} of {} cells
+ПОСТРОЙКИ .. ни одного блока. Жил в беседке? Уважаю.
+= BUILDINGS .. not a single block. Lived in the gazebo? Respect.
+ПОСТРОЙКИ .. {} блоков: {}
+= BUILDINGS .. {} blocks: {}
+СТАНЦИИ .... {}
+= STATIONS ... {}
+[ любая клавиша — продолжить ]
+= [ any key — continue ]
+КПК  //  ORION-9  //  ЛИЧНЫЙ ЖУРНАЛ: ОСВАЛЬД  //  ДОСТУП ЗАКРЫТ
+= PDA  //  ORION-9  //  PERSONAL LOG: OSWALD  //  ACCESS RESTRICTED
+[ЛКМ / Esc / E] — закрыть
+= [LMB / Esc / E] — close
+
+# --- Субтитры ---
+Прыжок
+= Jump
+Приземление
+= Landing
+Удар по камню
+= Stone hit
+Удар по дереву
+= Wood hit
+Копание земли
+= Digging
+Шорох травы
+= Grass rustles
+Предмет подобран
+= Item picked up
+Урон
+= Damage
+Удар о землю
+= Thud
+Урчит живот
+= Stomach growls
+Не хватает воздуха
+= Out of breath
+Всплеск
+= Splash
+Плеск воды
+= Water splashes
+Звякнул кристалл
+= Crystal clinks
+Стукнул кристалл
+= Crystal knocks
+Грохнул кристалл
+= Crystal crashes
+Обвал
+= Cave-in
+Шелест листвы
+= Leaves rustle
+Заброс удочки
+= Rod cast
+Трещит катушка
+= Reel clicks
+Лифт остановился
+= Elevator stops
+Удар таранной рыбы
+= Ram fish hits
+Упала руда
+= Ore drops
+Кричат птицы
+= Birds call
+Рыба клюёт
+= Fish bites
+Предмет выброшен
+= Item dropped
+Предмет упал в воду
+= Item falls in water
+Печать КПК
+= PDA typing
+Игла на пластинке
+= Needle on record
+Дверь открылась
+= Door opens
+Дверь закрылась
+= Door closes
+Стукнул люк
+= Hatch bangs
+Кевин зарылся в песок
+= Kevin burrows into sand
+Жуткий шум
+= Eerie noise
+Порыв ветра
+= Wind gust
+Жужжит пчела
+= Bee buzzes
+Укус пчелы
+= Bee sting
+Шаги
+= Footsteps
+Сундук открылся
+= Chest opens
+Стук молотка
+= Hammer taps
+Качнулся фонарь
+= Lantern sways
+Плюх
+= Plop
+
+# --- Тур по инвентарю ---
+Здоровье, голод и кислород
+= Health, hunger and oxygen
+Сердце — здоровье. Рядом голод и кислород. Ешь, чтобы не голодать, и не сиди слишком долго под водой.
+= The heart is health. Next to it are hunger and oxygen. Eat so you don't starve, and don't stay underwater too long.
+Деньги
+= Money
+Руды можно продать в торговом автомате. Цены плавают, а на деньги там же покупаются бусты.
+= You can sell ores at the vending machine. Prices float, and you buy boosts there with the money.
+M — большая карта.
+= M — big map.
+Всё, что ты несёшь. Перетаскивай мышью, «Сортировать» наведёт порядок. Справа — крафт.
+= Everything you carry. Drag with the mouse, “Sort” tidies up. Crafting is on the right.
+Сюда записывается каждая рыба, которую ты поймал. Вкладки — места, где она водится.
+= Every fish you catch is recorded here. The tabs are the places where it lives.
+Бестиарий минералов
+= Mineral Bestiary
+Каждый минерал, который ты добыл. Собери 80 % — и откроется рецепт Облучателя.
+= Every mineral you've mined. Collect 80 % and the Irradiator recipe unlocks.
+Слесарский стол
+= Carpentry Table
+Показывает и прячет окно крафта.
+= Shows and hides the crafting window.
+Все рецепты. Рецепт открывается, когда у тебя хоть раз были все его материалы.
+= All recipes. A recipe unlocks once you've had all its materials at least once.
+Главная цель игры. Первый ряд открывают найденные минералы, остальное — реакции в Облучателе. Заполни её целиком.
+= The main goal of the game. The first row is unlocked by minerals you find, the rest by reactions in the Irradiator. Fill it completely.
+Заметки и сообщения от Бретта и Освальда. Зелёная точка — есть непрочитанное.
+= Notes and messages from Brett and Oswald. A green dot means something's unread.
+Разделы КПК
+= PDA sections
+Заметки — подсказки по игре. Лор — история этого места. Сообщения — письма от Бретта и Освальда.
+= Notes — game tips. Lore — the history of this place. Messages — letters from Brett and Oswald.
+Записи
+= Entries
+Новые записи приходят по ходу игры: за находки, минералы и рыбу. Звёздочка — ещё не прочитано. Колесо мыши листает.
+= New entries arrive as you play: for finds, minerals and fish. A star means unread. The mouse wheel scrolls.
+Текст записи
+= Entry text
+Нажми на запись в списке — её текст появится здесь.
+= Click an entry in the list — its text appears here.
+Закрывает КПК. Загляни сюда первым делом: сообщения уже ждут.
+= Closes the PDA. Look here first: messages are already waiting.
+Открой инвентарь
+= Open your inventory
+Нажми E.
+= Press E.
+Открой КПК
+= Open the PDA
+Нажми на кнопку КПК — она обведена.
+= Click the PDA button — it's outlined.
+Закрой инвентарь
+= Close your inventory
+Сначала досмотрим экран. Нажми E.
+= First let's finish this screen. Press E.
+   пропуск {}%
+=    skipping {}%
+   держи Esc — пропустить
+=    hold Esc — skip
+   Пробел, Enter, Esc →   (держи — пропустить)
+=    Space, Enter, Esc →   (hold — skip)
+
+# --- Терминалы технического сектора ---
+Колесо мыши — листать.\nЛКМ по тексту — показать сразу.
+= Mouse wheel — scroll.\nLMB on the text — show it all at once.
+Колесо мыши — листать.
+= Mouse wheel — scroll.
+ЛКМ по тексту — показать сразу.
+= LMB on the text — show it all at once.
+Лифтовая
+= Elevator Room
+ПРОЕКТ TWILIGHT
+= PROJECT TWILIGHT
+КОРПОРАЦИЯ VELORA
+= VELORA CORPORATION
+ИССЛЕДОВАТЕЛЬСКОЕ ПОДРАЗДЕЛЕНИЕ ORION-9
+= ORION-9 RESEARCH DIVISION
+ПРОЕКТ: TWILIGHT
+= PROJECT: TWILIGHT
+СТАТУС: АКТИВЕН
+= STATUS: ACTIVE
+СРЕДА: KEPLER
+= ENVIRONMENT: KEPLER
+КУРАТОР: ORION-9
+= SUPERVISOR: ORION-9
+TWILIGHT — контролируемая симуляционная среда, разработанная для проведения долгосрочных минералогических исследований и испытаний ресурсов.
+= TWILIGHT is a controlled simulation environment designed for long-term mineralogical research and resource testing.
+Все процессы окружающей среды моделируются в пределах установленного сектора.
+= All environmental processes are simulated within the designated sector.
+СООТНОШЕНИЕ ВРЕМЕНИ:
+= TIME RATIO:
+1 час во внешнем мире = 6,5 дней внутри симуляции.
+= 1 hour in the outside world = 6.5 days inside the simulation.
+Несанкционированный доступ к административным системам симуляции запрещён.
+= Unauthorized access to the simulation's administrative systems is prohibited.
+Главный зал
+= Main Hall
+РЕЕСТР ТЕСТИРОВЩИКОВ
+= TESTER REGISTRY
+ВНУТРЕННЯЯ БАЗА ДАННЫХ ПЕРСОНАЛА
+= INTERNAL PERSONNEL DATABASE
+ID ТЕСТИРОВЩИКА: PLAYER_0
+= TESTER ID: PLAYER_0
+КЛАССИФИКАЦИЯ: ПРЕДЫДУЩИЙ ТЕСТИРОВЩИК
+= CLASSIFICATION: PREVIOUS TESTER
+ТЕКУЩЕЕ МЕСТОПОЛОЖЕНИЕ: СЕКТОР 7
+= CURRENT LOCATION: SECTOR 7
+ЗАПОЛНЕНИЕ МИНЕРАЛОГИЧЕСКОЙ ТАБЛИЦЫ: ПОЧТИ ЗАВЕРШЕНО.
+= MINERALOGICAL TABLE COMPLETION: NEARLY COMPLETE.
+PLAYER_0 был назначен на программу испытаний TWILIGHT до начала текущего цикла тестирования.
+= PLAYER_0 was assigned to the TWILIGHT test program before the current testing cycle began.
+Профиль тестировщика остаётся активным.
+= The tester profile remains active.
+Дополнительная информация ограничена уровнем доступа.
+= Further information is restricted by access level.
+Серверная
+= Server Room
+ОТЧЁТ ПО СЕКТОРУ 7
+= SECTOR 7 REPORT
+ВНУТРЕННИЙ ОТЧЁТ VELORA
+= VELORA INTERNAL REPORT
+ОГРАНИЧЕННЫЙ ДОСТУП
+= RESTRICTED ACCESS
+ОБЪЕКТ: PLAYER_0
+= SUBJECT: PLAYER_0
+МЕСТОПОЛОЖЕНИЕ: СЕКТОР 7
+= LOCATION: SECTOR 7
+В профиле предыдущего тестировщика обнаружена аномалия.
+= An anomaly has been detected in the previous tester's profile.
+Профиль продолжает повторять одну и ту же последовательность событий.
+= The profile keeps repeating the same sequence of events.
+Стандартные процедуры завершения не устранили проблему.
+= Standard termination procedures did not resolve the issue.
+Профиль остаётся активным.
+= The profile remains active.
+Дополнительные сведения отсутствуют на данном уровне доступа.
+= No further details are available at this access level.
+Генераторная
+= Generator Room
+ОТДЕЛ МИНЕРАЛОГИЧЕСКИХ ИССЛЕДОВАНИЙ
+= MINERALOGICAL RESEARCH DEPARTMENT
+ЦЕЛЬ: ЗАПОЛНЕНИЕ ТАБЛИЦЫ ЛАРБАДОРА.
+= OBJECTIVE: COMPLETE THE LARBADOR TABLE.
+Текущий цикл испытаний предусматривает обнаружение и регистрацию всех предусмотренных образцов минералов.
+= The current test cycle requires the discovery and registration of all designated mineral samples.
+Таблица является основным показателем успешного завершения эксперимента TWILIGHT.
+= The table is the primary indicator of the successful completion of the TWILIGHT experiment.
+ВАЖНО:
+= IMPORTANT:
+Заполнение таблицы не гарантирует освобождение тестировщика.
+= Completing the table does not guarantee the tester's release.
+Архив
+= Archive
+КРАЙНИЙ СРОК ПРОЕКТА
+= PROJECT DEADLINE
+СТАТУС ПРОЕКТА: КРИТИЧЕСКИЙ
+= PROJECT STATUS: CRITICAL
+TWILIGHT приближается к установленному сроку завершения.
+= TWILIGHT is approaching its set completion deadline.
+Таблица Ларбадора должна быть заполнена до наступления крайнего срока.
+= The Larbador table must be completed before the deadline.
+В случае невыполнения поставленной цели симуляция будет направлена на удаление.
+= If the objective is not met, the simulation will be scheduled for deletion.
+Все активные профили тестировщиков будут затронуты.
+= All active tester profiles will be affected.
+Решение окончательное.
+= The decision is final.
+Склеп
+= Crypt
+ЗАКРЫТЫЙ АРХИВ
+= SEALED ARCHIVE
+УРОВЕНЬ ДОСТУПА: НЕИЗВЕСТЕН
+= ACCESS LEVEL: UNKNOWN
+АРХИВ: PLAYER_0
+= ARCHIVE: PLAYER_0
+СТАТУС: ЧАСТИЧНО ВОССТАНОВЛЕН
+= STATUS: PARTIALLY RECOVERED
+Некоторые записи предыдущего цикла испытаний остаются недоступными.
+= Some records from the previous test cycle remain inaccessible.
+Имеющейся информации недостаточно для восстановления полной последовательности произошедших событий.
+= The available information is not enough to reconstruct the full sequence of events.
+Обнаружена одна восстановленная запись из КПК:
+= One recovered PDA entry found:
+«Не верь, что заполненная таблица = выход».
+= “Don't believe that a full table = a way out.”
+КОНЕЦ ВОССТАНОВЛЕННЫХ ДАННЫХ.
+= END OF RECOVERED DATA.
+Склад корпуса
+= Building Storage
+АРХИВ НОВОСТЕЙ
+= NEWS ARCHIVE
+ВЫПУСК № 1842
+= EPISODE No. 1842
+КАТЕГОРИЯ: НАУКА И ТЕХНОЛОГИИ
+= CATEGORY: SCIENCE AND TECHNOLOGY
+ДАТА: [ДАННЫЕ ПОВРЕЖДЕНЫ]
+= DATE: [DATA CORRUPTED]
+СТАТУС: АРХИВНАЯ ЗАПИСЬ
+= STATUS: ARCHIVED RECORDING
+[ВЕДУЩИЙ]
+= [ANCHOR]
+Добрый вечер. Главная новость сегодняшнего выпуска — объявление о начале совместного исследовательского проекта Flooded Outskirts.
+= Good evening. Tonight's top story is the announcement of the joint research project Flooded Outskirts.
+Корпорации Velora, Potato Exploration Studio и NASA-5 подтвердили сотрудничество в рамках создания новой исследовательской среды.
+= Velora, Potato Exploration Studio and NASA-5 have confirmed their partnership to create a new research environment.
+[РЕПОРТЁР]
+= [REPORTER]
+Согласно опубликованной информации, проект предусматривает создание цифровой копии целой океанической планеты в масштабе один к одному.
+= According to published information, the project involves creating a one-to-one digital copy of an entire ocean planet.
+Главная задача экспедиции — исследование Мирового океана и достижение полного картографирования его подводных территорий.
+= The expedition's main goal is to explore the world ocean and fully map its underwater territories.
+Особое внимание будет уделено глубоководным разломам, затопленным пещерам и подводным тоннелям.
+= Special attention will be paid to deep-sea rifts, flooded caves and underwater tunnels.
+Для работы в труднодоступных областях планируется использовать специализированное оборудование, включая гидравлический инструмент Pressure Hammer.
+= Specialized equipment, including the Pressure Hammer hydraulic tool, will be used to work in hard-to-reach areas.
+Представители Potato Exploration Studio заявили, что проект откроет новые возможности для изучения океанических экосистем и ранее недоступных подводных территорий.
+= Potato Exploration Studio representatives said the project will open new opportunities to study ocean ecosystems and previously inaccessible underwater territories.
+Представители Velora пока не прокомментировали техническую основу новой симуляции.
+= Velora representatives have not yet commented on the technical basis of the new simulation.
+Запуск исследовательской программы ожидается в ближайшее время.
+= The research program is expected to launch soon.
+На этом сегодняшний выпуск завершён.
+= That concludes tonight's broadcast.
+[КОНЕЦ ТРАНСЛЯЦИИ]
+= [END OF BROADCAST]
+СОХРАНЕНИЕ ЗАПИСИ ЗАВЕРШЕНО.
+= RECORDING SAVED.
+МЕСТО: {}
+= LOCATION: {}
+СТАТУС: ПРОЧИТАН
+= STATUS: READ
+ТЕРМИНАЛЫ СЕКТОРА: {}/{}
+= SECTOR TERMINALS: {}/{}
+
+Карта
+= Map
+  #{} {}{} — {} мс
+=   #{} {}{} — {} ms
+
+# --- Журнал Освальда (secret.rs STORY, построчно) ---
+Если ты это читаешь, player_1, значит Бретт опять забыл закрыть порт.
+= If you're reading this, player_1, then Brett forgot to close the port again.
+TWILIGHT строили не ради минералов. Таблица Ларбадора — ключ к отчёту ORION-9, а не к выходу.
+= TWILIGHT wasn't built for the minerals. The Larbador table is the key to the ORION-9 report, not to the exit.
+Час снаружи — шесть с половиной дней здесь. Ты пробыл в симуляции дольше, чем думаешь.
+= An hour outside is six and a half days in here. You've been in the simulation longer than you think.
+player_0 почти закончил таблицу. Его профиль до сих пор ходит по кругу в секторе 7. Velora решила, что так полезнее.
+= player_0 almost finished the table. His profile is still walking in circles in sector 7. Velora decided that's more useful.
+Кевин — не наша идея. Маролодис ошибся в одной строке, и под Дюнами завелось то, что нельзя удалить, не удалив всё остальное.
+= Kevin wasn't our idea. Marolodis made a mistake in one line, and something took root under the Dunes that can't be deleted without deleting everything else.
+После эксперимента TWILIGHT сотрут. Я просил отсрочку. Мне ответили: «данные важнее тестера».
+= After the experiment TWILIGHT will be erased. I asked for a delay. They told me: “the data matters more than the tester”.
+Я не знаю, где ты сейчас. Статус: UNKNOWN. Но если ты ещё здесь —
+= I don't know where you are now. Status: UNKNOWN. But if you're still here —
+не верь, что заполненная таблица = выход.
+= don't believe that a full table = a way out.
+— О.
+= — O.
+Мир никуда не денется, пока его не сотрут. Гуляй. Камеры я выключу.
+= The world isn't going anywhere until they erase it. Go for a walk. I'll turn off the cameras.
+
+ОТ: {}
+= FROM: {}

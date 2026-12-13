@@ -1,11 +1,15 @@
 //! Команды чата: список, разбор аргументов и подсказки. Здесь только чистые функции, выполняет `chat`.
+//!
+//! В сети команды с правами выполняет не сам игрок, а хост (`net::ops`): он проверяет права оператора,
+//! раскрывает выбор игроков (`resolve`) и раздаёт команду тем, к кому она относится, с `@s` вместо игрока.
+//! Ник с пробелами в команде пишется через `_` (`nick_word`).
 
 use crate::inventory::Item;
 use crate::rules::Mode;
 use crate::sky::{CYCLE_SECS, DAY_SECS, NIGHT_SECS};
 use bevy::prelude::Vec3;
 
-/// Имя игрока: пока он в мире один.
+/// Старое имя игрока в одиночной игре: по-прежнему означает «я».
 pub const PLAYER: &str = "Player";
 
 pub struct Command {
@@ -35,8 +39,11 @@ const fn later(name: &'static str, args: &'static str, help: &'static str) -> Co
 pub const COMMANDS: &[Command] = &[
     later("ban", "<player>", "забанить"),
     free("clear", "", "очистить чат"),
+    cmd("console", "<player|general>", "кто видит команды операторов: только автор или все"),
+    cmd("deop", "<player>", "снять права оператора"),
     cmd("effect", "<give|clear> <player> [effect] [seconds]", "наложить или снять эффект"),
-    cmd("gamemode", "<mode>", "режим игры"),
+    cmd("gamemode", "<mode> [player]", "режим игры"),
+    cmd("gamerule", "[rule] [value]", "правила мира: без имени — все, с именем — значение"),
     cmd("give", "<player> <item> [count]", "выдать предмет"),
     free("help", "", "список команд"),
     free("join", "<адрес>", "подключиться к миру по сети"),
@@ -46,6 +53,7 @@ pub const COMMANDS: &[Command] = &[
     free("leave", "", "отключиться от сети"),
     cmd("locate", "<biome|structure> <name>", "найти биом или постройку"),
     free("net", "", "сеть и игроки с задержкой"),
+    cmd("op", "<player>", "выдать права оператора (команды в сетевой игре)"),
     cmd("place", "<structure> [variant]", "поставить постройку перед собой"),
     free("pos", "", "где я"),
     free("seed", "", "зерно мира"),
@@ -71,19 +79,118 @@ pub const TIMES: &[(&str, f32)] = &[
 pub const MODES: &[(&str, Mode)] = &[("creative", Mode::Creative), ("survival", Mode::Survival), ("hardcore", Mode::Hardcore), ("player_0", Mode::Spectator)];
 
 const WEATHER: &[&str] = &["clear", "rain", "thunder", "snowfall", "aurora", "meteor_rain", "foggy"];
-const PLAYERS: &[&str] = &[PLAYER, "@s", "@p", "@a", "@r"];
-const TARGETS: &[&str] = &[PLAYER, "@s", "@p", "@a", "@r", "@e"];
+
+/// Выбор игроков вместо ника и что он значит (видно в подсказках).
+pub const SELECTORS: &[(&str, &str)] = &[
+    ("@s", "ты сам"),
+    ("@p", "ближайший другой игрок (один в мире — ты)"),
+    ("@a", "все игроки"),
+    ("@e", "все игроки (существа командами не выбираются)"),
+    ("@r", "случайный игрок"),
+];
 
 pub fn find(name: &str) -> Option<&'static Command> {
     COMMANDS.iter().find(|c| c.name.eq_ignore_ascii_case(name))
 }
 
+/// Где команда выполняется в сетевой игре.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Scope {
+    /// У себя, без прав: /help, /pos, /lan…
+    Local,
+    /// Права операторов: решает хост (и без сети — свой мир).
+    Admin,
+    /// Общее для мира (время): выполняет хост.
+    Host,
+    /// Про игроков (`target_arg`): хост раздаёт каждому выбранному.
+    Players,
+    /// Остальное с правами: выполняет тот, кто ввёл, когда хост разрешил.
+    Sender,
+}
+
+pub fn scope(name: &str) -> Scope {
+    match name.to_lowercase().as_str() {
+        "op" | "deop" | "console" | "gamerule" => Scope::Admin,
+        "time" | "tick" | "speed" | "weather" => Scope::Host,
+        "give" | "effect" | "gamemode" | "tp" => Scope::Players,
+        n if find(n).is_some_and(|c| c.free) => Scope::Local,
+        _ => Scope::Sender,
+    }
+}
+
+/// Номер аргумента с игроком (`/tp` разбирает `net::ops` сам). `None` — команда только про себя.
+pub fn target_arg(name: &str, args: &[&str]) -> Option<usize> {
+    match name.to_lowercase().as_str() {
+        "give" => Some(0),
+        "effect" => Some(1),
+        "gamemode" if args.len() >= 2 => Some(1),
+        _ => None,
+    }
+}
+
 // ---------- разбор ----------
 
-/// Кому: пока любой выбор, в который попадает игрок, — это он сам.
+/// Ник в команде: пробелы — `_`, иначе слова разъедутся по аргументам.
+pub fn nick_word(nick: &str) -> String {
+    nick.replace(' ', "_")
+}
+
+/// Слово команды называет этого игрока (без учёта регистра, `_` вместо пробелов).
+pub fn same_nick(word: &str, nick: &str) -> bool {
+    nick_word(nick).to_lowercase() == word.to_lowercase()
+}
+
+/// Выбор вида `@x` из списка или ошибка.
+pub fn selector(t: &str) -> Result<&'static str, String> {
+    SELECTORS.iter().find(|s| s.0.eq_ignore_ascii_case(t)).map(|s| s.0).ok_or_else(|| format!("Неизвестный выбор игроков: {t}. Можно: @s, @p, @a, @e, @r"))
+}
+
+/// Кому, когда команда выполняется у себя: выбор, свой ник или старое `Player` — это сам игрок.
+/// Других игроков сюда не приводят: в сети хост заменяет их на `@s` у каждого выбранного.
 pub fn target(t: &str) -> Result<(), String> {
-    let ok = TARGETS.iter().any(|p| p.eq_ignore_ascii_case(t));
-    if ok { Ok(()) } else { Err(format!("Игрок не найден: {t}")) }
+    if t.starts_with('@') {
+        return selector(t).map(|_| ());
+    }
+    if t.eq_ignore_ascii_case(PLAYER) || same_nick(t, &crate::net::my_nick()) { Ok(()) } else { Err(format!("Игрок не найден: {t}")) }
+}
+
+/// Игрок в мире для `resolve`: номер, ник и где он (если известно).
+#[derive(Clone, Debug)]
+pub struct Someone {
+    pub id: u32,
+    pub nick: String,
+    pub at: Option<Vec3>,
+}
+
+/// Кого выбирает слово `t` для игрока `me` (хост, по всем игрокам `all`). `roll` — для `@r`.
+/// Ник не путается с выбором: выбор всегда начинается с `@`, а `@` в нике не бывает слова целиком.
+pub fn resolve(t: &str, me: u32, all: &[Someone], roll: u64) -> Result<Vec<u32>, String> {
+    if !t.starts_with('@') {
+        return all.iter().find(|p| same_nick(t, &p.nick)).map(|p| vec![p.id]).ok_or_else(|| format!("Игрока нет в мире: {t}"));
+    }
+    match selector(t)? {
+        "@s" => Ok(vec![me]),
+        "@a" | "@e" => {
+            let ids: Vec<u32> = all.iter().map(|p| p.id).collect();
+            if ids.is_empty() { Err("В мире нет игроков".into()) } else { Ok(ids) }
+        }
+        "@r" if !all.is_empty() => Ok(vec![all[(roll % all.len() as u64) as usize].id]),
+        "@r" => Err("В мире нет игроков".into()),
+        _ => {
+            // @p: ближайший другой; один в мире — сам.
+            let others: Vec<&Someone> = all.iter().filter(|p| p.id != me).collect();
+            if others.is_empty() {
+                return Ok(vec![me]);
+            }
+            let here = all.iter().find(|p| p.id == me).and_then(|p| p.at).ok_or("Неизвестно, где ты: ближайшего не найти")?;
+            others
+                .iter()
+                .filter_map(|p| Some((p.id, p.at?.distance_squared(here))))
+                .min_by(|a, b| a.1.total_cmp(&b.1))
+                .map(|(id, _)| vec![id])
+                .ok_or_else(|| "Другие игроки ещё не появились в мире".into())
+        }
+    }
 }
 
 /// `/give <кому> <предмет> [сколько]`.
@@ -101,8 +208,16 @@ pub fn give(args: &[&str]) -> Result<(Item, u32), String> {
     }
 }
 
+/// `/gamemode <режим> [кто]`.
 pub fn gamemode(args: &[&str]) -> Result<Mode, String> {
-    let [m] = args else { return Err(usage("gamemode")) };
+    let m = match args {
+        [m] => m,
+        [m, who] => {
+            target(who)?;
+            m
+        }
+        _ => return Err(usage("gamemode")),
+    };
     MODES.iter().find(|x| x.0.eq_ignore_ascii_case(m)).map(|x| x.1).ok_or_else(|| format!("Неизвестный режим: {m}"))
 }
 
@@ -247,41 +362,72 @@ pub fn usage(name: &str) -> String {
 
 // ---------- подсказки ----------
 
+/// Подсказка: что вставить и пояснение (у выбора игроков).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Hint {
+    pub text: String,
+    pub note: &'static str,
+}
+
+impl From<&str> for Hint {
+    fn from(s: &str) -> Self {
+        Hint { text: s.to_string(), note: "" }
+    }
+}
+
+/// Игроки для подсказок: ники тех, кто сейчас в мире, потом выбор с пояснениями.
+fn who(nicks: &[String]) -> Vec<Hint> {
+    let names = nicks.iter().map(|n| Hint { text: nick_word(n), note: "" });
+    names.chain(SELECTORS.iter().map(|(s, note)| Hint { text: s.to_string(), note })).collect()
+}
+
+/// Слово — игрок: ник из списка, выбор или старое `Player`.
+fn is_who(w: &str, nicks: &[String]) -> bool {
+    w.starts_with('@') || w.eq_ignore_ascii_case(PLAYER) || nicks.iter().any(|n| same_nick(w, n))
+}
+
 /// Что можно написать следующим словом.
-fn options(name: &str, prev: &[&str]) -> Vec<&'static str> {
-    let list = |l: &[&'static str]| l.to_vec();
+fn options(name: &str, prev: &[&str], nicks: &[String]) -> Vec<Hint> {
+    let plain = |v: Vec<&str>| -> Vec<Hint> { v.into_iter().map(Hint::from).collect() };
+    let list = |l: &[&str]| -> Vec<Hint> { l.iter().copied().map(Hint::from).collect() };
     match (name, prev) {
-        ("give", []) => list(TARGETS),
-        ("give", [_]) => Item::all().into_iter().map(Item::id).collect(),
+        ("give", []) => who(nicks),
+        ("give", [_]) => plain(Item::all().into_iter().map(Item::id).collect()),
         ("give", [_, _]) => list(&["1", "16", "64", "128"]),
-        ("gamemode", []) => MODES.iter().map(|m| m.0).collect(),
+        ("gamemode", []) => plain(MODES.iter().map(|m| m.0).collect()),
+        ("gamemode", [_]) => who(nicks),
+        ("op" | "deop", []) => who(nicks),
+        ("console", []) => list(&["player", "general"]),
+        ("gamerule", []) => crate::rules::GAMERULES.iter().map(|(n, note)| Hint { text: n.to_string(), note }).collect(),
+        ("gamerule", [rule]) => list(crate::rules::rule_values(rule)),
         ("time", []) => list(&["set", "query"]),
-        ("time", ["set"]) => TIMES.iter().map(|t| t.0).collect(),
+        ("time", ["set"]) => plain(TIMES.iter().map(|t| t.0).collect()),
         ("tick", []) => list(&["run", "step", "freeze", "unfreeze"]),
         ("tick", ["run"]) => list(&["1d", "2d", "30sec"]),
         ("tick", ["step"]) => list(&["1d", "2d", "3d"]),
         ("weather", []) => list(WEATHER),
         ("summon", []) => list(&["nugget", "living"]),
-        ("summon", ["nugget"]) => crate::camp::ore::Mineral::ALL.into_iter().map(|m| m.id()).collect(),
-        ("summon", ["living"]) => crate::critters::SUMMON_NAMES
-            .into_iter()
-            .chain(crate::fishing::species::Species::ALL.into_iter().map(|s| s.info().id))
-            .chain(["ram"])
-            .collect(),
+        ("summon", ["nugget"]) => plain(crate::camp::ore::Mineral::ALL.into_iter().map(|m| m.id()).collect()),
+        ("summon", ["living"]) => plain(
+            crate::critters::SUMMON_NAMES
+                .into_iter()
+                .chain(crate::fishing::species::Species::ALL.into_iter().map(|s| s.info().id))
+                .chain(["ram"])
+                .collect(),
+        ),
         ("locate", []) => list(&["biome", "structure"]),
         ("locate", ["biome"]) => list(crate::locate::BIOMES),
         ("locate", ["structure"]) => list(crate::locate::STRUCTURES),
         ("effect", []) => list(&["give", "clear"]),
-        ("effect", [_]) => list(PLAYERS),
+        ("effect", [_]) => who(nicks),
         ("effect", [_, _]) => list(crate::effects::EFFECT_IDS),
         ("effect", ["give", _, _]) => list(&["30", "60", "300"]),
-        ("place", []) => crate::structures::sites::Kind::ALL.into_iter().map(|k| k.id()).chain(["workbench", "furnace"]).collect(),
+        ("place", []) => plain(crate::structures::sites::Kind::ALL.into_iter().map(|k| k.id()).chain(["workbench", "furnace"]).collect()),
         ("place", ["abandoned_mine"]) => list(&["1", "2"]),
         ("locate", ["structure", "abandoned_mine"]) => list(&["1", "2"]),
-        ("kick" | "ban", []) => list(PLAYERS),
-        ("kill", []) => list(TARGETS),
-        ("tp", []) => [PLAYERS, &["~ ~ ~"]].concat(),
-        ("tp", [who]) if target(who).is_ok() => [&["~ ~ ~"], PLAYERS].concat(),
+        ("kick" | "ban" | "kill", []) => who(nicks),
+        ("tp", []) => [who(nicks), list(&["~ ~ ~"])].concat(),
+        ("tp", [w]) if is_who(w, nicks) => [list(&["~ ~ ~"]), who(nicks)].concat(),
         _ => vec![],
     }
 }
@@ -290,27 +436,28 @@ fn options(name: &str, prev: &[&str]) -> Vec<&'static str> {
 pub struct Hints {
     /// С какого байта строки заменять.
     pub from: usize,
-    pub list: Vec<&'static str>,
+    pub list: Vec<Hint>,
 }
 
 /// Подсказки для последнего слова строки `/...`. Сначала те, что начинаются так же, потом с ним внутри.
-pub fn hints(input: &str) -> Hints {
+/// `nicks` — кто сейчас в мире (в одиночной игре — свой ник).
+pub fn hints(input: &str, nicks: &[String]) -> Hints {
     let Some(body) = input.strip_prefix('/') else {
         return Hints::default();
     };
     let from = input.rfind(' ').map_or(1, |i| i + 1);
     let word = input[from..].to_lowercase();
-    let all = if from == 1 {
-        COMMANDS.iter().map(|c| c.name).collect()
+    let all: Vec<Hint> = if from == 1 {
+        COMMANDS.iter().map(|c| Hint::from(c.name)).collect()
     } else {
         let mut prev = body[..from - 1].split_whitespace();
         let name = prev.next().unwrap_or_default().to_lowercase();
         let prev: Vec<String> = prev.map(str::to_lowercase).collect();
-        options(&name, &prev.iter().map(String::as_str).collect::<Vec<_>>())
+        options(&name, &prev.iter().map(String::as_str).collect::<Vec<_>>(), nicks)
     };
-    let low = |s: &str| s.to_lowercase();
-    let mut list: Vec<_> = all.iter().copied().filter(|s| low(s).starts_with(&word)).collect();
-    list.extend(all.iter().copied().filter(|s| !low(s).starts_with(&word) && low(s).contains(&word)));
+    let low = |h: &Hint| h.text.to_lowercase();
+    let (mut list, rest): (Vec<Hint>, Vec<Hint>) = all.into_iter().partition(|h| low(h).starts_with(&word));
+    list.extend(rest.into_iter().filter(|h| low(h).contains(&word)));
     Hints { from, list }
 }
 
@@ -378,19 +525,82 @@ mod tests {
         assert!(effect(&["give", "@s", "fly"]).is_err() && effect(&["give", "nobody", "speed"]).is_err() && effect(&["nausea"]).is_err());
     }
 
+    fn texts(h: &Hints) -> Vec<&str> {
+        h.list.iter().map(|h| h.text.as_str()).collect()
+    }
+
     #[test]
     fn hints_follow_the_words() {
-        let all = hints("/");
+        let me = ["Сергей".to_string()];
+        let all = hints("/", &me);
         assert_eq!((all.from, all.list.len()), (1, COMMANDS.len()));
-        assert_eq!(hints("/gi").list, ["give"]);
-        assert!(hints("/give ").list.contains(&"@s"));
-        assert_eq!(hints("/give @").list, ["@s", "@p", "@a", "@r", "@e"]);
-        let items = hints("/give @s tor");
-        assert_eq!((items.from, items.list[0]), (9, "torch"));
-        assert!(hints("/give @s fish").list.contains(&"cookedfish"));
-        assert_eq!(hints("/time set mid").list, ["midnight"]);
-        assert_eq!(hints("/tick step ").list, ["1d", "2d", "3d"]);
-        assert!(hints("/nosuch ").list.is_empty() && hints("привет").list.is_empty());
+        assert_eq!(texts(&hints("/gi", &me)), ["give"]);
+        assert!(texts(&hints("/give ", &me)).contains(&"@s"));
+        assert_eq!(texts(&hints("/give @", &me)), ["@s", "@p", "@a", "@e", "@r"]);
+        let items = hints("/give @s tor", &me);
+        assert_eq!((items.from, items.list[0].text.as_str()), (9, "torch"));
+        assert!(texts(&hints("/give @s fish", &me)).contains(&"cookedfish"));
+        assert_eq!(texts(&hints("/time set mid", &me)), ["midnight"]);
+        assert_eq!(texts(&hints("/tick step ", &me)), ["1d", "2d", "3d"]);
+        assert!(hints("/nosuch ", &me).list.is_empty() && hints("привет", &me).list.is_empty());
+    }
+
+    #[test]
+    fn hints_show_real_nicks_and_explain_selectors() {
+        let nicks = ["Bob".to_string(), "Ann Lee".to_string()];
+        let all = hints("/give ", &nicks);
+        let h = texts(&all);
+        assert_eq!(&h[..2], ["Bob", "Ann_Lee"], "ники тех, кто в мире, а не «Player»");
+        assert!(!h.contains(&PLAYER));
+        let p = hints("/give @p", &nicks);
+        assert!(p.list[0].note.contains("ближайший"), "у выбора есть пояснение");
+        assert_eq!(texts(&hints("/op b", &nicks)), ["Bob"]);
+        assert_eq!(texts(&hints("/tp ann_lee ", &nicks))[0], "~ ~ ~", "ник с пробелом узнаётся");
+        assert_eq!(texts(&hints("/console ", &nicks)), ["player", "general"]);
+        assert_eq!(texts(&hints("/gamerule fr", &nicks)), ["friendlyFire"]);
+        assert_eq!(texts(&hints("/gamerule friendlyfire ", &nicks)), ["true", "false"]);
+        // Ушёл — пропал из подсказок.
+        assert!(!texts(&hints("/give ", &nicks[..1])).contains(&"Ann_Lee"));
+    }
+
+    fn someone(id: u32, nick: &str, x: f32) -> Someone {
+        Someone { id, nick: nick.into(), at: Some(Vec3::new(x, 0.0, 0.0)) }
+    }
+
+    #[test]
+    fn selectors_resolve_on_the_host() {
+        let all = [someone(0, "Host", 0.0), someone(3, "Bob", 50.0), someone(5, "Ann Lee", 10.0)];
+        assert_eq!(resolve("@s", 3, &all, 0), Ok(vec![3]));
+        assert_eq!(resolve("@a", 3, &all, 0), Ok(vec![0, 3, 5]));
+        assert_eq!(resolve("@E", 3, &all, 0), Ok(vec![0, 3, 5]));
+        assert_eq!(resolve("@p", 0, &all, 0), Ok(vec![5]), "ближайший другой");
+        assert_eq!(resolve("@p", 3, &all, 0), Ok(vec![5]));
+        assert_eq!(resolve("@r", 0, &all, 4), Ok(vec![3]));
+        assert_eq!(resolve("bob", 0, &all, 0), Ok(vec![3]));
+        assert_eq!(resolve("ann_lee", 0, &all, 0), Ok(vec![5]));
+        assert!(resolve("Carl", 0, &all, 0).unwrap_err().contains("Carl"));
+        assert!(resolve("@x", 0, &all, 0).unwrap_err().contains("@x"));
+        // Один в мире: @p — сам. Пусто — понятная ошибка.
+        assert_eq!(resolve("@p", 0, &all[..1], 0), Ok(vec![0]));
+        assert!(resolve("@a", 0, &[], 0).is_err() && resolve("@r", 0, &[], 0).is_err());
+        // Другие есть, но ещё без положения.
+        let fresh = [someone(0, "Host", 0.0), Someone { id: 1, nick: "New".into(), at: None }];
+        assert!(resolve("@p", 0, &fresh, 0).is_err());
+    }
+
+    #[test]
+    fn scopes_and_target_args() {
+        assert_eq!(scope("OP"), Scope::Admin);
+        assert_eq!(scope("time"), Scope::Host);
+        assert_eq!(scope("give"), Scope::Players);
+        assert_eq!(scope("help"), Scope::Local);
+        assert_eq!(scope("summon"), Scope::Sender);
+        assert_eq!(scope("vein"), Scope::Sender, "отладочные — тоже с правами");
+        assert_eq!(target_arg("give", &["Bob", "wood"]), Some(0));
+        assert_eq!(target_arg("effect", &["give", "Bob", "speed"]), Some(1));
+        assert_eq!((target_arg("gamemode", &["creative"]), target_arg("gamemode", &["creative", "Bob"])), (None, Some(1)));
+        assert_eq!(gamemode(&["creative", "@s"]), Ok(Mode::Creative));
+        assert!(gamemode(&["creative", "@x"]).is_err());
     }
 
     #[test]

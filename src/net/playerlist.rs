@@ -166,7 +166,7 @@ fn show(
             b.spawn(Node { align_items: AlignItems::Center, column_gap: Val::Px(9.0), ..default() }).with_children(|r| {
                 spawn_head_icon(r, look_for(&row.nick).color(), 20.0);
                 let color = if row.me { Color::srgb(1.0, 0.95, 0.7) } else { Color::srgb(0.95, 0.95, 0.95) };
-                r.spawn((Node { flex_grow: 1.0, ..default() }, Text::new(row.nick.clone()), fonts.text(16.0), TextColor(color)));
+                r.spawn((Node { flex_grow: 1.0, ..default() }, Text::new(row.nick.clone()), fonts.text(16.0), TextColor(color), crate::lang::Verbatim));
                 if !row.tag.is_empty() {
                     r.spawn((Text::new(row.tag), fonts.text(12.0), TextColor(Color::srgb(0.6, 0.6, 0.65))));
                 }

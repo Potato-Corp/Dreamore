@@ -74,6 +74,8 @@ pub enum DamageCause {
     Hamster,
     /// Укус злой пчелы (`critters::bees`).
     Bee,
+    /// Удар другого игрока (`net::pvp`).
+    Player,
 }
 
 /// Урон игроку. `amount` = `f32::INFINITY` — убить сразу.

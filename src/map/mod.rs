@@ -309,9 +309,22 @@ fn gate(
             ButtonState::Released => i.keys.release(e.key_code),
         }
     }
+    // Клавиши, которые съела программа ввода (вьетнамский Telex, Unikey): их видит только свой хук
+    // (`os_keys`). Повтор уже известного нажатия ничего не меняет.
+    for (k, down) in crate::os_keys::drain() {
+        if down {
+            i.keys.press(k);
+            keys.press(k);
+        } else {
+            i.keys.release(k);
+            keys.release(k);
+        }
+    }
     if lost.read().count() > 0 {
         i.keys.release_all();
         i.mouse.release_all();
+        // И в игре: нажатие из очереди хука могло прийти уже после того, как Bevy всё отпустил.
+        keys.release_all();
     }
     for e in buttons.read() {
         match e.state {
@@ -340,6 +353,12 @@ fn gate(
         wheel.clear();
         return;
     }
+    // Страховка от залипания: клавиша, которую игра считает зажатой, а на самом деле её уже
+    // отпустили (`i.keys` — копия по настоящим событиям клавиатуры), отпускается.
+    let ghost: Vec<KeyCode> = keys.get_pressed().filter(|k| !i.keys.pressed(**k)).copied().collect();
+    for k in ghost {
+        keys.release(k);
+    }
     // Карту закрыли, а клавиша ещё зажата: её повторы игра не видит (Esc не откроет паузу).
     // Клавиши ходьбы продолжают работать без нового нажатия.
     let held: Vec<KeyCode> = i.swallow.drain().collect();
@@ -365,8 +384,9 @@ fn gate(
 }
 
 /// Смерть или уход с экрана игры закрывают карту.
-fn guard(screen: Res<Screen>, death: Res<DeathState>, mut ui: ResMut<MapUi>) {
-    if ui.busy() && (*screen != Screen::Playing || !death.alive()) {
+/// Инвентарь или панель лифта поверх карты тоже её закрывают: два окна сразу ввод делят плохо.
+fn guard(screen: Res<Screen>, death: Res<DeathState>, (inv, panel): (Res<InventoryUi>, Res<crate::camp::lift_panel::LiftPanel>), mut ui: ResMut<MapUi>) {
+    if ui.busy() && (*screen != Screen::Playing || !death.alive() || inv.open || panel.open) {
         ui.close();
     }
     if ui.just_opened {
@@ -393,6 +413,18 @@ fn hotkeys(
         return;
     }
     let k = &input.keys;
+    // Закрыть карту можно всегда, что бы ни было открыто ещё (инвентарь, панель лифта) и даже
+    // без игрока в мире: иначе карта оставалась открытой, а управление — заблокированным.
+    if ui.open {
+        if k.just_pressed(KeyCode::Escape) && ui.list {
+            ui.list = false;
+        } else if k.just_pressed(KeyCode::KeyM) || k.just_pressed(KeyCode::Escape) {
+            ui.close();
+        }
+        if !ui.open || inv.open || panel.open {
+            return;
+        }
+    }
     // Кнопки + и − работают и при открытом инвентаре.
     let mut zoom = 0;
     if let (Some(b), Some(c)) = (mini.buttons, input.cursor)
@@ -417,11 +449,7 @@ fn hotkeys(
         return;
     };
     if ui.open {
-        if k.just_pressed(KeyCode::Escape) && ui.list {
-            ui.list = false;
-        } else if k.just_pressed(KeyCode::KeyM) || k.just_pressed(KeyCode::Escape) {
-            ui.close();
-        }
+        // Закрытие уже разобрано выше.
     } else if k.just_pressed(KeyCode::KeyM) {
         ui.open = true;
         world.open_at(tf.translation);
@@ -830,5 +858,14 @@ mod tests {
         down(&mut app, KeyCode::Escape);
         app.update();
         assert!(app.world().resource::<ButtonInput<KeyCode>>().just_pressed(KeyCode::Escape));
+        // Залипшая клавиша: игра считает D зажатой, а настоящего нажатия не было — отпускается сама.
+        app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::KeyD);
+        app.update();
+        assert!(!live(&app, KeyCode::KeyD), "клавиша без настоящего нажатия не держится");
+        assert!(live(&app, KeyCode::KeyW), "настоящая зажатая W остаётся");
+        // Потеря фокуса отпускает всё и в игре, и в копии карты.
+        app.world_mut().write_message(KeyboardFocusLost);
+        app.update();
+        assert!(!live(&app, KeyCode::KeyW) && !app.world().resource::<MapInput>().keys.pressed(KeyCode::KeyW));
     }
 }

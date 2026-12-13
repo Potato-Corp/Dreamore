@@ -1,0 +1,1559 @@
+# en_world
+# Предметы, блоки, мир (этап 2).
+
+# --- Предметы: названия ---
+Кирка
+= Pickaxe
+Молот
+= Hammer
+Топор
+= Axe
+Коса
+= Scythe
+Лопата
+= Shovel
+Посох земли
+= Earth Staff
+Меч
+= Sword
+Удочка
+= Fishing Rod
+Корзина для рыбы
+= Fish Basket
+Древесина
+= Wood
+Камень
+= Stone
+Кленовая древесина
+= Maple Wood
+Чернит
+= Blackstone
+Трава
+= Grass
+Земля
+= Dirt
+Песок
+= Sand
+Верёвка
+= Rope
+Верстак
+= Workbench
+Печь
+= Furnace
+Стекло
+= Glass
+Каменный кирпич
+= Stone Brick
+Уголь
+= Coal
+Жареная рыба
+= Fried Fish
+Деревянная крепь
+= Wooden Support
+Железный слиток
+= Iron Ingot
+Золотой слиток
+= Gold Ingot
+Железный крюк
+= Iron Hook
+Золотой крюк
+= Gold Hook
+Пшеница
+= Wheat
+Хлеб
+= Bread
+Кремень
+= Flint
+Ламинария
+= Kelp
+Жемчужина
+= Pearl
+Монетка
+= Coin
+Нуб
+= Noob
+Картина в рамке
+= Framed Painting
+Кремнистая чешуя
+= Flinty Scale
+Панцирь улитки
+= Snail Shell
+Морковь
+= Carrot
+Картошка
+= Potato
+Печёная картошка
+= Baked Potato
+Ягоды
+= Berries
+Яблоко
+= Apple
+Ягодный пирог
+= Berry Pie
+Жёлудь
+= Acorn
+Жареные жёлуди
+= Roasted Acorns
+Бутылочка
+= Bottle
+Бутылочка с водой
+= Water Bottle
+Фонарь
+= Lantern
+Факел
+= Torch
+Бочка
+= Barrel
+Палатка
+= Tent
+Вагонетка
+= Minecart
+Вагонетка с сундуком
+= Chest Minecart
+Кровать
+= Bed
+Облучатель
+= Irradiator
+Шлак
+= Slag
+Торговый автомат
+= Vending Machine
+Проигрыватель
+= Record Player
+Элемент
+= Element
+кирка
+= pickaxe
+молот
+= hammer
+топор
+= axe
+коса
+= scythe
+меч
+= sword
+лопата
+= shovel
+удочка
+= fishing rod
+Элемент таблицы
+= Table element
+Трофей
+= Trophy
+Краситель
+= Dye
+Цветок
+= Flower
+Материал
+= Material
+Ресурс
+= Resource
+
+# --- Предметы: описания ---
+Разбивает камни (крестик на камне — двойной урон) и копает землю. G меняет форму ямы.
+= Breaks rocks (the cross on a rock deals double damage) and digs dirt. G changes the hole shape.
+Тяжёлый молот проходчика. В шахте пробивает ход 3×3 вперёд и сам ставит крепь из инвентаря каждые 3 м. Камни бьёт как кирка.
+= A heavy tunneler's hammer. In the mine it punches a 3×3 tunnel forward and places supports from your inventory every 3 m. Hits rocks like a pickaxe.
+Рубит пальмы. Бей в красный крестик на стволе — дерево падает быстрее и даёт больше древесины.
+= Chops palms. Hit the red cross on the trunk — the tree falls faster and gives more wood.
+Косит траву широким махом, собирает траву для верёвок и крафта.
+= Mows grass in a wide swing, gathers grass for rope and crafting.
+Копает землю и песок, как кирка, но только на поверхности.
+= Digs dirt and sand like a pickaxe, but only on the surface.
+Терраформинг: зажми ЛКМ — рельеф меняется под жёлтыми кольцами. Y — режим (поднять, опустить, выровнять, сгладить).
+= Terraforming: hold LMB — the ground changes under the yellow rings. Y — mode (raise, lower, flatten, smooth).
+Оружие. Траву тоже срезает, но коса справляется лучше.
+= A weapon. It cuts grass too, but the scythe does it better.
+ЛКМ — заброс. Дождись «!», подсеки и останови стрелку в зелёной зоне.
+= LMB — cast. Wait for “!”, hook it and stop the needle in the green zone.
+Поставь у воды (ПКМ): улов рядом сам попадает внутрь. E с рыбой в руке — положить.
+= Place it by the water (RMB): nearby catches go inside by themselves. E with a fish in hand — put it in.
+Древесина с пальм. Пойдёт на постройки и инструменты.
+= Wood from palms. Good for buildings and tools.
+Обломки камня. Пойдут на инструменты и стены.
+= Chunks of stone. Good for tools and walls.
+Древесина клёна из Янтарного Леса. Годится везде вместо обычной, на слесарном столе — кленовые бревно и доски.
+= Maple wood from the Amber Forest. Works anywhere instead of regular wood; at the carpentry table — maple logs and planks.
+Чёрный камень Янтарного Леса. Годится вместо камня, на слесарном столе — чернитовые блоки и кирпич.
+= Black stone of the Amber Forest. Works instead of stone; at the carpentry table — blackstone blocks and bricks.
+Пучок травы: из него плетут верёвки.
+= A bunch of grass: rope is woven from it.
+Земля из ям. Пригодится для терраформинга.
+= Dirt from holes. Handy for terraforming.
+Песок с пляжа и дна. Из него выйдет стекло.
+= Sand from the beach and the seabed. It makes glass.
+Сплетена из травы. Нужна для верстака, удочек и корзин.
+= Woven from grass. Needed for the workbench, rods and baskets.
+Поставь (ПКМ) и встань рядом: в окне крафта появятся рецепты посложнее. Забрать — ударить топором.
+= Place it (RMB) and stand nearby: harder recipes show up in the crafting window. To pick it up, hit it with an axe.
+Поставь (ПКМ) и встань рядом: плавит песок в стекло, камень в кирпич, жарит рыбу. Топливо — уголь или древесина. Забрать — ударить киркой.
+= Place it (RMB) and stand nearby: smelts sand into glass, stone into brick, fries fish. Fuel — coal or wood. To pick it up, hit it with a pickaxe.
+Переплавленный песок. Для окон и ламп.
+= Smelted sand. For windows and lamps.
+Обожжённый камень. Для крепких стен.
+= Fired stone. For sturdy walls.
+Пережжённая древесина. Хорошее топливо.
+= Burnt wood. Good fuel.
+Горячая и сытная. ПКМ — съесть: хорошо утоляет голод.
+= Hot and filling. RMB — eat: satisfies hunger well.
+Поставь (ПКМ) и открой на E: 18 клеток для вещей. Забрать — ударить топором (вещи выпадут).
+= Place it (RMB) and open with E: 18 slots for items. To pick it up, hit it with an axe (the items drop out).
+Ставится в шахте (ПКМ). Держит потолок на 2 клетки вокруг: без неё новый проход обвалится.
+= Placed in the mine (RMB). Holds the ceiling 2 cells around: without it a new tunnel caves in.
+{} Цена {}–{} $, чем крупнее кристалл, тем дороже.
+= {} Price {}–{} $, the bigger the crystal, the pricier.
+Выплавлен в печи из железной руды. Для инструментов и механизмов.
+= Smelted in a furnace from iron ore. For tools and mechanisms.
+Выплавлен в печи из золотой руды. Мягкий и очень ценный.
+= Smelted in a furnace from gold ore. Soft and very valuable.
+Поставь (ПКМ) и открой на E: имя, улучшение удочек и инструментов. Забрать — ударить киркой.
+= Place it (RMB) and open with E: naming, upgrading rods and tools. To pick it up, hit it with a pickaxe.
+Ставится на удочку на наковальне: чаще клюёт, шире зелёная зона.
+= Fits on a rod at the anvil: more bites, wider green zone.
+Колосья из стога сена (коса). Из пшеницы в печи пекут хлеб.
+= Ears from a haystack (scythe). Bake wheat into bread in the furnace.
+Тёплый хлеб из печи. ПКМ — съесть: утоляет голод.
+= Warm bread from the furnace. RMB — eat: satisfies hunger.
+Острый осколок со дна. Пригодится для крафта.
+= A sharp shard from the seabed. Useful for crafting.
+Морская капуста. ПКМ — съесть: немного утоляет голод.
+= Seaweed. RMB — eat: satisfies a little hunger.
+{} с печи. ПКМ — съесть: сытность {}.
+= {} from the furnace. RMB — eat: filling {}.
+Цветок с полянки, срезан косой или мечом. На верстаке из двух — {}.
+= A meadow flower, cut with a scythe or sword. Two of them at the workbench make {}.
+Краситель из цветов. На слесарном столе вместе с пуфиком или тумбой перекрашивает их в свой цвет.
+= Dye made from flowers. At the carpentry table it recolors a pouf or nightstand to its color.
+Иногда выпадает из травы. ПКМ — съесть.
+= Sometimes drops from grass. RMB — eat.
+Иногда выпадает из травы. Можно съесть сырой, но лучше испечь в печи.
+= Sometimes drops from grass. You can eat it raw, but it's better baked in the furnace.
+Горячая картошка из печи. ПКМ — съесть.
+= A hot potato from the furnace. RMB — eat.
+Нашлось в старой вагонетке. ПКМ — съесть.
+= Found in an old minecart. RMB — eat.
+С кустов с красными ягодами. ПКМ — съесть, а с пшеницей выйдет пирог.
+= From bushes with red berries. RMB — eat, or add wheat to make a pie.
+Пирог с ягодами из печи. ПКМ — съесть: очень сытный.
+= A berry pie from the furnace. RMB — eat: very filling.
+Падает с клёнов Янтарного Леса. Сырой горчит и почти не насыщает: пожарь в печи или на костре.
+= Falls from the maples of the Amber Forest. Raw it's bitter and barely filling: roast it in a furnace or on a campfire.
+Горсть жареных жёлудей. ПКМ — съесть: хорошо утоляет голод.
+= A handful of roasted acorns. RMB — eat: satisfies hunger well.
+Стеклянная бутылочка. ПКМ по воде — набрать.
+= A glass bottle. RMB on water — fill it.
+Вода с собой. ПКМ — выпить: утоляет жажду.
+= Water to go. RMB — drink: quenches thirst.
+Светит в руке. ПКМ — поставить на пол или на стену шахты. Забрать — E.
+= Glows in your hand. RMB — place it on the floor or a mine wall. Pick up — E.
+Поставь (ПКМ) на землю. Тяжёлый брошенный предмет её сдвигает, удар инструментом — сломать.
+= Place it (RMB) on the ground. A heavy thrown item pushes it, a tool hit breaks it.
+Поставь (ПКМ) на землю. Ночью E — поспать до утра.
+= Place it (RMB) on the ground. At night E — sleep till morning.
+Ставится только на рельсы (ПКМ). E — сесть, W/S — ехать, пробел — выйти.
+= Goes only on rails (RMB). E — get in, W/S — ride, Space — get out.
+Ставится только на рельсы (ПКМ). E — открыть сундук, толкать — идти в неё. Сломать — вещи выпадут.
+= Goes only on rails (RMB). E — open the chest, walk into it to push. Break it — the items drop out.
+Поставь (ПКМ) на землю. E — возрождаться у неё, ночью ещё и поспать до утра.
+= Place it (RMB) on the ground. E — respawn here, and at night also sleep till morning.
+Поставь (ПКМ). Брось (Q) по предмету в левое отверстие, открой терминал на E и запусти реакцию: A + B → элемент. Готовое вылетит из правого отверстия. Забрать — ударить киркой.
+= Place it (RMB). Throw (Q) one item into the left opening each, open the terminal with E and start the reaction: A + B → element. The result flies out of the right opening. To pick it up, hit it with a pickaxe.
+Поставь (ПКМ) и открой терминал на E: продажа руд за доллары (цены плавают, на один минерал спрос) и бусты на время — скорость, удача, Haste. Забрать — ударить киркой.
+= Place it (RMB) and open the terminal with E: sell ores for dollars (prices float, one mineral is in demand) and timed boosts — speed, luck, Haste. To pick it up, hit it with a pickaxe.
+Поставь (ПКМ). E с пластинкой в руке — поставить и слушать, E — стоп или снова играть, Shift+E — достать пластинку. Пока играет, музыка вокруг молчит. Забрать — топором.
+= Place it (RMB). E with a record in hand — put it on and listen, E — stop or play again, Shift+E — take the record out. While it plays, the background music is silent. Pick it up with an axe.
+Возьми в руку и нажми E у проигрывателя. Пластинки находят в сундуках построек.
+= Hold it and press E at a record player. Records are found in structure chests.
+Остаток неудачной реакции Облучателя. Ни на что не годится.
+= Leftovers of a failed Irradiator reaction. Good for nothing.
+{} Клетка {} таблицы Ларбадора.
+= {} Cell {} of the Larbador table.
+Поставь (ПКМ) на землю. E с древесиной — подкинуть, E без неё — решётка на 4 куска. Забрать — топором или киркой.
+= Place it (RMB) on the ground. E with wood — add fuel, E without it — a grill for 4 pieces. Pick it up with an axe or pickaxe.
+Ставится на землю (ПКМ), а под крышей беседки и под сводом шахты вешается. Забрать — E.
+= Stands on the ground (RMB), and hangs under the gazebo roof and the mine ceiling. Pick up — E.
+Стол на две клетки. ПКМ — поставить, V — повернуть, E — крафт 3×3: блоки, ступени, плиты, столбы.
+= A two-cell table. RMB — place, V — rotate, E — 3×3 crafting: blocks, stairs, slabs, pillars.
+Печь для стекла на две клетки. ПКМ — поставить, V — повернуть, E — крафт 3×3.
+= A two-cell glass kiln. RMB — place, V — rotate, E — 3×3 crafting.
+Дверь в две клетки, нужна опора снизу. ПКМ — поставить, V — повернуть, E — открыть. Петли с той стороны, куда целишься.
+= A two-cell door, needs support below. RMB — place, V — rotate, E — open. The hinges go on the side you aim at.
+Люк в одну клетку, внизу или вверху. ПКМ — поставить, V — повернуть, E — открыть.
+= A one-cell hatch, at the bottom or top. RMB — place, V — rotate, E — open.
+Тонкое стекло для окон: само соединяется с соседями. ПКМ — поставить, V — повернуть.
+= Thin window glass: joins its neighbors by itself. RMB — place, V — rotate.
+Стеклянный угол со скруглением. ПКМ — первая точка, ещё раз ПКМ — вторая (до 4 блоков в каждую сторону). V — другой угол, ЛКМ — отмена.
+= A rounded glass corner. RMB — first point, RMB again — second (up to 4 blocks each way). V — other corner, LMB — cancel.
+Строительный блок. ПКМ — поставить, V — повернуть.
+= A building block. RMB — place, V — rotate.
+Строительный блок. ПКМ — поставить.
+= A building block. RMB — place.
+Жемчужина из раковины. Очень ценная.
+= A pearl from a shell. Very valuable.
+Мягкий нуб из ящика на крыше Velora. Зажми ЛКМ, чтобы взять в руки, ПКМ — бросить. Кто-то набил ими целый ящик…
+= A soft noob from a crate on the Velora roof. Hold LMB to pick it up, RMB — throw. Someone filled a whole crate with them…
+Картина в рамке из главного корпуса Velora. Кто её повесил и зачем — неизвестно.
+= A framed painting from the Velora main building. Who hung it and why is unknown.
+Старая монетка, кто-то оставил её в заброшенном месте. Говорят, если бросить монетку в колодец…
+= An old coin someone left in an abandoned place. They say if you throw a coin into a well…
+Пустой панцирь улитки: лёгкий, гладкий и неожиданно прочный. На наковальне идёт на рукояти инструментов и вставки удочки, 2 шт. — лучше железа, хуже золота.
+= An empty snail shell: light, smooth and surprisingly tough. At the anvil it goes into tool handles and rod inserts, 2 pcs — better than iron, worse than gold.
+Обломок панциря Кевина, бледный, как выбеленная кость. Иногда остаётся там, где он ударил. Трофей, цена 180 $.
+= A piece of Kevin's shell, pale as bleached bone. Sometimes left where he struck. Trophy, price 180 $.
+ Живёт на дне, берут руками (E).
+=  Lives on the seabed, picked up by hand (E).
+ Клюёт только ночью.
+=  Bites only at night.
+Вес {}–{} кг. Назначение: {}. Глубже {} м.{}
+= Weight {}–{} kg. Use: {}. Deeper than {} m.{}
+
+# --- Наковальня ---
+Выбери справа, что делать
+= Choose what to do on the right
+Положи предмет в первую ячейку
+= Put an item in the first slot
+Впиши новое имя справа
+= Type a new name on the right
+Выбери часть справа
+= Choose a part on the right
+Положи удочку в первую ячейку
+= Put a rod in the first slot
+Положи инструмент в первую ячейку
+= Put a tool in the first slot
+Лучше уже не бывает
+= It doesn't get better than this
+Во вторую ячейку — крюк (делается из слитка)
+= Second slot — a hook (made from an ingot)
+Во вторую ячейку — железо или золото, 3 шт.
+= Second slot — iron or gold, 3 pcs
+Во вторую ячейку — слиток, камень или панцирь улитки, 2 шт.
+= Second slot — an ingot, stone or snail shell, 2 pcs
+Во вторую ячейку: {}, 3 шт.
+= Second slot: {}, 3 pcs
+Во вторую ячейку — материал, 2 шт.
+= Second slot — material, 2 pcs
+Этот материал сюда не подходит
+= This material doesn't fit here
+Это не лучше того, что стоит
+= That's no better than what's there
+Только на 1 уровень: сначала {}
+= Only 1 level at a time: first {}
+Нужно {} шт., есть {}
+= Need {} pcs, have {}
+Лезвие: {} (удар x{}, удача {}%)\nРукоять: {} (скорость +{}%)
+= Blade: {} (hit x{}, luck {}%)\nHandle: {} (speed +{}%)
+простой
+= basic
+железный
+= iron
+золотой
+= gold
+нет
+= none
+Крюк: {} (зона +{}%, клюёт на {}% быстрее)\nСтвол: {} (до {} кг)\nВставки: {} (удача +{}%, контроль +{}%)
+= Hook: {} (zone +{}%, bites {}% faster)\nShaft: {} (up to {} kg)\nInserts: {} (luck +{}%, control +{}%)
+Переименовать предмет
+= Rename item
+Улучшить удочку
+= Upgrade rod
+Улучшить инструмент
+= Upgrade tool
+Заклятие: пока закрыто
+= Enchant: locked for now
+Снять заклятие: пока закрыто
+= Remove enchant: locked for now
+Крюк: время ловли, зелёная зона
+= Hook: catch time, green zone
+Ствол: прочность, вес рыбы
+= Shaft: durability, fish weight
+Вставки: удача, контроль
+= Inserts: luck, control
+Лезвие: урон, удача (+1 уровень)
+= Blade: damage, luck (+1 level)
+Рукоять: скорость
+= Handle: speed
+Заклятия появятся позже
+= Enchants are coming later
+Слишком голоден, чтобы ковать
+= Too hungry to forge
+ (голод -{}%)
+=  (hunger -{}%)
+Готово: {}{}
+= Done: {}{}
+Новое имя
+= New name
+
+# --- Блоки ---
+Каменный блок
+= Stone Block
+Блок каменного кирпича
+= Stone Brick Block
+Пальмовое бревно
+= Palm Log
+Каменные ступени
+= Stone Stairs
+Каменная плита
+= Stone Slab
+Каменный столб
+= Stone Pillar
+Кирпичные ступени
+= Brick Stairs
+Кирпичная плита
+= Brick Slab
+Кирпичный столб
+= Brick Pillar
+Пальмовые доски
+= Palm Planks
+Пальмовые ступени
+= Palm Stairs
+Пальмовая плита
+= Palm Slab
+Пальмовый столб
+= Palm Pillar
+Слесарный стол
+= Carpentry Table
+Стекольная печь
+= Glass Kiln
+Очищенное бревно
+= Stripped Log
+Пальмовая дверь
+= Palm Door
+Пальмовый люк
+= Palm Hatch
+Стеклянный блок
+= Glass Block
+Стеклянная панель
+= Glass Pane
+Гнутое стекло
+= Curved Glass
+Пальмовый стул
+= Palm Chair
+Пальмовый стол
+= Palm Table
+Подвесная лампа
+= Hanging Lamp
+Соломенная крыша
+= Thatch Roof
+Кленовое бревно
+= Maple Log
+Кленовые доски
+= Maple Planks
+Кленовые ступени
+= Maple Stairs
+Кленовая плита
+= Maple Slab
+Кленовый столб
+= Maple Pillar
+Кленовая дверь
+= Maple Door
+Кленовый люк
+= Maple Hatch
+Чернитовый блок
+= Blackstone Block
+Чернитовые ступени
+= Blackstone Stairs
+Чернитовая плита
+= Blackstone Slab
+Чернитовый столб
+= Blackstone Pillar
+Чернитовый кирпич
+= Blackstone Brick
+Ступени из чернитового кирпича
+= Blackstone Brick Stairs
+Плита из чернитового кирпича
+= Blackstone Brick Slab
+Столб из чернитового кирпича
+= Blackstone Brick Pillar
+Кленовый стул
+= Maple Chair
+Кленовый стол
+= Maple Table
+Пуфик
+= Pouf
+Чёрный пуфик
+= Black Pouf
+Серый пуфик
+= Gray Pouf
+Красный пуфик
+= Red Pouf
+Зелёный пуфик
+= Green Pouf
+Оранжевый пуфик
+= Orange Pouf
+Жёлтый пуфик
+= Yellow Pouf
+Синий пуфик
+= Blue Pouf
+Розовый пуфик
+= Pink Pouf
+Круглая тумба
+= Round Nightstand
+Чёрная тумба
+= Black Nightstand
+Серая тумба
+= Gray Nightstand
+Красная тумба
+= Red Nightstand
+Зелёная тумба
+= Green Nightstand
+Оранжевая тумба
+= Orange Nightstand
+Жёлтая тумба
+= Yellow Nightstand
+Синяя тумба
+= Blue Nightstand
+Розовая тумба
+= Pink Nightstand
+Ковёр
+= Rug
+[ПКМ] {}: {}
+= [RMB] {}: {}
+закрыть
+= close
+открыть
+= open
+Ты стоишь в проёме
+= You're standing in the doorway
+Место занято
+= The spot is taken
+Здесь почти всё занято землёй
+= This spot is almost all dirt
+Не к чему прикрепить
+= Nothing to attach it to
+Нужна опора снизу
+= Needs support below
+Лампу вешают под блок или ставят на пол
+= A lamp hangs under a block or stands on the floor
+Ты стоишь на этом месте
+= You're standing on this spot
+Здесь что-то мешает
+= Something is in the way
+Угол гнутого стекла: от 1 до 4 блоков в каждую сторону
+= Curved glass corner: 1 to 4 blocks each way
+Здесь строить нельзя
+= You can't build here
+Первая точка. ПКМ — вторая, V — другой угол, ЛКМ — отмена
+= First point. RMB — second, V — other corner, LMB — cancel
+вкл
+= on
+выкл
+= off
+ (не тратится)
+=  (not used up)
+[E] {} — крафт
+= [E] {} — crafting
+руками
+= by hand
+Любой улов
+= Any catch
+Топливо
+= Fuel
+
+# --- Облучатель ---
+Облучатель работает: подожди конца реакции
+= The Irradiator is running: wait for the reaction to end
+В камере уже два вида: верни лишнее в терминале
+= There are already two kinds in the chamber: return the extra in the terminal
+УСПЕХ: {} {} · НОВАЯ КЛЕТКА {}
+= SUCCESS: {} {} · NEW CELL {}
+УСПЕХ: {} {}
+= SUCCESS: {} {}
+УСПЕХ
+= SUCCESS
+РЕАКЦИИ НЕТ. НА ВЫХОДЕ ШЛАК
+= NO REACTION. OUTPUT: SLAG
+КАМЕРА ПУСТА. НАЖМИ НА ЯЧЕЙКУ И ВЫБЕРИ ПРЕДМЕТ
+= CHAMBER EMPTY. CLICK A SLOT AND PICK AN ITEM
+> КАМЕРА ОБЛУЧЕНИЯ
+= > IRRADIATION CHAMBER
+Нажми на ячейку и выбери предмет. Можно и бросить его (Q) в левое отверстие.
+= Click a slot and pick an item. You can also throw it (Q) into the left opening.
+СТАРТ
+= START
+ТАБЛИЦА
+= TABLE
+ВЕРНУТЬ
+= RETURN
+> ЖУРНАЛ РЕАКЦИЙ
+= > REACTION LOG
+РЯД {}
+= ROW {}
+УБРАТЬ
+= REMOVE
+ОТМЕНА
+= CANCEL
+ЛКМ — положить всю стопку, ПКМ — по одной штуке.
+= LMB — put the whole stack, RMB — one at a time.
+ИДЁТ ОБЛУЧЕНИЕ, КАМЕРА ЗАКРЫТА
+= IRRADIATING, CHAMBER LOCKED
+КАМЕРА ПУСТА
+= CHAMBER EMPTY
+??? · ПКМ: закрепить
+= ??? · RMB: pin
+████████ ЗАПИСЬ ЗАЧЁРКНУТА ████████
+= ████████ ENTRY REDACTED ████████
+Закрыто. {}
+= Locked. {}
+ОБЛУЧЕНИЕ [{}{}]{}
+= IRRADIATING [{}{}]{}
+ГОТОВ К ЗАПУСКУ
+= READY TO START
+результат
+= result
+> ПРЕДМЕТ ДЛЯ ЯЧЕЙКИ {}
+= > ITEM FOR SLOT {}
+
+# --- Таблица Ларбадора ---
+Активные металлы
+= Active metals
+Лёгкие металлы
+= Light metals
+Тяжёлые металлы
+= Heavy metals
+Полуметаллы
+= Metalloids
+Неметаллы
+= Nonmetals
+Едкие
+= Caustic
+Инертные
+= Inert
+Тайные
+= Arcane
+ТАБЛИЦА ЛАРБАДОРА · НОВЫЙ ЭЛЕМЕНТ
+= LARBADOR TABLE · NEW ELEMENT
+газ, светится
+= gas, glows
+твёрдое, тяжёлое
+= solid, heavy
+жидкое, тёплое
+= liquid, warm
+твёрдое, растёт кристаллами
+= solid, grows crystals
+мягкое, как воск
+= soft, like wax
+пар, мерцает
+= vapor, flickers
+ТАБЛИЦА ЛАРБАДОРА
+= LARBADOR TABLE
+ЛКМ по клетке: крупно    ЛКМ ещё раз или «Назад»: к таблице    Esc: закрыть
+= LMB on a cell: zoom in    LMB again or “Back”: to the table    Esc: close
+Клетка пуста. Элемент ещё не получен.
+= The cell is empty. The element hasn't been made yet.
+ОТКРЫТО {} / {}
+= DISCOVERED {} / {}
+ВНЕ ТАБЛИЦЫ
+= OUTSIDE THE TABLE
+ПЕРИОД {}, ГРУППА {}
+= PERIOD {}, GROUP {}
+КЛЕТКА {} · {} · {} · {}
+= CELL {} · {} · {} · {}
+КАК ПОЛУЧИТЬ: {}
+= HOW TO MAKE: {}
+ПРОТОНОВ: {}\nЭЛЕКТРОНОВ: {}\nОБОЛОЧКИ: {}\nМАССА: {} а.е.м.\nПЛОТНОСТЬ: {} г/см³\nПЛАВИТСЯ: {} °C\nСОСТОЯНИЕ: {}\nРЕДКОСТЬ: {}
+= PROTONS: {}\nELECTRONS: {}\nSHELLS: {}\nMASS: {} u\nDENSITY: {} g/cm³\nMELTS AT: {} °C\nSTATE: {}\nRARITY: {}
+ПРОТОНОВ: {}\nОСТАЛЬНОЕ: ???\n\nКАК ПОЛУЧИТЬ:\n{}
+= PROTONS: {}\nTHE REST: ???\n\nHOW TO MAKE:\n{}
+
+# --- Торговый автомат ---
+СКОРОСТЬ
+= SPEED
+УДАЧА
+= LUCK
++35% к бегу, ходьбе и плаванию
+= +35% to running, walking and swimming
+40% шанс поднять два кристалла вместо одного
+= 40% chance to pick up two crystals instead of one
+удары и добыча на 40% быстрее
+= hits and mining 40% faster
+ПРОДАНО
+= SOLD
+КУПЛЕНО
+= BOUGHT
+ПРОДАНО: {} x{} → +${}
+= SOLD: {} x{} → +${}
+НЕЧЕГО ПРОДАВАТЬ
+= NOTHING TO SELL
+НЕ ХВАТАЕТ ДЕНЕГ: НУЖНО ${}
+= NOT ENOUGH MONEY: NEED ${}
+{}: УЖЕ МАКСИМУМ {} МИН
+= {}: ALREADY AT MAX {} MIN
+КУПЛЕНО: {} +{} МИН
+= BOUGHT: {} +{} MIN
+> ПРОДАЖА РУД
+= > SELL ORES
+ПРОДАТЬ ВСЁ
+= SELL ALL
+> УСИЛЕНИЯ
+= > BOOSTS
+Каждое на {} мин, можно копить до {} мин.
+= Each lasts {} min, you can stack up to {} min.
+ПРОДАНО ВСЁ ({} ВИД.) → +${}
+= SOLD ALL ({} KINDS) → +${}
+СЧЁТ: ${}
+= BALANCE: ${}
+РЫНОК, ДЕНЬ {}. СПРОС: {} (x1.8). Цены меняются каждые {} с.
+= MARKET, DAY {}. DEMAND: {} (x1.8). Prices change every {} s.
+В инвентаре нет руд. Добудь кристаллы и возвращайся.
+= No ores in your inventory. Mine some crystals and come back.
+{} мон.
+= {} coins
+ВСЕ
+= ALL
+Лист {} из {}
+= Page {} of {}
+КУПИТЬ ${}
+= BUY ${}
+ДЕЙСТВУЕТ ЕЩЁ {}
+= ACTIVE FOR {}
+
+# --- Минералы ---
+Каменный уголь
+= Hard Coal
+Железная руда
+= Iron Ore
+Лазурит
+= Lazurite
+Золотая руда
+= Gold Ore
+Серебро
+= Silver
+Свинцовая руда
+= Lead Ore
+Пирит
+= Pyrite
+Рубин
+= Ruby
+Изумруд
+= Emerald
+Танзанит
+= Tanzanite
+Галенит
+= Galena
+Роза пустыни
+= Desert Rose
+Арагонит
+= Aragonite
+Исландский шпат
+= Iceland Spar
+Ванадинит
+= Vanadinite
+Молдавит
+= Moldavite
+Чароит
+= Charoite
+Торбернит
+= Torbernite
+Шеелит
+= Scheelite
+Арбузный турмалин
+= Watermelon Tourmaline
+Бенитоит
+= Benitoite
+Пейнит
+= Painite
+Аметист
+= Amethyst
+Аквамарин
+= Aquamarine
+Перидот
+= Peridot
+Розовый кварц
+= Rose Quartz
+Топаз
+= Topaz
+Аметрин
+= Ametrine
+Опал
+= Opal
+Висмут
+= Bismuth
+Лабрадорит
+= Labradorite
+Чёрный опал
+= Black Opal
+Александрит
+= Alexandrite
+Флюорит
+= Fluorite
+Малахит
+= Malachite
+Тигровый глаз
+= Tiger's Eye
+Крокоит
+= Crocoite
+Антимонит
+= Stibnite
+Азурмалахит
+= Azurmalachite
+Киноварь
+= Cinnabar
+Родохрозит
+= Rhodochrosite
+Кианит
+= Kyanite
+Аурипигмент
+= Orpiment
+Реальгар
+= Realgar
+Диоптаз
+= Dioptase
+Целестин
+= Celestine
+Уваровит
+= Uvarovite
+Кунцит
+= Kunzite
+Сподумен
+= Spodumene
+Радужный обсидиан
+= Rainbow Obsidian
+Янтарь
+= Amber
+Самородная сера
+= Native Sulfur
+Чёрный блестящий камень из шахты. Горит жарче древесины.
+= A shiny black stone from the mine. Burns hotter than wood.
+Рыжеватая руда. Из неё выйдет железо для инструментов.
+= A reddish ore. It gives iron for tools.
+Синие столбики кристаллов на светлой плите породы. Ценится в науке.
+= Blue crystal columns on a pale slab of rock. Valued in science.
+Редкая жёлтая руда. Мягкая и очень ценная.
+= A rare yellow ore. Soft and very valuable.
+Самородок серебра с тёмными прожилками и холодным блеском.
+= A silver nugget with dark veins and a cold shine.
+Тяжёлая сизая руда. Защищает от излучения.
+= A heavy bluish-gray ore. Shields from radiation.
+«Золото дураков»: золотые столбики кристаллов, растущие прямо из камня.
+= “Fool's gold”: golden crystal columns growing right out of the stone.
+Алые кристаллы на тёмно-бордовой породе.
+= Scarlet crystals on dark maroon rock.
+Зелёный кристалл-ромб, внутри светится жёлто-зелёным.
+= A green rhombus crystal glowing yellow-green inside.
+Толстые фиолетовые столбы с белыми гранями.
+= Thick violet columns with white faces.
+Кубики с зеркальным блеском, тяжёлые, как металл. Главная руда свинца.
+= Mirror-shiny cubes, heavy as metal. The main ore of lead.
+Гипс с песком, сросшийся лепестками. Растёт в сухих песках, где испаряется вода.
+= Gypsum and sand grown together into petals. It forms in dry sands where water evaporates.
+Пучок тонких игл. Из этого же минерала состоят жемчуг и перламутр.
+= A bundle of thin needles. Pearls and mother-of-pearl are made of the same mineral.
+Прозрачный кальцит. Если смотреть сквозь него, всё двоится.
+= Clear calcite. Look through it and everything doubles.
+Огненно-красные шестигранные бочонки. Из такой руды получают ванадий.
+= Fiery red hexagonal barrels. Vanadium is made from this ore.
+Природное стекло. Застыло из брызг, когда 15 миллионов лет назад упал метеорит.
+= Natural glass. It froze from the splashes of a meteorite that fell 15 million years ago.
+Сиреневый камень с шёлковыми завитками. Его нашли только в Сибири, у реки Чары.
+= A lilac stone with silky swirls. It's only been found in Siberia, by the Chara River.
+Зелёные квадратные пластинки с медью и ураном. Радиоактивен.
+= Green square plates with copper and uranium. Radioactive.
+Медовые двойные пирамидки. Руда вольфрама, самого тугоплавкого металла.
+= Honey-colored double pyramids. An ore of tungsten, the metal with the highest melting point.
+Розовый внутри и зелёный снаружи: цвет сменился, пока кристалл рос.
+= Pink inside and green outside: the color changed while the crystal grew.
+Синие треугольные кристаллы. Камни для огранки находили лишь в Калифорнии.
+= Blue triangular crystals. Gem-quality stones were only found in California.
+Один из самых редких минералов: долгое время в мире знали всего два кристалла.
+= One of the rarest minerals: for a long time only two crystals were known in the world.
+Фиолетовый кварц. Цвет ему дало железо и слабое природное излучение.
+= Violet quartz. Iron and weak natural radiation gave it its color.
+Голубой берилл, родственник изумруда. Название значит «морская вода».
+= A blue beryl, a relative of emerald. The name means “sea water”.
+Оливково-зелёный. Его находят в застывшей лаве и даже в метеоритах.
+= Olive green. It's found in cooled lava and even in meteorites.
+Нежно-розовый кварц. Встречается глыбами, а ровные кристаллы очень редки.
+= Soft pink quartz. It comes in lumps; neat crystals are very rare.
+Очень твёрдый: царапает кварц. Бывает медовым, голубым и бесцветным.
+= Very hard: it scratches quartz. Comes in honey, blue and colorless.
+Аметист и цитрин в одном кристалле. Почти весь добывают в Боливии.
+= Amethyst and citrine in one crystal. Almost all of it is mined in Bolivia.
+Внутри крошечные шарики кремнезёма: на них свет распадается на цвета.
+= Tiny silica spheres inside split light into colors.
+Металл с радужной плёнкой и ступеньками. Такие кристаллы чаще выращивают люди.
+= A metal with a rainbow film and steps. Crystals like these are usually grown by people.
+Тёмный камень с синими вспышками. Назван в честь полуострова Лабрадор.
+= A dark stone with blue flashes. Named after the Labrador Peninsula.
+Тёмный опал с яркими вспышками. Самые известные находят в Австралии.
+= A dark opal with bright flashes. The most famous ones are found in Australia.
+Днём зелёный, при свече красный. Впервые найден на Урале.
+= Green by day, red by candlelight. First found in the Urals.
+Растёт кубиками и светится под ультрафиолетом. В честь него назвали флуоресценцию.
+= Grows in cubes and glows under ultraviolet. Fluorescence is named after it.
+Зелёный камень с полосами, в нём много меди. Раньше из него делали краску.
+= A banded green stone full of copper. It used to be made into paint.
+Кварц с волокнами внутри: блик бежит по нему, как зрачок.
+= Quartz with fibers inside: the shine runs across it like a pupil.
+Оранжевые иглы. В этом минерале впервые открыли хром.
+= Orange needles. Chromium was first discovered in this mineral.
+Стальные мечи кристаллов. Главная руда сурьмы.
+= Steel-gray crystal swords. The main ore of antimony.
+Синий азурит и зелёный малахит, сросшиеся вместе.
+= Blue azurite and green malachite grown together.
+Алая руда ртути. Ядовита, хотя раньше была дорогой краской.
+= The scarlet ore of mercury. Poisonous, though it used to be an expensive paint.
+Малиновый минерал марганца. В срезе похож на розу.
+= A raspberry-colored manganese mineral. Cut open, it looks like a rose.
+Синие лезвия. Вдоль кристалла он мягче, чем поперёк.
+= Blue blades. It's softer along the crystal than across it.
+Золотисто-жёлтый и ядовитый: внутри мышьяк.
+= Golden yellow and poisonous: there's arsenic inside.
+Красная руда мышьяка. На свету медленно рассыпается в жёлтый порошок.
+= A red arsenic ore. In light it slowly crumbles into yellow powder.
+Изумрудно-зелёный минерал меди. Его долго путали с изумрудом.
+= An emerald-green copper mineral. It was long mistaken for emerald.
+Небесно-голубая жеода. Из этого минерала получают стронций для красных салютов.
+= A sky-blue geode. Strontium for red fireworks comes from this mineral.
+Самый редкий из обычных гранатов, всегда зелёный. Открыт на Урале.
+= The rarest of the common garnets, always green. Discovered in the Urals.
+Розово-сиреневый сподумен. Если долго держать на солнце, бледнеет.
+= Pink-lilac spodumene. It fades if left in the sun for long.
+Руда лития, того самого из батареек. Кристаллы бывают длиной больше десяти метров.
+= An ore of lithium, the one from batteries. Crystals can be over ten meters long.
+Вулканическое стекло. Радугу дают тончайшие слои крошечных кристалликов.
+= Volcanic glass. The rainbow comes from ultra-thin layers of tiny crystals.
+Застывшая смола древних деревьев. Попадается в траве Янтарного Леса, маленькими и большими камушками.
+= Hardened resin of ancient trees. Found in the grass of the Amber Forest as small and large pebbles.
+Жёлтые хрупкие кристаллы из Серных Пещер. Пахнет тухлыми яйцами и легко горит.
+= Brittle yellow crystals from the Sulfur Caves. Smells like rotten eggs and burns easily.
+
+# --- Рыбы ---
+Сардина
+= Sardine
+Скумбрия
+= Mackerel
+Рыба-клоун
+= Clownfish
+Иглобрюх
+= Pufferfish
+Рыба-ангел
+= Angelfish
+Красный луциан
+= Red Snapper
+Тунец
+= Tuna
+Рыба-меч
+= Swordfish
+Скат
+= Ray
+Лунная рыба
+= Moonfish
+Стеклянная рыбка
+= Glassfish
+Сонный угорь
+= Sleepy Eel
+Янтарный карп
+= Amber Carp
+Янтарный краб
+= Amber Crab
+Золотой карась
+= Golden Crucian
+Анчоус
+= Anchovy
+Сельдь
+= Herring
+Треска
+= Cod
+Камбала
+= Flounder
+Сибас
+= Sea Bass
+Рыба-хирург
+= Surgeonfish
+Рыба-попугай
+= Parrotfish
+Лосось
+= Salmon
+Спинорог
+= Triggerfish
+Крылатка
+= Lionfish
+Барракуда
+= Barracuda
+Корифена
+= Mahi-mahi
+Мурена
+= Moray Eel
+Групер
+= Grouper
+Морской конёк
+= Seahorse
+Латимерия
+= Coelacanth
+Морской ёж
+= Sea Urchin
+Морская звезда
+= Starfish
+Креветка
+= Shrimp
+Рачок-бокоплав
+= Amphipod
+Мидия
+= Mussel
+Гребешок
+= Scallop
+Краб
+= Crab
+Голубой краб
+= Blue Crab
+Рак-отшельник
+= Hermit Crab
+Лангуст
+= Spiny Lobster
+Омар
+= Lobster
+Рак-богомол
+= Mantis Shrimp
+Морской огурец
+= Sea Cucumber
+Осьминог
+= Octopus
+Кальмар
+= Squid
+Медуза
+= Jellyfish
+Наутилус
+= Nautilus
+Жареная сардина
+= Fried Sardine
+Жареная скумбрия
+= Fried Mackerel
+Жареная рыба-клоун
+= Fried Clownfish
+Жареный иглобрюх
+= Fried Pufferfish
+Жареная рыба-ангел
+= Fried Angelfish
+Жареный луциан
+= Fried Snapper
+Жареный тунец
+= Fried Tuna
+Жареная рыба-меч
+= Fried Swordfish
+Жареный скат
+= Fried Ray
+Жареная лунная рыба
+= Fried Moonfish
+Жареная стеклянная рыбка
+= Fried Glassfish
+Жареный сонный угорь
+= Fried Sleepy Eel
+Жареный золотой карась
+= Fried Golden Crucian
+Жареный анчоус
+= Fried Anchovy
+Жареная сельдь
+= Fried Herring
+Жареная треска
+= Fried Cod
+Жареная камбала
+= Fried Flounder
+Жареный сибас
+= Fried Sea Bass
+Жареная рыба-хирург
+= Fried Surgeonfish
+Жареная рыба-попугай
+= Fried Parrotfish
+Жареный лосось
+= Fried Salmon
+Жареный спинорог
+= Fried Triggerfish
+Жареная крылатка
+= Fried Lionfish
+Жареная барракуда
+= Fried Barracuda
+Жареная корифена
+= Fried Mahi-mahi
+Жареная мурена
+= Fried Moray Eel
+Жареный групер
+= Fried Grouper
+Сушёный морской конёк
+= Dried Seahorse
+Жареная латимерия
+= Fried Coelacanth
+Печёный морской ёж
+= Baked Sea Urchin
+Печёная морская звезда
+= Baked Starfish
+Жареная креветка
+= Fried Shrimp
+Жареный рачок
+= Fried Amphipod
+Жареная мидия
+= Fried Mussel
+Жареный гребешок
+= Fried Scallop
+Жареный краб
+= Fried Crab
+Жареный голубой краб
+= Fried Blue Crab
+Жареный рак-отшельник
+= Fried Hermit Crab
+Жареный лангуст
+= Fried Spiny Lobster
+Жареный омар
+= Fried Lobster
+Жареный рак-богомол
+= Fried Mantis Shrimp
+Жареный морской огурец
+= Fried Sea Cucumber
+Жареный осьминог
+= Fried Octopus
+Жареный кальмар
+= Fried Squid
+Сушёная медуза
+= Dried Jellyfish
+Жареный наутилус
+= Fried Nautilus
+Жареный янтарный карп
+= Fried Amber Carp
+Жареный янтарный краб
+= Fried Amber Crab
+обычная
+= common
+необычная
+= uncommon
+редкая
+= rare
+эпическая
+= epic
+легендарная
+= legendary
+еда
+= food
+наука
+= science
+трофей
+= trophy
+
+# --- Материалы инструментов (название = прилагательное + предмет) ---
+Деревянный {}
+= Wooden {}
+Деревянная {}
+= Wooden {}
+Каменный {}
+= Stone {}
+Каменная {}
+= Stone {}
+Железный {}
+= Iron {}
+Железная {}
+= Iron {}
+Золотой {}
+= Gold {}
+Золотая {}
+= Gold {}
+Пиритовый {}
+= Pyrite {}
+Пиритовая {}
+= Pyrite {}
+Рубиновый {}
+= Ruby {}
+Рубиновая {}
+= Ruby {}
+Изумрудный {}
+= Emerald {}
+Изумрудная {}
+= Emerald {}
+Танзанитовый {}
+= Tanzanite {}
+Танзанитовая {}
+= Tanzanite {}
+Бенитоитовый {}
+= Benitoite {}
+Бенитоитовая {}
+= Benitoite {}
+Пейнитовый {}
+= Painite {}
+Пейнитовая {}
+= Painite {}
+Панцирный {}
+= Shell {}
+Панцирная {}
+= Shell {}
+Деревянный
+= Wooden
+Деревянная
+= Wooden
+Каменный
+= Stone
+Каменная
+= Stone
+Железный
+= Iron
+Железная
+= Iron
+Золотой
+= Gold
+Золотая
+= Gold
+Пиритовый
+= Pyrite
+Пиритовая
+= Pyrite
+Рубиновый
+= Ruby
+Рубиновая
+= Ruby
+Изумрудный
+= Emerald
+Изумрудная
+= Emerald
+Танзанитовый
+= Tanzanite
+Танзанитовая
+= Tanzanite
+Бенитоитовый
+= Benitoite
+Бенитоитовая
+= Benitoite
+Пейнитовый
+= Painite
+Пейнитовая
+= Painite
+Панцирный
+= Shell
+Панцирная
+= Shell
+Сломалось: {}
+= Broke: {}
+{} скоро сломается
+= {} is about to break
+Сломалось: {}. Взял такое же из рюкзака
+= Broke: {}. Took the same one from the backpack
+
+# --- Янтарь, цветы, костёр, факел ---
+Крупный янтарь
+= Large Amber
+Маленький янтарь
+= Small Amber
+Ромашка
+= Daisy
+Лютик
+= Buttercup
+Василёк
+= Cornflower
+Мак
+= Poppy
+Клевер
+= Clover
+Белый краситель
+= White Dye
+Жёлтый краситель
+= Yellow Dye
+Синий краситель
+= Blue Dye
+Красный краситель
+= Red Dye
+Розовый краситель
+= Pink Dye
+Это на костре не жарят
+= You can't cook that on a campfire
+Дров пока хватает
+= There's enough firewood for now
+[E] Подкинуть дров
+= [E] Add firewood
+[E] Костёр не горит
+= [E] The campfire is out
+[E] Костёр: {}
+= [E] Campfire: {}
+Нужна древесина
+= Needs wood
+Не горит. Клик по шкале — полено (+{})
+= Not burning. Click the bar — add a log (+{})
+Горит ещё {}. Клик по шкале — полено (+{})
+= Burns for {} more. Click the bar — add a log (+{})
+Горит ещё {}. {}
+= Burns for {} more. {}
+Топливо: {}
+= Fuel: {}
+На потолок факел не ставится
+= A torch can't go on the ceiling
+Факел — только на суше
+= Torches only on land
+Слишком далеко
+= Too far away
+
+# --- Лифт и шахта ---
+Стрелка к лифту включена
+= Arrow to the elevator on
+Стрелка к лифту выключена
+= Arrow to the elevator off
+[E] Снять фонарь
+= [E] Take the lantern
+[E] Панель лифта
+= [E] Elevator panel
+[E] Закрыть
+= [E] Close
+[E] Ехать сразу
+= [E] Go now
+Клетка лифта: встань внутрь и нажми E
+= Elevator cage: step inside and press E
+[E] Вызвать лифт
+= [E] Call the elevator
+Лифт: этаж {} из {}. E — {}
+= Elevator: floor {} of {}. E — {}
+вниз
+= down
+наверх
+= up
+Лифт едет за тобой
+= The elevator is coming for you
+Здесь не копнуть: держит свод
+= Can't dig here: it holds up the ceiling
+Нет крепи в инвентаре: молот ставит её сам каждые 3 м
+= No supports in your inventory: the hammer places them by itself every 3 m
+Туннель стабилизирован
+= Tunnel stabilized
+Глубже отсюда не копнуть: отойди и копай впереди
+= Can't dig deeper from here: step back and dig ahead
+Дальше коренная порода
+= Bedrock beyond this point
+Дальше коренная порода: глубже копать можно только над шахтой
+= Bedrock beyond this point: you can only dig deeper above the mine
+Жила: {}
+= Vein: {}
+Потолок трещит! Поставь крепь рядом (верстак: 4 дерева + верёвка)
+= The ceiling is cracking! Place a support nearby (workbench: 4 wood + rope)
+Крепь держит потолок
+= The support holds the ceiling
+Обвал! Без крепи новые ходы не держатся
+= Cave-in! New tunnels don't hold without supports
+Сверху сыплются камни! Отойди или встань под крепь
+= Rocks are falling from above! Step away or stand under a support
+Ближе к дну моря не копнуть: там держит свод
+= Can't dig closer to the seabed: the ceiling holds there
+Яма: {}
+= Hole: {}
+круглая (шар)
+= round (sphere)
+ровная (квадрат)
+= flat (square)
+Поднять
+= Raise
+Опустить
+= Lower
+Выровнять
+= Flatten
+Сгладить
+= Smooth
+Поднять немного
+= Raise a little
+Опустить немного
+= Lower a little
+
+# --- Существа и команды призыва ---
+Нет такого минерала: {}. Пример: /summon nugget aragonite
+= No such mineral: {}. Example: /summon nugget aragonite
+Призван самородок: {}
+= Summoned nugget: {}
+Как писать: /summon nugget <минерал> или /summon living <существо>
+= Usage: /summon nugget <mineral> or /summon living <creature>
+Нет такого существа: {}. Есть: {}, ram и рыбы (Tab — подсказка). Пример: /summon living hamster 3
+= No such creature: {}. Available: {}, ram and fish (Tab — hint). Example: /summon living hamster 3
+Призвана рыба: {}
+= Summoned fish: {}
+Призвана рыба-таран: увернись два раза
+= Summoned a ram fish: dodge it twice
+Полянка с пчёлами перед тобой
+= A meadow with bees in front of you
+Улей повешен: {} {} {}
+= Hive hung: {} {} {}
+Рядом нет дерева без улья
+= No tree without a hive nearby
+Улей падает
+= The hive is falling
+Ульев рядом нет
+= No hives nearby
+В сети животных ведёт хост: вызвать может только он
+= In multiplayer the host controls animals: only they can summon them
+/critter snail|hamster [сколько]
+= /critter snail|hamster [how many]
+Здесь улитке негде ползать
+= There's nowhere for a snail to crawl here
+Улиток: {}
+= Snails: {}
+Внимание, достигнута экологически мертвая зона
+= Warning: ecologically dead zone reached
+Внимание, зафиксирована сейсмическая активность
+= Warning: seismic activity detected
+Ошибка классификации: объект не найден в базе фауны
+= Classification error: object not found in the fauna database
+Мертвая зона покинута
+= Dead zone left
+Фауна: не обнаружена. Сейсмическая активность: высокая.
+= Fauna: not detected. Seismic activity: high.
+Кевин живёт только в Дюнах: сначала /dunes
+= Kevin only lives in the Dunes: /dunes first
+Кевин идёт к тебе под песком. Беги по песку! Замрёшь на 4 с — потеряет след
+= Kevin is coming at you under the sand. Run across the sand! Freeze for 4 s and he loses your trail
+Кевин: бросок! Смотри на тень и уходи вбок
+= Kevin: lunge! Watch the shadow and step aside
+таран
+= ram
+рыба-таран
+= ram fish
+рыба таран
+= ram fish
+
+# --- Рыбалка ---
+{} кг
+= {} kg
+Нет места в рюкзаке
+= No room in the backpack
+Рыбачить можно только с берега или пирса
+= You can only fish from the shore or a pier
+Рано! Это была проба — рыба уплыла
+= Too early! That was a nibble — the fish swam away
+Сорвалась: {} {} кг, а удочка держит до {} кг
+= It got away: {} {} kg, but the rod holds up to {} kg
+Почти! Ещё попытка
+= Almost! One more try
+Леска оборвалась
+= The line snapped
+Не в воду — леска смоталась
+= Not in the water — the line reeled back
+Не успел подсечь — рыба ушла
+= Too slow to hook — the fish left
+Сорвалась! Серия {} прервана
+= It got away! Streak of {} broken
+Рыба ушла!
+= The fish got away!
+Поймал: {} · {} кг · {}
+= Caught: {} · {} kg · {}
+{} → в корзину ({})
+= {} → into the basket ({})
+Корзину — на берег или мелководье
+= Baskets go on the shore or in shallow water
+Корзина стоит: улов рядом попадёт в неё
+= The basket is set: nearby catches will go into it
+[E] Положить в корзину: {} (Shift — всю стопку) · в ней {}
+= [E] Put in the basket: {} (Shift — whole stack) · {} inside
+[E] Корзина: {} рыб — забрать улов
+= [E] Basket: {} fish — take the catch
+[E] Забрать корзину
+= [E] Pick up the basket
+Какая рыба? {}
+= Which fish? {}
+Клюёт: {}
+= Biting: {}
+Рыб рядом: {}. {}
+= Fish nearby: {}. {}
+
+# --- Постройки и находки ---
+У {} вариантов: {}
+= {} has variants: {}
+Поставлено: {} (вариант {}) у {} {} {}
+= Placed: {} (variant {}) at {} {} {}
+[E] Бросить монетку в колодец
+= [E] Throw a coin into the well
+Монетка упала в колодец. Ничего не произошло.
+= The coin fell into the well. Nothing happened.
+{} (вариант {}) в этом мире нет
+= {} (variant {}) isn't in this world
+{} в этом мире нет
+= {} isn't in this world
+янтарный
+= amber
+серный
+= sulfur
+ледяной
+= ice
+[E] Лечь спать до утра (здесь возродишься)
+= [E] Sleep till morning (you'll respawn here)
+[E] Возрождаться у этой кровати
+= [E] Respawn at this bed
+[E] Открыть сундук
+= [E] Open chest
+[E] Сесть в вагонетку
+= [E] Get in the minecart
+[E] Открыть бочку
+= [E] Open barrel
+[E] Залезть в палатку и поспать до утра
+= [E] Crawl into the tent and sleep till morning
+Палатка. Спать можно ночью
+= Tent. You can sleep at night
+Точка возрождения — у этой кровати
+= Respawn point set to this bed
+Ты и так возрождаешься здесь. Спать можно ночью
+= You already respawn here. You can sleep at night
+Ещё светло. Спать можно ночью
+= It's still light out. You can sleep at night
+Ты проспал до утра. Возрождаться будешь здесь
+= You slept till morning. You'll respawn here
+Ты проспал до утра и отдохнул
+= You slept till morning and rested
+Кровать сломана: возрождаться будешь в беседке
+= The bed is broken: you'll respawn at the gazebo
+Вагонетку — только на рельсы
+= Minecarts go only on rails
+Только на суше
+= Only on land
+Здесь мешает другая вещь
+= Something else is in the way
+[E] Закрыть дверь
+= [E] Close door
+[E] Открыть дверь
+= [E] Open door
+Старый колодец
+= Old Well
+Заброшенная шахта
+= Abandoned Mine
+Заброшенный лагерь
+= Abandoned Camp
+Смотровая вышка
+= Watchtower
+Заброшенная хижина
+= Abandoned Hut
+Старый мост
+= Old Bridge
+Склад шахтёров
+= Miners' Storehouse
+Главный корпус Velora
+= Velora Main Building
+
+# --- Подводные находки ---
+ORION-9, журнал, день 3.\nПосадка мягче, чем думали.\nВода здесь тёплая. Слишком тёплая.
+= ORION-9, log, day 3.\nThe landing was softer than we thought.\nThe water here is warm. Too warm.
+ORION-9, механик.\nШов на третьем отсеке снова течёт.\nЗаварил. Он открылся изнутри.
+= ORION-9, mechanic.\nThe seam on compartment three is leaking again.\nWelded it. It opened from the inside.
+ORION-9, связь.\nОтвет пришёл раньше вопроса.\nКапитан велел не записывать. Записываю.
+= ORION-9, comms.\nThe answer came before the question.\nThe captain said not to log it. I'm logging it.
+ORION-9, биолог.\nСветящиеся рыбы плывут к ящикам.\nЯ их не кормил.
+= ORION-9, biologist.\nThe glowing fish swim toward the crates.\nI didn't feed them.
+ORION-9, склад.\nЯщиков было двенадцать.\nПосчитал ещё раз. Тринадцать.
+= ORION-9, storage.\nThere were twelve crates.\nCounted again. Thirteen.
+ORION-9, последняя запись.\nПузыри у трещин держат воздух.\nЕсли читаешь это, дыши там.
+= ORION-9, last entry.\nThe bubbles by the cracks hold air.\nIf you're reading this, breathe there.
+[ЛКМ] Срезать ламинарию
+= [LMB] Cut the kelp
+Ламинария: нужен меч
+= Kelp: needs a sword
+[E] Подобрать камешек
+= [E] Pick up the pebble
+[E] Взять жемчужину
+= [E] Take the pearl
+Устрица пустая
+= The oyster is empty
+Устрица закрыта
+= The oyster is closed
+Пузыри: можно дышать
+= Bubbles: you can breathe
+E или Esc — закрыть
+= E or Esc — close
+[E] Открыть ящик
+= [E] Open the crate
+[E] Прочитать запись
+= [E] Read the note
+В ящике была записка
+= There was a note in the crate
+Пить не хочется
+= Not thirsty
+Ты не голоден
+= You're not hungry
+
+??? · ПКМ: закрепить
+= ??? · RMB: pin
+ПКМ: закрепить
+= RMB: pin

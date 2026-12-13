@@ -902,7 +902,8 @@ fn draw_window(
     let entry = pda.selected.as_ref().and_then(|id| entries().iter().find(|e| &e.id == id));
     let now = time.elapsed_secs();
     let body = entry.map_or(String::new(), |e| {
-        let full = e.text();
+        // Перевод до печати по буквам: иначе словарь не узнал бы обрезанный текст.
+        let full = crate::lang::tr(e.text());
         let shown = ((now - pda.typed_from) * TYPE_SPEED).max(0.0) as usize;
         if shown < full.chars().count() {
             crate::sound::play_every(crate::sound::SfxId::PdaText, 0.075);

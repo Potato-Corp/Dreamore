@@ -76,7 +76,7 @@ impl Plugin for SectorPlugin {
                     tacos::play.run_if(crate::menu::playing),
                     tacos::stop.run_if(not(crate::menu::playing)),
                     (terminal::spawn_ui, terminal::window_input, terminal::draw_window).chain(),
-                    (ending::spawn, ending::trigger, secret::spawn, secret::input, ending::run, secret::collect, secret::draw, ending::final_scene, ending::motion, ending::panels, ending::skip_and_art, ending::music).chain(),
+                    (ending::spawn, ending::trigger, secret::spawn, secret::input, ending::run, secret::collect, secret::draw, ending::final_scene, ending::motion, ending::panels, ending::skip_and_art, ending::music, ending::film).chain(),
                 ),
             )
             .add_systems(PostUpdate, ambience)
@@ -726,8 +726,9 @@ fn auto_enter(
         rules.mode = crate::rules::Mode::Spectator;
     }
     // Сразу финал с титрами: DREAMORE_ENDING (`scripts\sector.ps1 -Ending`).
-    if std::env::var_os("DREAMORE_ENDING").is_some() {
-        end.t = Some(0.0);
+    // Значение — с какой секунды финала начать (для ролика: DREAMORE_ENDING=56), иначе с начала.
+    if let Ok(v) = std::env::var("DREAMORE_ENDING") {
+        end.t = Some(v.parse::<f32>().unwrap_or(0.0).max(0.0));
     }
     // Креатив для проверки: DREAMORE_CREATIVE.
     if std::env::var_os("DREAMORE_CREATIVE").is_some() {

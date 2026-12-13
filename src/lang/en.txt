@@ -1,0 +1,1141 @@
+# Английский перевод интерфейса (этап 1). Русская строка, затем «= перевод». Шаблон: {} — любая вставка.
+# Остальные файлы: en_world.txt (предметы и мир), en_texts.txt (КПК, сектор, титры), en_content.txt (assets/config).
+
+# --- Главное меню ---
+Играть
+= Play
+Сторонние миры
+= Other Worlds
+Выход
+= Quit
+Время игры: {} · сохранено {}
+= Played: {} · saved {}
+Продолжить
+= Continue
+Добро пожаловать!
+= Welcome!
+Миров пока нет. Нажми «Играть» и создай первый.
+= No worlds yet. Press “Play” and create your first one.
+Музыка: Creo — Marine Snow
+= Music: Creo — Marine Snow
+Миры
+= Worlds
+Мир патча
+= Patch World
+Всё, что исправил Prerelease Patch · куски мира с ключом 1
+= Everything the Prerelease Patch fixed · world pieces with key 1
+Пока ни одного мира
+= No worlds yet
+{} · {} · зерно {}
+= {} · {} · seed {}
+Точно?
+= Sure?
+Удалить
+= Delete
+Новый мир
+= New World
+Тестовый мир
+= Test World
+Назад
+= Back
+Рыбы
+= Fish
+Минералы
+= Minerals
+Предметы
+= Items
+Здесь появится прогресс твоего лучшего мира
+= Your best world's progress will show up here
+Прогресс: {} · {}%
+= Progress: {} · {}%
+{} ч {} мин
+= {} h {} min
+{} мин
+= {} min
+только что
+= just now
+{} мин назад
+= {} min ago
+{} ч назад
+= {} h ago
+вчера
+= yesterday
+{} дн. назад
+= {} days ago
+{} с
+= {} s
+
+# --- Создание мира ---
+Название
+= Name
+Мир
+= World
+Мир {}
+= World {}
+Зерно мира
+= World seed
+случайное
+= random
+Режим
+= Mode
+Выживание
+= Survival
+Креатив
+= Creative
+Хардкор
+= Hardcore
+Наблюдатель
+= Spectator
+Голод, здоровье и кислород. Обычная игра.
+= Hunger, health and oxygen. The normal game.
+Ничто не ранит, инструменты вечные, двойной пробел — полёт, колесо мыши — взять.
+= Nothing hurts, tools never break, double Space — fly, mouse wheel — pick block.
+Ещё жажда и стамина: пей воду и береги силы.
+= Plus thirst and stamina: drink water and save your strength.
+Сложность
+= Difficulty
+Лёгкая
+= Easy
+Средняя
+= Normal
+Сложная
+= Hard
+Урон, голод и жажда ×0,6: можно спокойно исследовать.
+= Damage, hunger and thirst ×0.6: explore in peace.
+Обычный урон и голод.
+= Normal damage and hunger.
+Урон, голод и жажда ×1,5: еда и вода кончаются быстрее.
+= Damage, hunger and thirst ×1.5: food and water run out faster.
+Тип мира
+= World type
+Обычный
+= Normal
+Островной
+= Islands
+Вода
+= Water
+Мало
+= Little
+Норма
+= Normal
+Много
+= Lots
+Начало
+= Start time
+Утро
+= Morning
+День
+= Day
+Вечер
+= Evening
+Ночь
+= Night
+Набор
+= Starter kit
+Все
+= All
+Основной
+= Basic
+Пусто
+= Empty
+Все инструменты с собой.
+= All tools with you.
+Кирка, топор и удочка.
+= Pickaxe, axe and fishing rod.
+Ничего: всё добывать самому.
+= Nothing: gather everything yourself.
+Вкл
+= On
+Выкл
+= Off
+Бонусный лут в постройках
+= Bonus loot in structures
+Читы (команды чата)
+= Cheats (chat commands)
+Зерно задано: количество воды берётся из него.
+= Seed is set: the amount of water comes from it.
+Создать
+= Create
+
+# --- Настройки ---
+Настройки
+= Settings
+Графика
+= Graphics
+Звук
+= Sound
+Управление
+= Controls
+Разное
+= Misc
+Мультиплеер
+= Multiplayer
+Полноэкранный режим (F11)
+= Fullscreen (F11)
+Размер пикселя: {}
+= Pixel size: {}
+Сколько точек экрана занимает один пиксель игры. Меньше — чётче, но тяжелее для видеокарты.
+= How many screen dots one game pixel takes. Smaller is sharper but heavier on the graphics card.
+Вертикальная синхронизация
+= V-Sync
+Убирает разрывы картинки. Выключи, если игра кажется медленной на отклик.
+= Removes screen tearing. Turn it off if the game feels slow to respond.
+Тряска камеры: {} %
+= Camera shake: {} %
+Показывать руку
+= Show arm
+Индикатор взаимодействия
+= Interaction marker
+Экранный
+= On screen
+Над предметом
+= Above object
+Экранный — значок E на самом предмете, растёт, когда подходишь ближе. Над предметом — значок над его верхом.
+= On screen — the E icon sits on the object and grows as you get closer. Above object — the icon floats over its top.
+Общая громкость: {} %
+= Master volume: {} %
+Музыка и пластинки: {} %
+= Music and records: {} %
+Звуки: {} %
+= Sounds: {} %
+Субтитры
+= Subtitles
+Подписи к звукам в правом нижнем углу. Стрелка < или > — с какой стороны звук.
+= Captions for sounds in the bottom right corner. Arrow < or > shows which side the sound is on.
+Чувствительность мыши: {}
+= Mouse sensitivity: {}
+Инвертировать мышь по вертикали
+= Invert mouse Y
+Обмен рук
+= Swap hands
+Действие второй рукой
+= Off-hand action
+Нажми букву…
+= Press a letter…
+Нажми на клавишу, потом на новую букву. Esc — отмена. Буквы из списка ниже заняты.
+= Click a key, then press the new letter. Esc cancels. Letters from the list below are taken.
+ходьба
+= walk
+бег
+= run
+Пробел
+= Space
+прыжок, в воде — вверх
+= jump, swim up in water
+присесть, в воде — вниз
+= crouch, swim down in water
+взять, открыть, использовать; инвентарь
+= pick up, open, use; inventory
+выбросить один / всю стопку
+= drop one / the whole stack
+ячейки хотбара
+= hotbar slots
+осмотреть предмет в руке
+= inspect the item in hand
+повернуть блок при стройке
+= rotate block while building
+кирка: круглая или ровная яма
+= pickaxe: round or flat hole
+лопата: режим
+= shovel: mode
+раскрыть список эффектов
+= expand the effects list
+карта
+= map
+метка на карте
+= map marker
+T, / или Enter
+= T, / or Enter
+чат (/ — сразу команда)
+= chat (/ starts a command)
+полный экран
+= fullscreen
+Ник
+= Nickname
+Игрок
+= Player
+Так тебя увидят другие: «{}». До {} символов. Пустой ник — имя учётной записи Windows. Если такой ник уже есть в мире, хост добавит цифру.
+= Others will see you as “{}”. Up to {} characters. Empty nickname — your Windows account name. If the nickname is already taken in that world, the host adds a number.
+От ника зависят цвет, блеск и шероховатость твоей фигуры — у всех одинаково. Новый ник действует со следующего подключения.
+= Your nickname sets your figure's color, shine and roughness — the same for everyone. A new nickname works from the next connection.
+Твой цвет
+= Your color
+Автосохранение раз в 2 минуты
+= Autosave every 2 minutes
+Автозамена из рюкзака
+= Auto-refill from backpack
+Статус в Discord
+= Discord status
+Esc на экране смерти — выход в меню
+= Esc on death screen — quit to menu
+Миникарта
+= Minimap
+Авто
+= Auto
+Круг
+= Round
+Квадрат
+= Square
+Поворот
+= Rotate
+Север
+= North
+
+# --- Пауза ---
+Пауза
+= Paused
+Сохранить
+= Save
+Ты в чужом мире: {}
+= You're in someone else's world: {}
+Отключиться
+= Disconnect
+Сетевая игра · открыт
+= Multiplayer · open
+Открыть для сети
+= Open to network
+В главное меню
+= Main menu
+Выйти из игры
+= Quit game
+Игра сохранена
+= Game saved
+Не удалось сохранить
+= Couldn't save
+Сохранение повреждено
+= Save is damaged
+Сохраняем мир…
+= Saving world…
+Загружаем мир…
+= Loading world…
+
+# --- Сеть ---
+Подключиться локально
+= Join on local network
+Подключиться по адресу
+= Join by address
+Подключение к {}…
+= Connecting to {}…
+Отмена
+= Cancel
+Хост отправляет мир — это может занять до минуты.
+= The host is sending the world — this can take up to a minute.
+Адрес
+= Address
+192.168.1.5 или адрес playit
+= 192.168.1.5 or a playit address
+Вставить
+= Paste
+Адрес даёт хост: в паузе → «Открыть для сети». Порт можно не писать, если он 47310.
+= The host gives you the address: Pause → “Open to network”. You can skip the port if it's 47310.
+Подключиться
+= Join
+Войти
+= Join
+другая версия игры
+= different game version
+Ищу миры в локальной сети…
+= Looking for worlds on the local network…
+Мир появится здесь, когда друг в той же сети откроет его через паузу.
+= A world shows up here when a friend on the same network opens it from the pause menu.
+Сетевая игра
+= Multiplayer
+Мир открыт · игроков в мире: {}
+= World is open · players in the world: {}
+адрес не найден — нет локальной сети
+= no address found — no local network
+Локальная сеть
+= Local network
+Друзья в той же сети найдут мир сами: «Сторонние миры» → «Подключиться локально».
+= Friends on the same network will find the world themselves: “Other Worlds” → “Join on local network”.
+Ещё и через интернет (playit.gg)
+= Also over the internet (playit.gg)
+Закрыть для сети
+= Close to network
+Друзья зайдут в этот мир, пока он открыт. Твои вещи и прогресс остаются у тебя.
+= Friends can join this world while it's open. Your items and progress stay yours.
+Открыть для локальной сети
+= Open to local network
+Открыть через playit.gg
+= Open via playit.gg
+playit.gg не установлен
+= playit.gg is not installed
+Скачать playit
+= Download playit
+playit.gg запущен
+= playit.gg is running
+playit.gg установлен, но не запущен
+= playit.gg is installed but not running
+Запустить playit
+= Start playit
+В playit.gg создай туннель TCP на локальный порт {}, скопируй адрес туннеля и вставь сюда.
+= In playit.gg create a TCP tunnel to local port {}, copy the tunnel address and paste it here.
+Адрес playit
+= playit address
+например abc.ply.gg:12345
+= e.g. abc.ply.gg:12345
+Проверить
+= Check
+Проверяю туннель…
+= Checking the tunnel…
+Туннель работает. Друзья подключаются по адресу {}
+= The tunnel works. Friends join at {}
+
+# --- HUD ---
+Эффекты  [L]
+= Effects  [L]
+эффектов нет
+= no effects
+[ПКМ] Набрать воды
+= [RMB] Fill with water
+[E] Попить
+= [E] Drink
+Наведи бутылочку на воду
+= Aim the bottle at water
+
+# --- Чат и команды ---
+Enter — чат, / — команда, /help — список команд
+= Enter — chat, / — command, /help — command list
+Ты: {}
+= You: {}
+/{} {} - {} (в будущем)
+= /{} {} - {} (coming later)
+ (в будущем)
+=  (coming later)
+Отладка:
+= Debug:
+Пустая команда. /help — список
+= Empty command. /help — list
+Нет команды /{}. /help — список
+= No command /{}. /help — list
+В этом мире читы выключены
+= Cheats are off in this world
+/{} появится позже
+= /{} is coming later
+Режим: {}
+= Mode: {}
+Время: {}
+= Time: {}
+день
+= day
+ночь
+= night
+Сейчас {} с ({})
+= Now {} s ({})
+Промотка: {}
+= Skipped: {}
+Вперёд на {}
+= Forward by {}
+Время остановлено
+= Time stopped
+Время идёт
+= Time is running
+Скорость времени x{}
+= Time speed x{}
+Пример: /speed 60 (0-1000)
+= Example: /speed 60 (0-1000)
+Игрок не найден
+= Player not found
+В последних трёх сообщениях нет координат. Пример: /tp 10 20 -5
+= No coordinates in the last three messages. Example: /tp 10 20 -5
+Телепорт: {} {} {}
+= Teleport: {} {} {}
+Зерно мира: {}
+= World seed: {}
+Ты здесь: {} {} {}
+= You are here: {} {} {}
+Плюх!
+= Splash!
+Инвентарь полон
+= Inventory full
+Выдано: {} x{}
+= Given: {} x{}
+Удары: {}
+= Hits: {}
+Номер клетки 1-9
+= Slot number 1-9
+Взмах снова обычный
+= Swing is back to normal
+забанить
+= ban
+очистить чат
+= clear chat
+наложить или снять эффект
+= add or remove an effect
+режим игры
+= game mode
+выдать предмет
+= give an item
+список команд
+= command list
+<адрес>
+= <address>
+подключиться к миру по сети
+= join a world over the network
+выгнать
+= kick
+убить
+= kill
+открыть мир для сети или закрыть
+= open or close the world to the network
+отключиться от сети
+= disconnect
+найти биом или постройку
+= find a biome or structure
+сеть и игроки с задержкой
+= network and players with ping
+поставить постройку перед собой
+= place a structure in front of you
+где я
+= where am I
+зерно мира
+= world seed
+призвать кристалл или существо: snail, hamster, bee, hive, birds, kevin, ram, рыбы
+= summon a crystal or creature: snail, hamster, bee, hive, birds, kevin, ram, fish
+ход времени мира
+= world time flow
+время суток
+= time of day
+телепорт; без координат — к последним из чата
+= teleport; without coordinates — to the last ones in chat
+погода
+= weather
+Игрок не найден: {}
+= Player not found: {}
+Неизвестный предмет: {}
+= Unknown item: {}
+Неверное количество: {} (1-9999)
+= Wrong amount: {} (1-9999)
+Неизвестный режим: {}
+= Unknown mode: {}
+Неизвестное время: {}
+= Unknown time: {}
+Неверное время: {} (пример: 1d, 5min, 30sec)
+= Wrong time: {} (example: 1d, 5min, 30sec)
+Неверная координата: {}
+= Wrong coordinate: {}
+Неизвестный эффект: {}. Можно: {}
+= Unknown effect: {}. Available: {}
+Неверное время: {}
+= Wrong time: {}
+Неполная команда: /{} {}
+= Incomplete command: /{} {}
+Тошнота
+= Nausea
+серные испарения
+= sulfur fumes
+Все эффекты сняты
+= All effects removed
+Эффект {} снят
+= Effect {} removed
+
+# --- Крафт и инвентарь ---
+Нет места в инвентаре
+= No room in inventory
+Нужно: {}
+= Needs: {}
+Готово: {} ×{}. Shift — сделать всё
+= Ready: {} ×{}. Shift — craft all
+Рецепты стекла появятся позже
+= Glass recipes are coming later
+Разложи материалы или нажми на рецепт
+= Lay out materials or click a recipe
+V — другой угол · ЛКМ — отмена
+= V — other corner · LMB — cancel
+ПКМ — первая точка
+= RMB — first point
+V — повернуть
+= V — rotate
+Shift + ПКМ — поставить блок
+= Shift + RMB — place block
+Рецепт закреплён: {}
+= Recipe pinned: {}
+Рецепт откреплён: {}
+= Recipe unpinned: {}
+Закрепить можно {} рецепта: сними лишний (ПКМ)
+= You can pin {} recipes: unpin one (RMB)
+{} (Облучатель)
+= {} (Irradiator)
+Сундук {} из {}
+= Chest {} of {}
+Сундук
+= Chest
+Крафт
+= Crafting
+верстак
+= workbench
+печь
+= furnace
+Рядом ничего нет: подойди к верстаку или печи
+= Nothing nearby: go to a workbench or furnace
+Рядом: {} · в печи {} шт.
+= Nearby: {} · {} in the furnace
+Рядом: {}
+= Nearby: {}
+Пока нечего сделать: собери материалы или подойди к верстаку и печи
+= Nothing to craft yet: gather materials or go to a workbench and furnace
+ · закреплён
+=  · pinned
+Нужна постройка: {}
+= Needs a station: {}
+Все предметы
+= All items
+Инструменты
+= Tools
+Блоки
+= Blocks
+Постройки
+= Stations
+Мебель
+= Furniture
+Еда и питьё
+= Food and drinks
+Рыба и животные
+= Fish and animals
+Ресурсы
+= Resources
+Артефакты
+= Artifacts
+Инструмент
+= Tool
+Блок
+= Block
+Постройка
+= Station
+Еда
+= Food
+Питьё
+= Drink
+Рыба
+= Fish
+Морское животное
+= Sea creature
+Минерал
+= Mineral
+Артефакт
+= Artifact
+Наковальня
+= Anvil
+Костёр
+= Campfire
+Инвентарь
+= Inventory
+Сортировать
+= Sort
+Нужны обе руки
+= Needs both hands
+Инвентарь очищен
+= Inventory cleared
+Прочность: {} / {}
+= Durability: {} / {}
+В стопке: {} из {}
+= In stack: {} of {}
+Кто-то успел раньше
+= Someone got there first
+Сложено
+= Stored
+Забрано
+= Taken
+Нет места
+= No room
+{}: {}, нет места
+= {}: {}, no room
+
+# --- Рыбалка ---
+ИДЕАЛЬНО!
+= PERFECT!
+Есть!
+= Got it!
+Сорвалась…
+= It got away…
+Жёлтая — ещё раз!
+= Yellow — once more!
+Клюёт {} рыба!
+= {} fish is biting!
+ · Серия ×{}
+=  · Streak ×{}
+ · зона ползёт!
+=  · the zone is moving!
+ЛКМ — стоп · попытка {}/2{}{}
+= LMB — stop · try {}/2{}{}
+Тянем…{}
+= Reeling…{}
+НОВЫЙ ВИД!
+= NEW SPECIES!
+РЕКОРД!
+= RECORD!
+ИДЕАЛЬНО +25% веса
+= PERFECT +25% weight
+Серия ×{}
+= Streak ×{}
+{} кг · {} · {} · коллекция {}/{}
+= {} kg · {} · {} · collection {}/{}
+
+# --- Карта ---
+Пальмовый остров
+= Palm Island
+Янтарный Лес
+= Amber Forest
+Янтарный лес
+= Amber Forest
+Дюны
+= Dunes
+Серные Пещеры
+= Sulfur Caves
+Шахта
+= Mine
+Пирс
+= Pier
+Подводные Тоннели
+= Underwater Tunnels
+Поверхность
+= Surface
+Этаж {}
+= Floor {}
+Остров
+= Island
+Неизвестно
+= Unknown
+С
+= N
+В
+= E
+Ю
+= S
+З
+= W
+Метка {}
+= Marker {}
+База
+= Base
+Лифт
+= Elevator
+Лифт, этаж {}
+= Elevator, floor {}
+Тоннели
+= Tunnels
+Место смерти
+= Death spot
+Новая метка
+= New marker
+Метка
+= Marker
+Цвет
+= Color
+Значок
+= Icon
+Показывать на картах: да
+= Show on maps: yes
+Показывать на картах: нет
+= Show on maps: no
+      курсор X {}  Z {}  {}
+=       cursor X {}  Z {}  {}
+Пещеры
+= Caves
+Злые мобы
+= Hostile mobs
+Мирные мобы
+= Peaceful mobs
+Уровень пещер
+= Cave level
+ещё не исследовано
+= not explored yet
+Точно? Нажми ещё раз
+= Sure? Click again
+Перерисовать карту
+= Redraw map
+Метки
+= Markers
+Метки ({})
+= Markers ({})
+ТП — только с читами
+= TP — cheats only
+Меток пока нет. B — метка здесь, ПКМ по карте — где укажешь.
+= No markers yet. B — marker here, RMB on the map — where you point.
+Имя
+= Name
+ТП
+= TP
+{}–{} из {}, колесо — листать
+= {}–{} of {}, wheel — scroll
+
+# --- Сеть (сообщения) ---
+Порт поиска {} занят: наверное, поиск уже открыт в другом окне игры
+= Search port {} is busy: the search is probably open in another game window
+Не удалось начать поиск миров: {}
+= Couldn't start searching for worlds: {}
+Порт — число от 1 до 65535
+= Port is a number from 1 to 65535
+/join <адрес>, например /join 192.168.1.5
+= /join <address>, e.g. /join 192.168.1.5
+ (ты)
+=  (you)
+Сеть выключена
+= Network is off
+адрес не найден
+= address not found
+В мире {}
+= In world {}
+Сеть уже работает: сначала /lan stop или /leave
+= Network is already running: first /lan stop or /leave
+Открыть для сети можно только свой мир
+= You can only open your own world to the network
+Порт {} занят другой программой
+= Port {} is used by another program
+Не удалось открыть порт {}: {}
+= Couldn't open port {}: {}
+Отключено
+= Disconnected
+{} вышел из мира
+= {} left the world
+у тебя старая версия игры
+= your game version is older
+у хоста старая версия игры
+= the host's game version is older
+Другая версия: {}
+= Different version: {}
+В мире нет мест
+= The world is full
+{} зашёл в мир
+= {} joined the world
+Связь с хостом потеряна
+= Lost connection to the host
+Хост не прислал мир
+= The host didn't send the world
+Хост не отвечает
+= The host isn't responding
+Ты в мире как {}
+= You're in the world as {}
+Хост закрыл мир
+= The host closed the world
+хост
+= host
+вы
+= you
+Игроки — {}
+= Players — {}
+Одиночная игра
+= Singleplayer
+Программа playit не найдена. Нажми «Скачать playit», установи её и попробуй снова.
+= playit wasn't found. Click “Download playit”, install it and try again.
+Не удалось запустить playit: {}
+= Couldn't start playit: {}
+Впиши адрес туннеля из окна playit или с сайта playit.gg
+= Enter the tunnel address from the playit window or playit.gg
+Адрес не найден. Проверь, что он скопирован из playit целиком (например abc.gl.joinmc.link или x.ply.gg:12345)
+= Address not found. Check that you copied the whole address from playit (e.g. abc.gl.joinmc.link or x.ply.gg:12345)
+Адрес не найден. Проверь, что он скопирован из playit целиком
+= Address not found. Check that you copied the whole address from playit
+Это адрес этого компьютера или локальной сети, а не туннеля. Впиши адрес, который показывает playit
+= That's this computer's or local network's address, not the tunnel's. Enter the address playit shows
+Туннель не отвечает: агент playit не запущен или туннель не создан для TCP-порта {}
+= The tunnel isn't responding: the playit agent isn't running or there's no tunnel for TCP port {}
+По адресу никто не ждёт соединения: туннель playit выключен или настроен не на порт {}
+= Nobody is listening at that address: the playit tunnel is off or not set to port {}
+Туннель есть, но до игры не доводит: в playit укажи локальный порт {} (TCP) и проверь, что агент запущен
+= The tunnel exists but doesn't reach the game: set local port {} (TCP) in playit and check that the agent is running
+Ответил другой мир Dreamore, а не этот: туннель ведёт на другой компьютер
+= A different Dreamore world answered, not this one: the tunnel leads to another computer
+Ответила другая версия Dreamore: проверь, что у вас одна версия игры
+= A different Dreamore version answered: check that you both have the same version
+По адресу отвечает не Dreamore: туннель ведёт на другую программу, а нужен порт {}
+= Something other than Dreamore answers there: the tunnel leads to another program, it should be port {}
+Туннель принял соединение, но игра не ответила: агент playit не запущен или туннель ведёт не на порт {}
+= The tunnel accepted the connection but the game didn't answer: the playit agent isn't running or the tunnel isn't on port {}
+Сначала открой мир
+= Open the world first
+Не удалось начать проверку: {}
+= Couldn't start the check: {}
+игра закрыла сеть
+= the game closed the network
+Адрес не найден. Проверь, что он написан верно.
+= Address not found. Check that it's spelled right.
+отверг
+= refused
+Никто не ждёт на этом адресе: мир не открыт для сети или порт другой.
+= Nobody is waiting at this address: the world isn't open to the network or the port is different.
+время ожидания
+= timed out
+Хост не отвечает. Проверь адрес, туннель playit или брандмауэр Windows.
+= The host isn't responding. Check the address, the playit tunnel or Windows Firewall.
+разорвано
+= reset
+Соединение оборвалось.
+= The connection dropped.
+Ошибка сети: {}
+= Network error: {}
+
+# --- Пластинки ---
+Пластинка «Amber»
+= Record “Amber”
+Пластинка «Grass»
+= Record “Grass”
+Пластинка «Juice»
+= Record “Juice”
+Пластинка «Jump»
+= Record “Jump”
+Пластинка «Waves»
+= Record “Waves”
+Пластинка «Nubs»
+= Record “Nubs”
+Пластинка «Room»
+= Record “Room”
+Пластинка
+= Record
+[E] Поставить: {}
+= [E] Put on: {}
+[E] Сменить на: {}
+= [E] Switch to: {}
+[E] Стоп — {}  ·  [Shift+E] Достать
+= [E] Stop — {}  ·  [Shift+E] Take out
+[E] Играть: {}  ·  [Shift+E] Достать
+= [E] Play: {}  ·  [Shift+E] Take out
+Проигрыватель: нужна пластинка в руке
+= Record player: hold a record
+Возьми пластинку в руку: их находят в сундуках построек
+= Hold a record: they're found in structure chests
+
+# --- Статус в Discord ---
+В главном меню
+= In the main menu
+На мальдивах
+= Chilling in the Maldives
+Исследует янтарь
+= Exploring amber
+Дышит серой
+= Breathing sulfur
+Переключился на Subnautica
+= Switched to Subnautica
+Синтезирует...
+= Synthesizing...
+Отдыхает
+= Resting
+Копается в шахте
+= Digging in the mine
+
+
+# Права и команды в сети (net/ops.rs)
+кто видит команды операторов: только автор или все
+= who sees operator commands: only the author or everyone
+снять права оператора
+= take away operator rights
+выдать права оператора (команды в сетевой игре)
+= give operator rights (commands in multiplayer)
+ты сам
+= yourself
+ближайший другой игрок (один в мире — ты)
+= nearest other player (you, if you are alone)
+все игроки
+= all players
+все игроки (существа командами не выбираются)
+= all players (creatures can't be targeted by commands)
+случайный игрок
+= random player
+{} - {}
+= {} - {}
+Неизвестный выбор игроков: {}. Можно: @s, @p, @a, @e, @r
+= Unknown target selector: {}. Available: @s, @p, @a, @e, @r
+Игрока нет в мире: {}
+= Player is not in the world: {}
+В мире нет игроков
+= There are no players in the world
+Неизвестно, где ты: ближайшего не найти
+= Your position is unknown: can't find the nearest player
+Другие игроки ещё не появились в мире
+= Other players haven't appeared in the world yet
+{} применил к тебе /{}
+= {} used /{} on you
+Подожди: идёт подключение к миру
+= Wait: connecting to the world
+Нужны права оператора: их выдаёт хост командой /op {}
+= Operator rights needed: the host gives them with /op {}
+Готово: /{} → {}
+= Done: /{} → {}
+Игрок ещё не появился в мире
+= The player hasn't appeared in the world yet
+Телепорт к игроку: нужен один игрок
+= Teleport to a player: exactly one player needed
+Сейчас /console general: команды операторов видят все
+= Now /console general: everyone sees operator commands
+Сейчас /console player: ответ видит только автор команды
+= Now /console player: only the command's author sees the reply
+Мир не открыт
+= No world is open
+Команды операторов теперь видят все игроки
+= All players now see operator commands
+Ответ команды теперь видит только её автор
+= Only the command's author now sees its reply
+{} — хост, он оператор всегда
+= {} is the host and is always an operator
+Хоста нельзя лишить прав
+= The host's rights can't be taken away
+{} уже оператор
+= {} is already an operator
+{} не оператор
+= {} is not an operator
+Ты теперь оператор: команды с правами работают
+= You are now an operator: commands that need rights work
+Права оператора сняты
+= Your operator rights were taken away
+{} теперь оператор
+= {} is now an operator
+{} больше не оператор
+= {} is no longer an operator
+Ты оператор этого мира: команды с правами работают
+= You are an operator in this world: commands that need rights work
+
+# /gamerule (rules.rs, net/ops.rs)
+правила мира: без имени — все, с именем — значение
+= world rules: without a name — all, with a name — its value
+команды с читами (true/false)
+= cheat commands (true/false)
+сложность: easy, normal, hard
+= difficulty: easy, normal, hard
+солнце движется (true/false)
+= the sun moves (true/false)
+игроки ранят друг друга (true/false)
+= players can hurt each other (true/false)
+Нет правила {}. Есть: {}
+= No rule {}. Available: {}
+{}: нужно true или false (1/0, t/f, y/n), а не {}
+= {}: needs true or false (1/0, t/f, y/n), not {}
+difficulty: easy, normal или hard (0, 1, 2), а не {}
+= difficulty: easy, normal or hard (0, 1, 2), not {}
+Правила мира:
+= World rules:
+  {} = {} — {}
+=   {} = {} — {}
+{} = {}
+= {} = {}
+Нет правила {}. /gamerule — список
+= No rule {}. /gamerule — list
+Правило {} = {}
+= Rule {} = {}
+
+# Сообщения о смерти и вход/выход (Prerelease 4.2, этап 6)
+сообщения о смерти: off, serious, normal, funny
+= death messages: off, serious, normal, funny
+deathMessages: off, serious, normal или funny, а не {}
+= deathMessages: off, serious, normal or funny, not {}
+{} снова в мире
+= {} is back in the world
+{} умирает
+= {} died
+{} растворяется во сне
+= {} dissolved into the dream
+Сигнал от {} больше не приходит
+= The signal from {} stopped coming
+{} решает, что на сегодня хватит
+= {} decided that's enough for today
+{} выходит из чата жизни
+= {} left the chat of life
+{} разбивается при падении
+= {} fell to their death
+Земля поднимается навстречу {}
+= The ground rose up to meet {}
+{} падает и больше не просыпается
+= {} fell and never woke up
+{} проверяет гравитацию. Работает
+= {} tested gravity. It works
+{} забывает, что не умеет летать
+= {} forgot they can't fly
+{} попадает под обвал
+= {} was crushed by a cave-in
+Камень закрывает {} от света
+= The stone shut {} away from the light
+Шахта забирает {} себе
+= The mine kept {} for itself
+{} находит слишком много камня сразу
+= {} found too much stone at once
+Шахта обнимает {} слишком крепко
+= The mine hugged {} too tightly
+{} умирает от голода
+= {} starved to death
+Пустота внутри {} становится тише всего
+= The emptiness inside {} grew quieter than anything
+{} засыпает и больше не видит снов
+= {} fell asleep and dreams no more
+{} забывает пообедать. Навсегда
+= {} forgot to have lunch. Forever
+{} садится на слишком строгую диету
+= {} went on a far too strict diet
+{} задыхается
+= {} suffocated
+Последний вдох {} остаётся под водой
+= The last breath of {} stayed under the water
+Тишина заполняет лёгкие {}
+= Silence filled the lungs of {}
+{} пытается дышать водой
+= {} tried to breathe water
+{} не успевает отрастить жабры
+= {} didn't grow gills in time
+{} задыхается в серном ручье
+= {} choked in a sulfur stream
+Жёлтый туман укрывает {}
+= The yellow mist covered {}
+Сера запоминает {}
+= The sulfur remembers {}
+{} принимает серную ванну
+= {} took a sulfur bath
+{} пахнет тухлыми яйцами. Уже не важно
+= {} smells of rotten eggs. Doesn't matter anymore
+Кевин съедает {}
+= Kevin ate {}
+Песок шевелится, и {} больше нет
+= The sand stirred, and {} was gone
+Дюны поглощают {}
+= The Dunes swallowed {}
+{} знакомится с Кевином поближе
+= {} got to know Kevin up close
+Кевин благодарит {} за обед
+= Kevin thanks {} for lunch
+Рыба-таран добивает {}
+= A ram fish finished off {}
+Что-то в темноте туннеля находит {}
+= Something in the dark of the tunnel found {}
+Вода смыкается над {}
+= The water closed over {}
+{} проигрывает спор с рыбой
+= {} lost an argument with a fish
+Рыба-таран не уступает дорогу {}
+= A ram fish didn't give way to {}
+Пчёлы зажаливают {}
+= Bees stung {} to death
+Гул улья — последнее, что слышит {}
+= The hum of the hive is the last thing {} heard
+Пчёлы уносят сон {}
+= The bees carried away the dream of {}
+{} узнаёт, зачем пчёлам жало
+= {} found out what bees need stingers for
+{} выбирает не тот цветок
+= {} picked the wrong flower
+{} зря трогает хомячка
+= {} shouldn't have touched the hamster
+Маленькие глаза смотрят, как исчезает {}
+= Small eyes watched {} disappear
+{} нарушает договор с хомячками
+= {} broke the pact with the hamsters
+Хомячок 1, {} 0
+= Hamster 1, {} 0
+{} недооценивает хомячка
+= {} underestimated the hamster
+{} падает от руки {}
+= {} was slain by {}
+Сон {} обрывает {}
+= The dream of {} was cut short by {}
+{} больше не видит снов. Последним был {}
+= {} dreams no more. The last one they saw was {}
+{} получает урок от {}
+= {} got a lesson from {}
+{} не успевает договориться с {}
+= {} couldn't come to terms with {} in time
+{} погибает от существа
+= {} was killed by a creature
+Что-то находит {} раньше
+= Something found {} first
+Сон {} заканчивается чужими шагами
+= The dream of {} ended with someone else's footsteps
+{} слишком громко ходит
+= {} walked too loudly
+Кто-то съедает {} целиком
+= Something ate {} whole

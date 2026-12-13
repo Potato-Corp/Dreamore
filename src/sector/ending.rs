@@ -174,11 +174,15 @@ pub(super) fn music(
         (true, true) if !end.started => {
             end.started = true;
             end.lost_sync = true;
-            if let Some(h) = song.as_ref().and_then(|s| s.0.clone()) {
+            // Съёмка ролика (`film`): песни нет, время по шагу кадра.
+            if let Some(h) = song.as_ref().and_then(|s| s.0.clone()).filter(|_| film_dir().is_none()) {
+                // Финал начат не с нуля (DREAMORE_ENDING=сек): песня с той же секунды.
+                let from = end.t.unwrap_or(0.0);
                 end.lost_sync = false;
-                end.offset = 0.0;
+                end.offset = from;
                 let vol = bevy::audio::Volume::Linear(settings.music_volume());
-                commands.spawn((EndMusic, AudioPlayer::new(h), PlaybackSettings::ONCE.with_volume(vol)));
+                let start = std::time::Duration::from_secs_f32(from);
+                commands.spawn((EndMusic, AudioPlayer::new(h), PlaybackSettings::ONCE.with_volume(vol).with_start_position(start)));
             }
         }
         (false, _) => {
@@ -281,6 +285,41 @@ pub(super) fn hush(
             s.unmute();
             commands.entity(e).try_remove::<Hushed>();
         }
+    }
+}
+
+/// Съёмка финала для ролика (только `dev`): `DREAMORE_ENDING_FILM=папка`, вместе с `DREAMORE_ENDING=сек`.
+/// Время идёт ровно 1/60 с за кадр (`TimeUpdateStrategy`), каждый кадр — `f00000.png`; песня не играет,
+/// её накладывает ffmpeg с той же секунды (`scripts/ending_film.ps1`). `DREAMORE_ENDING_FILM_TO=сек` — конец.
+pub(super) fn film_dir() -> Option<String> {
+    if !crate::DEV {
+        return None;
+    }
+    std::env::var("DREAMORE_ENDING_FILM").ok()
+}
+
+pub(super) fn film(mut commands: Commands, end: Res<Ending>, mut n: Local<Option<u32>>, mut exit: MessageWriter<AppExit>) {
+    use bevy::render::view::screenshot::{Screenshot, save_to_disk};
+    let Some(dir) = film_dir() else { return };
+    let Some(t) = end.t else { return };
+    let to: f32 = std::env::var("DREAMORE_ENDING_FILM_TO").ok().and_then(|v| v.parse().ok()).unwrap_or(80.0);
+    let Some(k) = n.as_mut() else {
+        // Первый кадр финала: дальше время по шагу кадра, а не по часам.
+        commands.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(std::time::Duration::from_secs_f64(1.0 / 60.0)));
+        let _ = std::fs::create_dir_all(&dir);
+        info!("FILM финал с {t:.2} с в {dir}");
+        *n = Some(0);
+        return;
+    };
+    if *k == 0 {
+        // Отсюда ffmpeg берёт секунду песни для звука.
+        info!("FILM START {t:.4}");
+    }
+    commands.spawn(Screenshot::primary_window()).observe(save_to_disk(format!("{dir}/f{k:05}.png")));
+    *k += 1;
+    if t >= to {
+        info!("FILM готово: {k} кадров, до {t:.2} с");
+        exit.write(AppExit::Success);
     }
 }
 

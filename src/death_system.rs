@@ -220,7 +220,7 @@ impl DeathCause {
             DamageCause::Suffocation | DamageCause::Sulfur => DeathCause::Drowning,
             DamageCause::CaveIn => DeathCause::Rockfall,
             DamageCause::Starvation => DeathCause::Hunger,
-            DamageCause::OneShot | DamageCause::RamFish | DamageCause::Bee | DamageCause::Other => DeathCause::Entity,
+            DamageCause::OneShot | DamageCause::RamFish | DamageCause::Bee | DamageCause::Player | DamageCause::Other => DeathCause::Entity,
             DamageCause::Kevin => DeathCause::Kevin,
             DamageCause::Hamster => DeathCause::Hamster,
         }

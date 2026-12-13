@@ -112,7 +112,7 @@ fn worker(rx: Receiver<Option<Doing>>) {
             Some(d) => c
                 .set_activity(
                     activity::Activity::new()
-                        .details(d.text())
+                        .details(crate::lang::tr(d.text()))
                         .assets(activity::Assets::new().large_image(LOGO).large_text("Dreamore"))
                         .timestamps(activity::Timestamps::new().start(start)),
                 )

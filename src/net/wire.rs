@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use std::io::{self, Read};
 
 /// Версия протокола. Разные версии друг к другу не подключаются.
-pub const VERSION: u32 = 3;
+pub const VERSION: u32 = 6;
 /// Порт по умолчанию (TCP).
 pub const DEFAULT_PORT: u16 = 47_310;
 /// Больше кадр не бывает: снимок мира с раскопками — единицы мегабайт.
@@ -45,6 +45,19 @@ pub struct Pose {
     /// Вибрация шагов по песку (`dunes::seismo::Vibration::value`): по ней Кевин хоста слышит гостя.
     #[serde(default)]
     pub vib: f32,
+    /// Часы отправителя (с) в момент снимка: получатель раскладывает положения по времени снятия,
+    /// а не прихода (TCP приносит их пачками). 0 — старый клиент, тогда по времени прихода.
+    #[serde(default)]
+    pub t: f64,
+    /// Летит в креативе (`rules::Fly`): фигура наклоняется по ходу полёта.
+    #[serde(default)]
+    pub fly: bool,
+    /// Счётчик заметных ударов по игроку (по кругу): сменился — фигура вздрагивает и мигает.
+    #[serde(default)]
+    pub hurt: u8,
+    /// Игрок умер (до возрождения): фигура падает и растворяется.
+    #[serde(default)]
+    pub dead: bool,
 }
 
 /// Как игрок движется: от этого поза ног и рук.
@@ -67,7 +80,14 @@ pub enum Msg {
     /// Хост → клиент: не пустили, причина для игрока.
     Reject { reason: String },
     Joined(PeerInfo),
-    Left { id: u32 },
+    /// Хост → всем: тот же игрок вернулся (переподключение): прежний заход убран тихо (`Left` с `quiet`).
+    Rejoined(PeerInfo),
+    /// Игрок вышел. `quiet` — без строки в чат (переподключение, сразу придёт `Rejoined`).
+    Left {
+        id: u32,
+        #[serde(default)]
+        quiet: bool,
+    },
     /// Положение. Клиент шлёт своё (id хост подменяет на настоящий), хост рассылает всех.
     State { id: u32, pose: Pose },
     /// Замер задержки: отвечают `Pong` с тем же числом.
@@ -93,6 +113,22 @@ pub enum Msg {
     Critters(CritterFrame),
     /// Гость → хост: ударил животное с этим номером (`sync_critters`).
     CritterHit { id: u32 },
+    /// Гость → хост: команда с правами (без `/`). Хост проверяет права сам (`ops`).
+    Cmd { text: String },
+    /// Хост → игрок: выполни у себя (права проверены, игрок заменён на `@s`), `by` — кто ввёл.
+    Exec { text: String, by: String },
+    /// Хост → игрок: строки в его чат (ответ на команду, права).
+    Reply { lines: Vec<String> },
+    /// Хост → всем: правила мира после `/gamerule` (режим игры у каждого свой и не входит).
+    GameRules { cheats: bool, difficulty: u8, game: crate::rules::GameRules },
+    /// Игрок → хост: ударил игрока `target` (`pvp`). Хост проверяет `friendlyFire`.
+    Hit { target: u32, amount: f32 },
+    /// Хост → игрок: тебя ударил `by` (`pvp`).
+    Hurt { by: u32, amount: f32 },
+    /// Игрок → хост: я умер (`deaths::Cause` числом, кто ударил последним — если игрок).
+    Died { cause: u8, by: Option<u32> },
+    /// Хост → всем: сообщение о смерти (`deaths`). Текст собирает каждый на своём языке по `roll`.
+    Death { victim: u32, cause: u8, by: Option<u32>, style: u8, roll: u32 },
 }
 
 /// Животные для одного гостя за такт (`sync_critters`).
@@ -264,7 +300,7 @@ mod tests {
                 players: vec![PeerInfo { id: 0, nick: "host".into() }],
                 host_pose: Pose { pos: [1.0, 20.5, -3.25], yaw: 0.5, pitch: -0.1, crouch: 0.0, mode: Mode::Ground, ..Default::default() },
             },
-            Msg::State { id: 1, pose: Pose { pos: [0.1, 0.2, 0.3], yaw: 1.0, pitch: 0.0, crouch: 0.75, mode: Mode::Swim, held: 12345, paused: true, swing: 7, vib: 0.25 } },
+            Msg::State { id: 1, pose: Pose { pos: [0.1, 0.2, 0.3], yaw: 1.0, pitch: 0.0, crouch: 0.75, mode: Mode::Swim, held: 12345, paused: true, swing: 7, vib: 0.25, t: 12.5, fly: true, hurt: 3, dead: true } },
             Msg::Pings(vec![(0, 0), (1, 42)]),
             Msg::Chat { id: 1, text: "привет \"мир\"".into() },
             Msg::Bye,

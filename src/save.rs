@@ -111,9 +111,23 @@ pub struct Meta {
     pub saved: u64,
     pub playtime: f32,
     pub rules: crate::rules::Rules,
+    /// Стартовый набор мира (0 все, 1 основной, 2 пусто): его же получает гость при первом входе.
+    /// `None` — старое сохранение без строки `kit`, см. `Meta::kit`.
+    pub kit: Option<u8>,
+    /// Операторы мира (`net::ops`): ники в виде слова команды, строчными. Хост — оператор всегда.
+    pub ops: Vec<String>,
+    /// `/console general`: команды операторов видят все игроки, а не только автор.
+    pub console_all: bool,
+    /// Правила `/gamerule`, которых нет в `rules`.
+    pub game: crate::rules::GameRules,
 }
 
 impl Meta {
+    /// Набор мира; у старых сохранений — по правилу бонусного лута, как в окне создания.
+    pub fn kit(&self) -> u8 {
+        self.kit.unwrap_or(u8::from(!self.rules.bonus)).min(2)
+    }
+
     /// Новый мир с этим зерном; название из DREAMORE_NAME или «Мир N» с первым свободным номером.
     pub fn fresh(seed: u32) -> Self {
         let mut m = Self::numbered(seed);
@@ -141,6 +155,10 @@ impl Meta {
             saved: now,
             playtime: 0.0,
             rules: default(),
+            kit: None,
+            ops: Vec::new(),
+            console_all: false,
+            game: default(),
         }
     }
 }
@@ -167,6 +185,15 @@ fn meta_from(text: &str, id: &str) -> Option<Meta> {
             "saved" => m.saved = v.parse().unwrap_or(0),
             "playtime" => m.playtime = v.parse().unwrap_or(0.0),
             "rules" => m.rules = crate::rules::Rules::from_text(v),
+            "kit" => m.kit = v.parse::<u8>().ok().map(|k| k.min(2)),
+            "op" if !v.is_empty() && !m.ops.iter().any(|o| o == v) => m.ops.push(v.to_string()),
+            "console" => m.console_all = v == "general",
+            "gamerule" => {
+                if let Some((name, value)) = v.split_once(' ') {
+                    let mut rules = m.rules;
+                    let _ = crate::rules::set_rule(name, value.trim(), &mut rules, &mut m.game);
+                }
+            }
             _ => {}
         }
     }
@@ -340,6 +367,18 @@ impl SaveData {
         let _ = writeln!(s, "saved {}", m.saved);
         let _ = writeln!(s, "playtime {}", m.playtime);
         let _ = writeln!(s, "rules {}", m.rules.to_text());
+        if let Some(k) = m.kit {
+            let _ = writeln!(s, "kit {k}");
+        }
+        for op in &m.ops {
+            let _ = writeln!(s, "op {}", op.replace('\n', " "));
+        }
+        if m.console_all {
+            let _ = writeln!(s, "console general");
+        }
+        let _ = writeln!(s, "gamerule friendlyFire {}", m.game.friendly_fire);
+        let _ = writeln!(s, "gamerule doDaylightCycle {}", m.game.daylight);
+        let _ = writeln!(s, "gamerule deathMessages {}", m.game.deaths.word());
         let _ = writeln!(s, "time {}", self.time);
         let (p, yaw, pitch) = self.player;
         let _ = writeln!(s, "player {} {} {} {} {}", p.x, p.y, p.z, yaw, pitch);
@@ -737,6 +776,8 @@ pub struct Settings {
     pub subtitles: bool,
     /// Значок «E»: true — экранный (на объекте, растёт при приближении), false — над объектом.
     pub prompt_screen: bool,
+    /// Язык интерфейса (`lang`). По умолчанию зависит от сборки.
+    pub lang: crate::lang::Lang,
 }
 
 impl Default for Settings {
@@ -765,6 +806,7 @@ impl Default for Settings {
             invert_y: false,
             subtitles: false,
             prompt_screen: true,
+            lang: crate::lang::Lang::default_for_build(),
         }
     }
 }
@@ -808,18 +850,20 @@ impl Settings {
                     "invert_y" => s.invert_y = v == "1",
                     "subtitles" => s.subtitles = v == "1",
                     "prompt_screen" => s.prompt_screen = v != "0",
+                    "lang" => s.lang = crate::lang::Lang::from_word(v).unwrap_or(s.lang),
                     "key_offuse" => s.key_offuse = crate::qol::offhand::key_from(v).filter(|k| crate::qol::offhand::bindable(*k)).unwrap_or(s.key_offuse),
                     _ => {}
                 }
             }
         }
+        crate::lang::set(s.lang);
         s
     }
 
     pub fn store(&self) {
         let _ = fs::create_dir_all(root());
         let text = format!(
-            "sensitivity {}\nautosave {}\npixel {}\narm {}\ndeath_esc {}\nminimap {}\nminimap_round {}\nminimap_rotate {}\nminimap_zoom {}\nminimap_scale {}\nauto_replace {}\nkey_swap {}\nkey_offuse {}\ncamera_shake {}\nwindow {}\ndiscord {}\nsound {}\nmaster {}\nmusic {}\nvsync {}\ninvert_y {}\nsubtitles {}\nprompt_screen {}\n",
+            "sensitivity {}\nautosave {}\npixel {}\narm {}\ndeath_esc {}\nminimap {}\nminimap_round {}\nminimap_rotate {}\nminimap_zoom {}\nminimap_scale {}\nauto_replace {}\nkey_swap {}\nkey_offuse {}\ncamera_shake {}\nwindow {}\ndiscord {}\nsound {}\nmaster {}\nmusic {}\nvsync {}\ninvert_y {}\nsubtitles {}\nprompt_screen {}\nlang {}\n",
             self.sensitivity,
             u8::from(self.autosave),
             self.pixel,
@@ -842,7 +886,8 @@ impl Settings {
             u8::from(self.vsync),
             u8::from(self.invert_y),
             u8::from(self.subtitles),
-            u8::from(self.prompt_screen)
+            u8::from(self.prompt_screen),
+            self.lang.word()
         );
         let _ = fs::write(root().join("settings.txt"), text);
     }
@@ -1085,19 +1130,9 @@ fn new_world_start(
     }
     inv.off = None;
     inv.spent.clear();
-    // Кирка и топор есть всегда, бонусный лут добавляет несколько случайных вещей.
-    if start.kit < 2 {
-        inv.slots = [None; SLOTS];
-        inv.add(Item::Pickaxe, 1);
-        inv.add(Item::Axe, 1);
-    } else {
-        inv.slots = [None; SLOTS];
-    }
-    if start.kit == 0 {
-        let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_nanos() as u64);
-        for (item, n) in bonus_loot(&mut crate::underwater::dice(t)) {
-            inv.add(item, n);
-        }
+    inv.slots = [None; SLOTS];
+    for (item, n) in kit_items(start.kit, now_nanos()) {
+        inv.add(item, n);
     }
     inv.selected = 0;
     // Стартовые вещи игрок не добывал: они найдены, но записи КПК про них («Первая кирка»)
@@ -1107,6 +1142,24 @@ fn new_world_start(
     pda.absorb_kit(&given);
     kit.write(crate::camp::CampKit);
     commands.remove_resource::<NewWorldStart>();
+}
+
+fn now_nanos() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_nanos() as u64)
+}
+
+/// Стартовые вещи набора: 0 — кирка, топор и бонусный лут (случайный по `salt`), 1 — кирка и топор,
+/// 2 — ничего. Одно место и для создателя мира, и для гостя сети.
+pub fn kit_items(kit: u8, salt: u64) -> Vec<(Item, u32)> {
+    let mut out = Vec::new();
+    if kit < 2 {
+        out.push((Item::Pickaxe, 1));
+        out.push((Item::Axe, 1));
+    }
+    if kit == 0 {
+        out.extend(bonus_loot(&mut crate::underwater::dice(salt)));
+    }
+    out
 }
 
 /// /newworld [зерно]: то же, что «Создать» в меню (для проверок).
@@ -1613,6 +1666,7 @@ fn apply_cmd(world: &mut World) {
                 meta.id = crate::patchworld::SAVE_ID.to_string();
             }
             meta.rules = opts.rules;
+            meta.kit = Some(opts.kit.min(2));
             let name = opts.name.trim();
             if !name.is_empty() {
                 meta.name = name.chars().take(32).collect();
@@ -1689,13 +1743,30 @@ pub fn guest_snapshot(world: &mut World) -> Option<(u32, String)> {
 }
 
 /// Гость: мир хоста плюс своё личное из прошлого захода в этот же мир (то же зерно и дата создания).
-/// Впервые — пустой инвентарь, полное здоровье, точка `spawn`.
+/// Впервые — стартовый набор этого мира (как у хоста при создании), полное здоровье, точка `spawn`.
+/// Повторный вход возвращает прошлые вещи, набор второй раз не выдаётся.
 pub fn guest_world(host_text: &str, prev: Option<SaveData>, spawn: Vec3, yaw: f32) -> Option<SaveData> {
+    guest_world_salted(host_text, prev, spawn, yaw, now_nanos())
+}
+
+fn guest_world_salted(host_text: &str, prev: Option<SaveData>, spawn: Vec3, yaw: f32, salt: u64) -> Option<SaveData> {
     let mut d = SaveData::from_text(host_text, NET_ID)?;
     d.meta.id = NET_ID.to_string();
     match prev.filter(|p| p.meta.seed == d.meta.seed && p.meta.created == d.meta.created) {
         Some(p) => take_personal(&mut d, p),
-        None => d.player = (spawn, yaw, 0.0),
+        None => {
+            d.player = (spawn, yaw, 0.0);
+            // Раскладка как у `Inventory::add`, только по пустому инвентарю: каждая вещь — своя клетка.
+            let mut inv = Inventory::empty();
+            for (item, n) in kit_items(d.meta.kit(), salt) {
+                inv.add(item, n);
+            }
+            d.slots = inv.slots.iter().enumerate().filter_map(|(i, s)| Some((i, (*s)?))).collect();
+            d.off = None;
+            d.selected = 0;
+            // Стартовые вещи считаются найденными, как у создателя мира.
+            d.seen = d.slots.iter().map(|(_, s)| s.item).collect();
+        }
     }
     Some(d)
 }
@@ -1759,7 +1830,9 @@ mod tests {
         let fresh = guest_world(&text, None, spawn, 1.0).unwrap();
         assert_eq!(fresh.meta.id, NET_ID);
         assert_eq!(fresh.player.0, spawn);
-        assert!(fresh.slots.is_empty());
+        // Первый вход: набор мира (у образца «основной» — кирка и топор), как у хоста при создании.
+        let items: Vec<Item> = fresh.slots.iter().map(|(_, s)| s.item).collect();
+        assert_eq!(items, vec![Item::Pickaxe, Item::Axe]);
         assert_eq!((fresh.dug.clone(), fresh.gone.clone(), fresh.meta.seed), (host.dug.clone(), host.gone.clone(), host.meta.seed), "мир хоста");
         // Второй заход в тот же мир: своё остаётся.
         let mut prev = fresh.clone();
@@ -1768,9 +1841,35 @@ mod tests {
         let again = guest_world(&text, Some(prev.clone()), spawn, 0.0).unwrap();
         assert_eq!(again.slots, host.slots);
         assert_eq!(again.player.0, Vec3::ONE);
-        // Другой мир — всё с нуля.
+        // Повторный вход набор не повторяет: вещи ровно прошлые, без добавки.
+        let mut emptied = prev.clone();
+        emptied.slots.clear();
+        assert!(guest_world(&text, Some(emptied), spawn, 0.0).unwrap().slots.is_empty());
+        // Другой мир — всё с нуля, снова со стартовым набором.
         prev.meta.created += 1;
-        assert!(guest_world(&text, Some(prev), spawn, 0.0).unwrap().slots.is_empty());
+        assert_eq!(guest_world(&text, Some(prev), spawn, 0.0).unwrap().slots.len(), 2);
+    }
+
+    #[test]
+    fn guest_gets_the_world_kit() {
+        let mut host = sample();
+        take_personal(&mut host, SaveData::default());
+        let spawn = Vec3::ZERO;
+        for (kit, min, max) in [(0u8, 4usize, 7usize), (1, 2, 2), (2, 0, 0)] {
+            host.meta.kit = Some(kit);
+            let d = guest_world_salted(&host.to_text(), None, spawn, 0.0, 7).unwrap();
+            assert!((min..=max).contains(&d.slots.len()), "набор {kit}: {} вещей", d.slots.len());
+            assert_eq!(d.meta.kit(), kit, "набор доезжает до гостя в тексте мира");
+            if kit < 2 {
+                assert!(d.slots.iter().any(|(_, s)| s.item == Item::Pickaxe) && d.slots.iter().any(|(_, s)| s.item == Item::Axe));
+            }
+        }
+        // Старое сохранение без строки kit: по бонусному луту.
+        host.meta.kit = None;
+        host.meta.rules.bonus = false;
+        assert_eq!(meta_from(&host.to_text(), "x").unwrap().kit(), 1);
+        host.meta.rules.bonus = true;
+        assert_eq!(meta_from(&host.to_text(), "x").unwrap().kit(), 0);
     }
 
     fn sample() -> SaveData {
@@ -1784,6 +1883,10 @@ mod tests {
                 saved: 200,
                 playtime: 123.5,
                 rules: crate::rules::Rules { mode: crate::rules::Mode::Hardcore, ..default() },
+                kit: Some(1),
+                ops: vec!["bob".into(), "ann_lee".into()],
+                console_all: true,
+                game: crate::rules::GameRules { friendly_fire: false, daylight: false, deaths: crate::rules::DeathStyle::Funny },
             },
             time: 640.25,
             player: (Vec3::new(1.5, 17.25, -3.0), 0.7, -0.2),

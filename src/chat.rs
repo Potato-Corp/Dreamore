@@ -28,8 +28,8 @@ const BOTTOM: f32 = 100.0;
 pub struct ChatState {
     pub open: bool,
     input: String,
-    /// (текст, когда добавлено)
-    history: Vec<(String, f32)>,
+    /// (текст, когда добавлено, цвет: `None` — белый)
+    history: Vec<(String, f32, Option<Color>)>,
     sent: Vec<String>,
     recall: usize,
     just_closed: bool,
@@ -43,6 +43,13 @@ pub struct ChatState {
     recalled: bool,
     /// Строки, которые нужно выполнить как отправленные (из режима снимков).
     pub pending: Vec<String>,
+    /// Команды, которые хост разрешил и прислал выполнить у себя (`net::ops`): (команда без `/`,
+    /// кто ввёл, кому ответить — когда хост выполняет общее для мира за другого игрока).
+    pub granted: Vec<(String, String, Option<u32>)>,
+    /// Ответы для других игроков: (номер, строка). Отправляет `net::ops::flush`.
+    pub outbox: Vec<(u32, String)>,
+    /// Ники для подсказок: кто в мире сейчас (`net::ops::chat_players`).
+    players: Vec<String>,
     /// Ctrl+Z: прежние варианты строки и какой правкой сделан последний.
     undo: Vec<String>,
     last_edit: Option<Edit>,
@@ -65,11 +72,29 @@ impl ChatState {
         self.say(text, now);
     }
 
+    /// Строка своим цветом (вход и выход игроков, смерти в сети).
+    pub fn tinted(&mut self, text: impl Into<String>, now: f32, color: Color) {
+        self.say(text, now);
+        if let Some(last) = self.history.last_mut() {
+            last.2 = Some(color);
+        }
+    }
+
+    /// Кто в мире изменился — подсказки с никами заново (ушедших в них больше нет).
+    pub fn set_players(&mut self, players: Vec<String>) {
+        if self.players != players {
+            self.players = players;
+            self.hints_for.clear();
+            self.hints_for.push('\0');
+            self.refresh();
+        }
+    }
+
     /// Строка изменилась — подсказки заново.
     fn refresh(&mut self) {
         if self.hints_for != self.input {
             self.hints_for.clone_from(&self.input);
-            self.hints = commands::hints(&self.input);
+            self.hints = commands::hints(&self.input, &self.players);
             self.pick = 0;
             self.cycling = false;
         }
@@ -85,7 +110,8 @@ impl ChatState {
             self.pick = if back { (self.pick + n - 1) % n } else { (self.pick + 1) % n };
         }
         self.input.truncate(self.hints.from);
-        self.input.push_str(self.hints.list[self.pick]);
+        let text = self.hints.list[self.pick].text.clone();
+        self.input.push_str(&text);
         self.hints_for.clone_from(&self.input);
         self.cycling = true;
         self.recalled = false;
@@ -123,7 +149,13 @@ impl ChatState {
     }
 
     fn say(&mut self, text: impl Into<String>, now: f32) {
-        self.history.push((text.into(), now));
+        let text = text.into();
+        // Проверки сети (`DREAMORE_NET_EXIT`): каждая строка чата — в журнал.
+        static LOG: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if *LOG.get_or_init(|| crate::DEV && std::env::var_os("DREAMORE_NET_EXIT").is_some()) {
+            info!("CHAT {text}");
+        }
+        self.history.push((text, now, None));
         let extra = self.history.len().saturating_sub(100);
         self.history.drain(..extra);
     }
@@ -290,9 +322,10 @@ fn typing(
     mut hits: ResMut<crate::mining::AutoStrike>,
     mut forward: MessageWriter<ChatCommand>,
     (mut rules, mut slot): (ResMut<crate::rules::Rules>, ResMut<crate::save::Slot>),
-    (net, mut say_net): (Res<crate::net::Net>, MessageWriter<crate::net::SayChat>),
+    (net, mut say_net, mut ask_net): (Res<crate::net::Net>, MessageWriter<crate::net::SayChat>, MessageWriter<crate::net::ops::AskCommand>),
 ) {
     let mut fwd = Vec::new();
+    let mut ask = Vec::new();
     let mut bag = Bag {
         inv: &mut inv,
         ui: &mut inv_ui,
@@ -301,6 +334,9 @@ fn typing(
         fwd: &mut fwd,
         cheats: rules.cheats || crate::shot::offscreen(),
         mode: None,
+        online: net.active(),
+        granted: false,
+        ask: &mut ask,
     };
     let shift = shifts.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
     let ctrl = shifts.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]);
@@ -312,6 +348,27 @@ fn typing(
             forward.write(ChatCommand(c));
         }
     };
+    // Разрешённое хостом: без проверки читов и обратно в сеть не уходит.
+    let granted = std::mem::take(&mut chat.granted);
+    if !granted.is_empty() {
+        let (cheats, me) = (bag.cheats, crate::net::my_nick());
+        bag.cheats = true;
+        bag.granted = true;
+        for (cmd, by, back) in granted {
+            if by != me && back.is_none() {
+                let name = cmd.split_whitespace().next().unwrap_or_default().to_lowercase();
+                chat.say(format!("{by} применил к тебе /{name}"), now);
+            }
+            for r in run_command(&cmd, &mut cycle, &mut splashes, &mut player, &mut chat, &mut bag) {
+                match back {
+                    Some(id) => chat.outbox.push((id, r)),
+                    None => chat.say(r, now),
+                }
+            }
+        }
+        bag.cheats = cheats;
+        bag.granted = false;
+    }
     for text in std::mem::take(&mut chat.pending) {
         // «type строка» — напечатать, не отправляя (снимки подсказок); «tab» — нажать Tab.
         if let Some(t) = text.strip_prefix("type ") {
@@ -335,6 +392,9 @@ fn typing(
         }
     }
     send(bag.fwd, &mut forward);
+    for c in bag.ask.drain(..) {
+        ask_net.write(crate::net::ops::AskCommand(c));
+    }
     let opened = chat.open;
     for ev in events {
         if !opened {
@@ -383,6 +443,9 @@ fn typing(
                         chat.say(r, now);
                     }
                     send(bag.fwd, &mut forward);
+                    for c in bag.ask.drain(..) {
+                        ask_net.write(crate::net::ops::AskCommand(c));
+                    }
                 } else if net.active() {
                     // В сети — всем; своё вернётся от хоста с ником, по общему порядку.
                     say_net.write(crate::net::SayChat(text));
@@ -534,7 +597,7 @@ fn draw(
     let start = chat.history.len().saturating_sub(LINES);
     let shown = &chat.history[start..];
     for (line, mut text, mut color, mut bg, mut vis, mut node) in &mut lines {
-        let Some((msg, at)) = shown.get(line.0).filter(|_| !in_menu) else {
+        let Some((msg, at, tint)) = shown.get(line.0).filter(|_| !in_menu) else {
             *vis = Visibility::Hidden;
             if node.display != Display::None {
                 node.display = Display::None;
@@ -558,7 +621,7 @@ fn draw(
         if text.0 != *msg {
             text.0.clone_from(msg);
         }
-        color.0 = Color::srgba(1.0, 1.0, 1.0, alpha);
+        color.0 = tint.unwrap_or(Color::WHITE).with_alpha(alpha);
         bg.0 = Color::srgba(0.0, 0.0, 0.0, 0.45 * alpha);
     }
     if let Ok((mut text, mut vis)) = input.single_mut() {
@@ -607,11 +670,16 @@ fn draw_hints(
     let first = (chat.pick + 1).saturating_sub(HINTS);
     for (row, mut text, mut color, mut n) in &mut rows {
         let (s, c) = if row.0 == HINTS {
-            (usage.as_str(), Color::srgb(0.6, 0.62, 0.66))
+            (usage.clone(), Color::srgb(0.6, 0.62, 0.66))
         } else {
             let i = first + row.0;
             let c = if i == chat.pick { Color::srgb(1.0, 0.85, 0.25) } else { Color::srgb(0.82, 0.84, 0.88) };
-            (list.get(i).copied().unwrap_or_default(), c)
+            let s = match list.get(i) {
+                Some(h) if h.note.is_empty() => h.text.clone(),
+                Some(h) => format!("{} - {}", h.text, h.note),
+                None => String::new(),
+            };
+            (s, c)
         };
         if text.0 != s {
             text.0 = s.to_string();
@@ -678,6 +746,12 @@ struct Bag<'a> {
     cheats: bool,
     /// Новый режим игры (/gamemode).
     mode: Option<crate::rules::Mode>,
+    /// Идёт сетевая игра: команды с правами решает хост.
+    online: bool,
+    /// Команду прислал хост: права уже проверены.
+    granted: bool,
+    /// Команды для хоста (`net::ops::AskCommand`).
+    ask: &'a mut Vec<String>,
 }
 
 /// Команда чата, которую разбирает другой модуль (рыбалка, стили). Ответ — через `ChatState::reply`.
@@ -711,11 +785,17 @@ fn run_command(
     if !crate::DEV && spec.is_none() {
         return vec![format!("Нет команды /{}. /help — список", name.to_lowercase())];
     }
-    if !bag.cheats && !spec.is_some_and(|c| c.free) {
-        return vec!["В этом мире читы выключены".into()];
-    }
     if spec.is_some_and(|c| c.future) {
         return vec![format!("/{} появится позже", name.to_lowercase())];
+    }
+    // Права операторов решает хост (без сети — свой мир), в сети и всё с правами: игрок только просит.
+    let scope = commands::scope(name);
+    if scope == commands::Scope::Admin || (bag.online && !bag.granted && scope != commands::Scope::Local) {
+        bag.ask.push(cmd.to_string());
+        return vec![];
+    }
+    if !bag.cheats && !spec.is_some_and(|c| c.free) {
+        return vec!["В этом мире читы выключены".into()];
     }
     match name.to_lowercase().as_str() {
         "help" if crate::DEV && args == ["debug"] => DEBUG_HELP.iter().map(|s| s.to_string()).collect(),
@@ -778,7 +858,7 @@ fn run_command(
             };
             // Без координат — координаты из последних сообщений чата (/locate, «встретимся на …»).
             let from_chat = if args.is_empty() || (args.len() == 1 && commands::target(args[0]).is_ok()) {
-                match commands::coords_from_chat(chat.history.iter().map(|(t, _)| t.as_str())) {
+                match commands::coords_from_chat(chat.history.iter().map(|(t, ..)| t.as_str())) {
                     Some(c) => Some(c),
                     None => return vec!["В последних трёх сообщениях нет координат. Пример: /tp 10 20 -5".into()],
                 }

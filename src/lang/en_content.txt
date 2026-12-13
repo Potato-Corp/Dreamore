@@ -1,0 +1,539 @@
+# en_content
+
+# --- assets/config/larbador.ron ---
+СИЯЮЩИЕ
+= RADIANT
+ТЯЖЁЛЫЕ
+= HEAVY
+СОЛНЕЧНЫЕ
+= SOLAR
+ПЕЩЕРНЫЕ
+= CAVERN
+ЖИВЫЕ
+= LIVING
+СОННЫЕ
+= DREAMY
+Добывается. Ищи минерал с синим отливом.
+= Mined. Look for a mineral with a blue sheen.
+Синий отлив внутри лабрадорита на самом деле этот элемент. С него таблица получила имя.
+= The blue sheen inside labradorite is actually this element. The table got its name from it.
+Добывается. Ищи металл со ступенчатыми радужными кристаллами.
+= Mined. Look for a metal with stepped rainbow crystals.
+Радужная плёнка на висмуте. Тяжёлый, но красивый, поэтому его прощают.
+= The rainbow film on bismuth. Heavy, but pretty, so it's forgiven.
+Добывается. Ищи жёлтый минерал с резким запахом.
+= Mined. Look for a yellow mineral with a sharp smell.
+Тёплый жёлтый элемент, который держит в себе солнечный свет. В темноте немного греет ладонь.
+= A warm yellow element that holds sunlight inside. In the dark it warms your palm a little.
+Добывается. Ищи минерал, который растёт в пещерах колючими натёками.
+= Mined. Look for a mineral that grows in caves as spiky drips.
+Растёт в пещерах вместе с натёками. Каждый год прибавляет по капле.
+= Grows in caves along with the drips. Adds one drop every year.
+Добывается. Ищи розовый минерал со слоями, похожими на лепестки.
+= Mined. Look for a pink mineral with layers like petals.
+Розовые слои родохрозита похожи на лепестки, отсюда имя. Пахнет цветами, хотя не должен.
+= The pink layers of rhodochrosite look like petals, hence the name. It smells of flowers, though it shouldn't.
+Добывается. Ищи камень, внутри которого переливаются все цвета.
+= Mined. Look for a stone with every color shimmering inside.
+Игра цвета в опале. Если долго смотреть, кажется, что видишь чужой сон.
+= The play of color in opal. Stare long enough and it feels like you're seeing someone else's dream.
+Синтез в Облучателе.
+= Synthesized in the Irradiator.
+Светится сам по себе, ровно и без тепла. Инженеры TWILIGHT держат им открытыми глаза.
+= Glows by itself, evenly and without heat. TWILIGHT engineers use it to keep their eyes open.
+Крупинка размером с горошину весит как ведро воды. Падает чуть быстрее, чем должна.
+= A pea-sized grain weighs as much as a bucket of water. It falls a little faster than it should.
+Нагревается от прикосновения и остывает, только когда о нём забудут.
+= Heats up when touched and only cools down once it's forgotten.
+Хранит эхо пещеры, где его нашли. Если поднести к уху, слышно капли.
+= Keeps the echo of the cave it was found in. Hold it to your ear and you hear dripping.
+Зелёный и тёплый. Трава рядом с ним растёт вдвое быстрее.
+= Green and warm. Grass near it grows twice as fast.
+Усыпляет всё живое вокруг. Даже часы рядом с ним начинают отставать.
+= Puts everything alive around it to sleep. Even clocks near it start running late.
+Раскладывает свет на цвета, которых нет в радуге. Названий для них пока не придумали.
+= Splits light into colors that aren't in the rainbow. Nobody has named them yet.
+Плотнее любого камня. Сквозь него не проходит даже звук.
+= Denser than any stone. Not even sound passes through it.
+Маленькое солнце в кристалле. Днём ярче, ночью тускнеет, как будто устаёт.
+= A little sun in a crystal. Brighter by day, dimmer at night, as if it gets tired.
+Снаружи серый камень, внутри полость с кристаллами. Каждый раз внутри разное.
+= A gray stone outside, a hollow with crystals inside. Something different every time.
+Пускает корни, если оставить его на земле. Через неделю цветёт.
+= Puts down roots if left on the ground. Blooms a week later.
+Тяжёлый тёмно-фиолетовый элемент. Рядом с ним снятся одинаковые сны.
+= A heavy dark violet element. Near it everyone dreams the same dreams.
+Северное сияние, сжатое в кристалл. Тихо переливается даже в полной темноте.
+= The northern lights squeezed into a crystal. It quietly shimmers even in total darkness.
+Со дна, которого нет на карте. Холодный и почти чёрный.
+= From a seabed that isn't on the map. Cold and nearly black.
+Свечение вокруг солнца, пойманное в банку. Банка теплеет.
+= The glow around the sun, caught in a jar. The jar gets warm.
+Из самых глубоких пещер. Чем глубже его держишь, тем ярче он светится.
+= From the deepest caves. The deeper you hold it, the brighter it glows.
+Похоже, что он дышит. Инженеры спорят, живой ли он.
+= It seems to breathe. The engineers argue whether it's alive.
+Синтез в Облучателе. Последняя клетка.
+= Synthesized in the Irradiator. The last cell.
+Последний элемент. Когда он появляется в таблице, симуляция TWILIGHT считается завершённой.
+= The last element. When it appears in the table, the TWILIGHT simulation is considered complete.
+Тайная клетка.
+= A secret cell.
+Золотистый, тёплый и очень любит семечки. Официально его нет.
+= Golden, warm and very fond of seeds. Officially it doesn't exist.
+Белый и пушистый. Официально его тоже нет.
+= White and fluffy. Officially it doesn't exist either.
+
+# --- assets/config/reactions.ron ---
+Сияющий элемент и минерал, который светится под ультрафиолетом.
+= The radiant element and a mineral that glows under ultraviolet.
+Радужный металл и тяжёлая свинцовая руда кубиками.
+= The rainbow metal and a heavy lead ore in cubes.
+Солнечный элемент и застывшая древняя смола.
+= The solar element and hardened ancient resin.
+Пещерный элемент и прозрачный камень, который двоит картинку.
+= The cavern element and a clear stone that doubles the picture.
+Цветочный элемент и зелёный камень с кольцами, как у дерева.
+= The flower element and a green stone with rings like a tree.
+Элемент снов и фиолетовый кварц, который кладут под подушку.
+= The dream element and a violet quartz people put under their pillow.
+Свет, который не греет, и чёрное стекло вулкана с радугой внутри.
+= Light that doesn't warm, and black volcanic glass with a rainbow inside.
+Тяжёлый элемент и самый плотный слиток из печи.
+= The heavy element and the densest ingot from the furnace.
+Горячий элемент и золотистый камень, названный в честь огня.
+= The hot element and a golden stone named after fire.
+Эхо пещеры и небесно-голубой минерал, что растёт внутри жеод.
+= The cave echo and a sky-blue mineral that grows inside geodes.
+Зелёный элемент роста и оливковый камень из вулканов.
+= The green element of growth and an olive stone from volcanoes.
+Сон наяву и зелёное стекло, упавшее с неба.
+= A waking dream and green glass that fell from the sky.
+Свет, разложенный на цвета, и то, что снится.
+= Light split into colors, and what you dream about.
+Самое плотное вещество и то, что растёт в раковинах на дне.
+= The densest substance and what grows in shells on the seabed.
+Маленькое солнце и красная руда ртути.
+= The little sun and the red ore of mercury.
+Камень с полостью и камень, меняющий цвет.
+= The hollow stone and the stone that changes color.
+То, что пускает корни, и маленькое солнце.
+= The one that puts down roots, and the little sun.
+Одинаковые сны и северное сияние.
+= Identical dreams and the northern lights.
+Тёплое и золотистое, и то, что любят прятать за щёку.
+= Warm and golden, and what likes being stuffed in a cheek.
+Свет и что-то очень пушистое.
+= Light and something very fluffy.
+
+# --- assets/config/pda.ron ---
+Сеанс запущен
+= Session started
+> ВХОД: player_1\n> СИМУЛЯЦИЯ TWILIGHT: СТАБИЛЬНА\n\nДобро пожаловать. Задача сеанса: исследовать остров, добывать минералы и заполнить таблицу Ларбадора.\n\nКПК сам сохранит всё важное. Новые записи появятся над хотбаром.
+= > LOGIN: player_1\n> TWILIGHT SIMULATION: STABLE\n\nWelcome. Session objective: explore the island, mine minerals and fill the Larbador table.\n\nThe PDA saves everything important by itself. New entries appear above the hotbar.
+Бретт
+= Brett
+Привет из лаборатории
+= Hello from the lab
+Это Бретт, инженер смены. Если читаешь, значит вход прошёл нормально. Ура.\n\nШахта у беседки, лифт работает. Наверное.\n\nОсвальд просит передать: не ходи в пески за краем острова. Я спросил почему. Он сказал «просто не ходи».
+= This is Brett, shift engineer. If you're reading this, the login went fine. Yay.\n\nThe mine is by the gazebo, the elevator works. Probably.\n\nOswald asks me to pass this on: don't go into the sands past the edge of the island. I asked why. He said “just don't”.
+С чего начать
+= Where to start
+1. Срубить пальму топором, набрать камней.\n2. Сделать верстак (книга рецептов слева сверху в инвентаре).\n3. Кирка — и вниз, в шахту, на лифте.\n4. Каждый новый минерал попадает в бестиарий.
+= 1. Chop a palm with the axe, gather some stones.\n2. Make a workbench (the recipe book is top left in the inventory).\n3. A pickaxe — and down into the mine on the elevator.\n4. Every new mineral goes into the bestiary.
+Лаборатория ORION-9 принадлежит компании Velora. Здесь держат все симуляции: TWILIGHT, где ты сейчас, и ещё несколько, о которых в КПК писать запрещено.\n\nВедущие инженеры TWILIGHT: Бретт и Освальд.\n\nВ лаборатории живут два джунгарских хомяка, Лимон и Ананас. Официально их нет.
+= The ORION-9 lab belongs to the Velora company. All the simulations are kept here: TWILIGHT, where you are now, and a few more that we're not allowed to write about in the PDA.\n\nLead TWILIGHT engineers: Brett and Oswald.\n\nTwo Djungarian hamsters live in the lab, Lemon and Pineapple. Officially they don't exist.
+Вымышленная периодическая таблица. В ней элементы, которых нет в настоящей: Orchid, Manticvarium, Solbin, Talagmitium и другие.\n\nЧасть клеток пока пустая. Элементы для них не добываются, их получают реакциями в Облучателе.\n\nКогда таблица заполнится, симуляция будет считаться завершённой.
+= A fictional periodic table. It has elements that aren't in the real one: Orchid, Manticvarium, Solbin, Talagmitium and others.\n\nSome cells are still empty. Their elements can't be mined; they're made by reactions in the Irradiator.\n\nWhen the table is full, the simulation will be considered complete.
+Дальше — печь
+= Next — the furnace
+Верстак готов. Следующий шаг: печь из булыжника.\n\nВ печи руда плавится в слитки, а сырая рыба жарится. Топливо: дерево, уголь или древесный уголь.
+= The workbench is ready. Next step: a cobblestone furnace.\n\nThe furnace smelts ore into ingots and fries raw fish. Fuel: wood, coal or charcoal.
+Освальд
+= Oswald
+Про кристаллы
+= About crystals
+Освальд на связи. Вижу, ты нашёл первые пять минералов. Хорошо.\n\nКаждый вид попадает в бестиарий. Собери 80 % бестиария, и я открою тебе чертёж Облучателя.\n\nБретту не говори, он хотел сделать это сам.
+= Oswald here. I see you've found your first five minerals. Good.\n\nEvery species goes into the bestiary. Collect 80 % of the bestiary and I'll unlock the Irradiator blueprint for you.\n\nDon't tell Brett, he wanted to do it himself.
+Почему кристаллы светятся
+= Why crystals glow
+Кристаллы TWILIGHT хранят свет, который в симуляции не успели выключить. Чем реже минерал, тем дольше он помнит этот свет.\n\nВ отчётах Velora это называется «остаточная яркость». Бретт называет это «баг, который всем нравится».
+= TWILIGHT crystals keep light that the simulation never got around to switching off. The rarer the mineral, the longer it remembers that light.\n\nVelora reports call it “residual brightness”. Brett calls it “the bug everyone likes”.
+Улов
+= The catch
+Ты поймал рыбу! Я так и не научился в своей же симуляции.\n\nВсе виды попадают в бестиарий рыб. Жареная рыба лечит лучше сырой. Проверено не на мне.
+= You caught a fish! I never learned how in my own simulation.\n\nEvery species goes into the fish bestiary. Fried fish heals better than raw. Not tested on me.
+Чертёж Облучателя
+= Irradiator blueprint
+Собрано 80 % бестиария минералов. Как обещал: чертёж Облучателя теперь в книге рецептов.\n\nОблучатель соединяет вещества и получает новые элементы для таблицы Ларбадора. Крафт сложный, понадобятся кристаллы.
+= 80 % of the mineral bestiary collected. As promised: the Irradiator blueprint is now in the recipe book.\n\nThe Irradiator combines substances and produces new elements for the Larbador table. The craft is complex, you'll need crystals.
+Ты получил Luxium. Мы держим кусочек на пульте ночной смены: светит ровно, глаза не устают.\n\nОсвальд говорит, что это нарушение техники безопасности. Освальд сам им читает.
+= You got Luxium. We keep a chip of it on the night shift console: it glows evenly and your eyes don't get tired.\n\nOswald says it's a safety violation. Oswald reads by it himself.
+Gravium в таблице. Не роняй его на ногу. Серьёзно.\n\nВ прошлом сеансе player_0 уронил крупинку в шахту. Она до сих пор падает. Мы проверяли.
+= Gravium is in the table. Don't drop it on your foot. Seriously.\n\nIn the last session player_0 dropped a grain into the mine. It's still falling. We checked.
+Pyrolin греется, пока о нём думаешь. Я пробовал не думать. Не получилось, конечно.\n\nПоложи его в сундук и займись чем-нибудь другим. Через час остынет.
+= Pyrolin heats up as long as you think about it. I tried not thinking. Didn't work, of course.\n\nPut it in a chest and do something else. It'll cool down in an hour.
+Grottium записан. Если поднести к уху, слышно капли из той пещеры, где был минерал.\n\nБретт уверяет, что однажды услышал там шаги. Я ему не верю. Почти.
+= Grottium logged. Hold it to your ear and you hear the drops from the cave the mineral came from.\n\nBrett insists he once heard footsteps there. I don't believe him. Almost.
+Verdanium! Я положил свой образец на подоконник, теперь у нас в лаборатории трава. На подоконнике.\n\nНе говори Освальду, он думает, что это мох.
+= Verdanium! I put my sample on the windowsill, and now we have grass in the lab. On the windowsill.\n\nDon't tell Oswald, he thinks it's moss.
+Somnium получен. Держи его подальше от кровати, если хочешь проснуться вовремя.\n\nЧасы рядом с ним отстают. Мои отстали на 412 дней. Это была шутка. Наверное.
+= Somnium obtained. Keep it away from your bed if you want to wake up on time.\n\nClocks near it run late. Mine fell 412 days behind. That was a joke. Probably.
+Prismium раскладывает свет на цвета, которых нет в радуге. Мы пытались их назвать.\n\nЛучшее, что придумали: «почти-синий» и «тот, от которого чешется нос». Предложения принимаются.
+= Prismium splits light into colors that aren't in the rainbow. We tried to name them.\n\nThe best we came up with: “almost-blue” and “the one that makes your nose itch”. Suggestions welcome.
+Densium плотнее всего, что мы знаем. Сквозь него не проходит даже звук.\n\nЯ кладу его на стол, когда Бретт поёт. Помогает.
+= Densium is denser than anything we know. Not even sound gets through it.\n\nI put it on the desk when Brett sings. It helps.
+Heliorin — маленькое солнце. Днём ярче, ночью тускнеет. Мне кажется, он устаёт так же, как мы.\n\nЕсли он погаснет совсем, накрой его ладонями. Не спрашивай, просто поверь.
+= Heliorin is a little sun. Brighter by day, dimmer at night. I think it gets tired just like us.\n\nIf it goes out completely, cup it in your hands. Don't ask, just trust me.
+Geodium записан. Внутри каждый раз разные кристаллы. Мы вскрыли сорок образцов, ни одного одинакового.\n\nСорок первый вскрывать не стали. Он слишком тихо лежал.
+= Geodium logged. There are different crystals inside every time. We cracked forty samples, no two alike.\n\nWe didn't crack the forty-first. It was lying there too quietly.
+Florium пускает корни, если оставить его на земле. Через неделю цветёт.\n\nЦветы пахнут родохрозитом. То есть ничем. Но приятно.
+= Florium puts down roots if left on the ground. A week later it blooms.\n\nThe flowers smell like rhodochrosite. That is, like nothing. But it's nice.
+Manticvarium получен. Рядом с ним всем снится один и тот же сон.\n\nМне снилась беседка и дверь вниз. Бретту тоже. Обсуждать это мы не будем.
+= Manticvarium obtained. Near it, everyone dreams the same dream.\n\nI dreamed of the gazebo and a door leading down. So did Brett. We're not discussing it.
+Aurorium! Северное сияние в кристалле. Я выключил свет в лаборатории и полчаса просто смотрел.\n\nОсвальд тоже смотрел, только делал вид, что проверяет датчики.
+= Aurorium! The northern lights in a crystal. I turned off the lights in the lab and just watched for half an hour.\n\nOswald watched too, he just pretended to check the sensors.
+Abyssium. Холодный, почти чёрный, и со дна, которого нет на карте.\n\nМы проверили: такого дна нет. Но образец есть. Держи его в сухом месте и не задавай ему вопросов.
+= Abyssium. Cold, almost black, and from a seabed that isn't on the map.\n\nWe checked: there's no such seabed. But there is a sample. Keep it somewhere dry and don't ask it questions.
+Coronium — свечение вокруг солнца, пойманное в банку. Банка теплеет.\n\nЯ подписал на банке «не открывать». Освальд дописал «тем более тебе».
+= Coronium — the glow around the sun, caught in a jar. The jar gets warm.\n\nI labeled the jar “do not open”. Oswald added “especially you”.
+Profundium записан. Чем глубже его держишь, тем ярче он светится.\n\nВ самом низу шахты он светит так, что видно стены. Не спрашивай, как глубоко я спускался.
+= Profundium logged. The deeper you hold it, the brighter it glows.\n\nAt the very bottom of the mine it glows so bright you can see the walls. Don't ask how deep I went.
+Vivium, кажется, дышит. Мы спорим уже три дня, живой он или нет.\n\nЯ дал ему имя на всякий случай. Его зовут Вова. Освальд против.
+= Vivium seems to breathe. We've been arguing for three days whether it's alive.\n\nI named it just in case. Its name is Vova. Oswald is against it.
+> ЭЛЕМЕНТ 24: TWILIGHTIUM\n> ТАБЛИЦА ЛАРБАДОРА: ЗАПОЛНЕНА\n\nСимуляция TWILIGHT достигла цели. Записи переданы в Velora.\n\n> player_0 ........ ПРОЦЕСС «larbador_fill» ЗАВЕРШЁН
+= > ELEMENT 24: TWILIGHTIUM\n> LARBADOR TABLE: COMPLETE\n\nThe TWILIGHT simulation has reached its goal. The records have been sent to Velora.\n\n> player_0 ........ PROCESS “larbador_fill” TERMINATED
+Подожди. Limonium? Его нет в официальной таблице. Откуда ты его взял?\n\nОн золотистый, тёплый и... съел мои семечки. Лимон, это ты?
+= Wait. Limonium? It's not in the official table. Where did you get it?\n\nIt's golden, warm and... it ate my sunflower seeds. Lemon, is that you?
+Pinappium. Белый, пушистый и спит у меня на клавиатуре.\n\nОфициально его нет. Неофициально — передай Ананасу, что он молодец.
+= Pinappium. White, fluffy and sleeping on my keyboard.\n\nOfficially it doesn't exist. Unofficially — tell Pineapple he did great.
+Первая кирка
+= First pickaxe
+О, кирка! Теперь ты официально шахтёр TWILIGHT.\n\nСовет: бей по камням с красным крестом, там руда. Серые просто камни, их тоже можно, но скучно.\n\nИ ещё. Если в списке игроков увидишь кого-то кроме себя, не пугайся. Это старый профиль, мы его никак не удалим.
+= Oh, a pickaxe! Now you're officially a TWILIGHT miner.\n\nTip: hit the rocks with a red cross, that's where the ore is. The gray ones are just rocks, you can hit those too, but it's boring.\n\nOne more thing. If you see someone other than yourself in the player list, don't panic. It's an old profile, we just can't delete it.
+Журнал: второй профиль
+= Log: second profile
+> ПРОВЕРКА СЕАНСА\n> player_1 ........ АКТИВЕН\n> player_0 ........ НЕ ОТВЕЧАЕТ (412 дн.)\n\n> ПОПЫТКА ОТКЛЮЧИТЬ player_0\n> ОТКАЗАНО: профиль занят процессом «larbador_fill»\n\n> Сообщить инженеру смены? [Н]
+= > SESSION CHECK\n> player_1 ........ ACTIVE\n> player_0 ........ NOT RESPONDING (412 d)\n\n> ATTEMPTING TO DISCONNECT player_0\n> DENIED: profile is busy with process “larbador_fill”\n\n> Notify the shift engineer? [N]
+Про сроки
+= About deadlines
+Печь — правильно. Без слитков дальше не пройти.\n\nСкажу прямо, раз Бретт не скажет: у Velora есть срок. Если таблица не заполнится до проверки, TWILIGHT закроют и сотрут вместе со всем, что внутри.\n\nТак что не трать время на рыбалку. Ладно, немного можно.
+= The furnace — good call. You won't get further without ingots.\n\nI'll say it straight, since Brett won't: Velora has a deadline. If the table isn't filled by the inspection, TWILIGHT will be shut down and erased along with everything inside.\n\nSo don't waste time fishing. Okay, a little is fine.
+Протокол Velora №12
+= Velora Protocol No. 12
+ВНУТРЕННИЙ ДОКУМЕНТ VELORA\n\nЦель TWILIGHT: вырастить в симуляции минералы, которых нет в природе, и записать их структуру. Настоящие минералы острова — «затравка»: из них Облучатель собирает новые элементы.\n\nТаблица Ларбадора — не учебник, а карта того, что уже удалось получить.\n\nПримечание на полях (почерк Бретта): «а зачем им это — не написано».
+= VELORA INTERNAL DOCUMENT\n\nPurpose of TWILIGHT: grow minerals in the simulation that don't exist in nature, and record their structure. The island's real minerals are the “seed”: the Irradiator builds new elements from them.\n\nThe Larbador table isn't a textbook, it's a map of what has been obtained so far.\n\nNote in the margin (Brett's handwriting): “why they need this — it doesn't say”.
+Про player_0
+= About player_0
+Ладно, ты всё равно увидишь в журнале. До тебя был другой тестер, player_0. Он прошёл почти всю таблицу, а потом перестал отвечать.\n\nСнаружи с ним всё нормально, честно! Просто его профиль до сих пор что-то делает внутри. Освальд говорит, это «хвост процесса».\n\nЯ не очень верю Освальду.
+= Fine, you'll see it in the log anyway. Before you there was another tester, player_0. He got through almost the whole table, and then stopped responding.\n\nHe's totally fine outside, honest! It's just that his profile is still doing something in here. Oswald calls it “the tail of the process”.\n\nI don't really believe Oswald.
+Лимон сбежал
+= Lemon escaped
+Новости из лаборатории: Лимон сбежал из клетки и два часа сидел в серверной на тёплом блоке питания.\n\nАнанас всё это время смотрел на меня с осуждением.\n\nК чему я это: если в симуляции увидишь хомяка, это не баг. Наверное.
+= News from the lab: Lemon escaped from the cage and spent two hours in the server room sitting on a warm power supply.\n\nPineapple stared at me disapprovingly the whole time.\n\nWhy I'm telling you this: if you see a hamster in the simulation, it's not a bug. Probably.
+Наковальня улучшает инструмент по частям: лезвие, потом рукоять. Лестница: дерево, камень, железо, золото, пирит, рубин, изумруд, танзанит.\n\nВыше танзанита идут бенитоит и пейнит. Пейнит в TWILIGHT почти не встречается: его туда не закладывали. Откуда он взялся, я не знаю.\n\nЕсли найдёшь — сообщи мне, а не Бретту.
+= The anvil upgrades a tool part by part: the blade, then the handle. The ladder: wood, stone, iron, gold, pyrite, ruby, emerald, tanzanite.\n\nAbove tanzanite come benitoite and painite. Painite almost never shows up in TWILIGHT: it was never put there. I don't know where it came from.\n\nIf you find some, tell me, not Brett.
+Журнал: время
+= Log: time
+> СИНХРОНИЗАЦИЯ ЧАСОВ\n> снаружи: 14:02\n> внутри: день 37\n\n> РАСХОЖДЕНИЕ РАСТЁТ\n> 1 час снаружи ≈ 6,5 дня внутри\n\n> Рекомендация: не сообщать player_1.
+= > CLOCK SYNC\n> outside: 14:02\n> inside: day 37\n\n> DRIFT INCREASING\n> 1 hour outside ≈ 6.5 days inside\n\n> Recommendation: do not inform player_1.
+Файл без имени
+= Untitled file
+если ты это читаешь значит ты тоже собираешь таблицу\n\nя дошёл до 24 клетки. последние две не открываются обычными реакциями. Lm и Pn. в журнале облучателя они зачёркнуты не просто так\n\nне верь что заполненная таблица = выход. проверь сам что откроется\n\nи покорми хомяков если доберёшься
+= if you're reading this then you're filling the table too\n\ni made it to cell 24. the last two won't open with normal reactions. Lm and Pn. they're crossed out in the irradiator log for a reason\n\ndon't believe that a full table = a way out. check for yourself what opens\n\nand feed the hamsters if you get there
+Без Бретта
+= Without Brett
+Пишу по закрытому каналу. Ты нашёл файл player_0, я видел.\n\nОн не пропал. Его сеанс зациклился на последних клетках таблицы, и мы не можем его вытащить, не стерев TWILIGHT. Velora это устраивает: зацикленный профиль продолжает выдавать данные.\n\nЯ хочу, чтобы ты дошёл до конца. Тогда, возможно, хватит данных закрыть его цикл. Бретту пока не говори: он будет волноваться.
+= I'm writing over a closed channel. You found player_0's file, I saw.\n\nHe didn't disappear. His session got stuck in a loop on the last cells of the table, and we can't pull him out without erasing TWILIGHT. Velora is fine with that: a looped profile keeps producing data.\n\nI want you to make it to the end. Then maybe there will be enough data to close his loop. Don't tell Brett yet: he'll worry.
+Ты собрал Облучатель!
+= You built the Irradiator!
+ТЫ СОБРАЛ ОБЛУЧАТЕЛЬ!!! Я его проектировал, между прочим.\n\nКидай вещества в левое отверстие, жми ЗАПУСК. Неверное сочетание даст шлак, это не страшно.\n\nТолько одно: если терминал начнёт показывать то, чего ты не делал, выключи его и напиши мне. Такое было один раз. С player_0.
+= YOU BUILT THE IRRADIATOR!!! I designed it, by the way.\n\nThrow substances into the left opening, press START. A wrong combo gives slag, that's no big deal.\n\nJust one thing: if the terminal starts showing things you didn't do, turn it off and message me. It happened once. With player_0.
+Первая реакция!
+= First reaction!
+Luxium! Твоя первая реакция, я видел скачок на мониторе.\n\nОн светится без тепла, так что можешь держать его хоть в кармане. Я держу один на столе вместо лампы. Освальд говорит, что это нарушение техники безопасности. Освальд говорит так про всё.
+= Luxium! Your first reaction, I saw the spike on the monitor.\n\nIt glows without heat, so you can even keep it in your pocket. I keep one on my desk instead of a lamp. Oswald says it's a safety violation. Oswald says that about everything.
+Тяжёлый случай
+= A heavy case
+Gravium. Не роняй его на ногу. Серьёзно.\n\nЯ однажды уронил крупинку на клавиатуру, и клавиша «Ж» теперь не поднимается. Пишу без неё. Видишь? Ни одной.
+= Gravium. Don't drop it on your foot. Seriously.\n\nI once dropped a grain on my keyboard, and now the “Ж” key won't come back up. I'm typing without it. See? Not a single one.
+Горячо
+= Hot
+Эхо
+= Echo
+Зелёный
+= Green
+Verdanium! Положил образец рядом с кактусом на подоконнике. Утром кактус был мне по пояс.\n\nЛимон его уже погрыз. Ананас ждёт, пока вырастет ещё.
+= Verdanium! I put a sample next to the cactus on the windowsill. In the morning the cactus was up to my waist.\n\nLemon has already nibbled it. Pineapple is waiting for it to grow more.
+Не зевай
+= Don't doze off
+Somnium. Ряд закрыт, поздравляю!\n\nТолько держи его подальше от кровати. Я свой положил на стол и проснулся через шесть часов лицом на клавиатуре. Хомяки спят до сих пор.
+= Somnium. Row complete, congrats!\n\nJust keep it away from your bed. I put mine on the desk and woke up six hours later face down on the keyboard. The hamsters are still asleep.
+Новые цвета
+= New colors
+Prismium! Он раскладывает свет на цвета, которых нет в радуге.\n\nЯ придумал одному название: «бреттовый». Освальд не одобрил. Ну и ладно, всё равно назову.
+= Prismium! It splits light into colors that aren't in the rainbow.\n\nI came up with a name for one: “brettish”. Oswald didn't approve. Whatever, I'm calling it that anyway.
+Тишина
+= Silence
+Densium. Сквозь него не проходит звук.\n\nЯ сделал из него беруши. Теперь не слышу, как Освальд жалуется. Лучшее изобретение года.
+= Densium. Sound doesn't get through it.\n\nI made earplugs out of it. Now I can't hear Oswald complaining. Best invention of the year.
+Солнышко
+= Little sun
+Heliorin! Маленькое солнце в кристалле.\n\nНочью он тускнеет, как будто устаёт. Я его понимаю. Ты тоже отдыхай иногда, ладно? Кровать в лагере работает.
+= Heliorin! A little sun in a crystal.\n\nAt night it dims, as if it's tired. I get it. You rest sometimes too, okay? The bed at the camp works.
+Что внутри
+= What's inside
+Цветёт
+= Blooming
+Florium! Оставь его на земле, и через неделю он зацветёт.\n\nУ меня в лаборатории теперь клумба. Освальд споткнулся о неё дважды. Я считаю это успехом озеленения.
+= Florium! Leave it on the ground and in a week it'll bloom.\n\nI have a flower bed in the lab now. Oswald tripped over it twice. I'm counting that as a landscaping success.
+Одинаковые сны
+= Same dreams
+Manticvarium. Ещё ряд!\n\nРядом с ним всем снится один и тот же сон: длинный коридор с зелёными лампами. Мне, Освальду и, кажется, хомякам. Ты тоже его видел? Не отвечай. Не хочу знать.
+= Manticvarium. Another row!\n\nNear it, everyone dreams the same dream: a long corridor with green lamps. Me, Oswald and, it seems, the hamsters. Have you seen it too? Don't answer. I don't want to know.
+Сияние
+= Glow
+Aurorium. Северное сияние в кристалле.\n\nВыключил свет в лаборатории и смотрел на него полчаса. Самая красивая штука, которую я видел в TWILIGHT. Спасибо тебе.
+= Aurorium. The northern lights in a crystal.\n\nI turned off the lights in the lab and looked at it for half an hour. The most beautiful thing I've seen in TWILIGHT. Thank you.
+Со дна
+= From the deep
+Корона
+= Corona
+Coronium! Банка с ним теплеет.\n\nПоставил на неё чайник. Работает. Чай немного светится, но вкусный.
+= Coronium! The jar with it gets warm.\n\nI put a kettle on it. Works. The tea glows a little, but it tastes good.
+Глубже
+= Deeper
+Он дышит
+= It's breathing
+Vivium. Он дышит, я засёк по датчику.\n\nОсвальд говорит, что элемент не может быть живым. Я назвал свой образец Гошей. Гоша с Освальдом не согласен.
+= Vivium. It breathes, I caught it on the sensor.\n\nOswald says an element can't be alive. I named my sample Gosha. Gosha disagrees with Oswald.
+Люк открыт
+= The hatch is open
+Twilightium. Таблица заполнена.\n\nЯ обещал и сделал: люк в Velora Center открыт. Тот, что с красной лампой. Освальд не знает. Пока.\n\nЧто бы ты там ни нашёл — это не твоя вина. И не моя. Наверное.
+= Twilightium. The table is full.\n\nI promised and I did it: the hatch in Velora Center is open. The one with the red lamp. Oswald doesn't know. Yet.\n\nWhatever you find down there — it's not your fault. And not mine. Probably.
+ЛИМОН?!
+= LEMON?!
+Limonium. Золотистый, тёплый, любит семечки.\n\nЯ положил образец в клетку, и Лимон сразу его обнял. Официально этого элемента нет. Неофициально он теперь член семьи.
+= Limonium. Golden, warm, loves sunflower seeds.\n\nI put the sample in the cage, and Lemon hugged it right away. Officially this element doesn't exist. Unofficially it's family now.
+И Ананас
+= And Pineapple
+Pinappium. Белый и пушистый.\n\nАнанас посмотрел на него, потом на меня, с привычным осуждением. Кажется, ему не нравится, что его превратили в элемент. Передаёт: «пи».
+= Pinappium. White and fluffy.\n\nPineapple looked at it, then at me, with his usual disapproval. I think he doesn't like being turned into an element. He says: “squeak”.
+Видел на мониторе: вышел шлак. Не страшно, у меня первые сорок раз было так же.\n\nСмотри журнал на терминале: там подсказки, что с чем сочетается. И держи шлак, Освальд говорит, он ещё пригодится.
+= I saw it on the monitor: slag came out. No big deal, my first forty tries went the same way.\n\nCheck the log on the terminal: there are hints about what combines with what. And keep the slag, Oswald says it'll come in handy.
+Снова шлак
+= Slag again
+Пятый шлак. Ты пробуешь наугад? Уважаю, я тоже так делаю.\n\nНо лучше по журналу: элемент ряда ниже = элемент над ним + минерал. Проверено мной и двумя хомяками.
+= Fifth slag. Are you guessing? Respect, I do that too.\n\nBut the log is better: an element in the row below = the element above it + a mineral. Tested by me and two hamsters.
+По поводу шлака
+= About the slag
+Пятнадцать неудачных реакций. Каждая нагружает ядро TWILIGHT.\n\nЧитай подсказки в журнале Облучателя. Бретт рисовал их три недели.
+= Fifteen failed reactions. Each one strains the TWILIGHT core.\n\nRead the hints in the Irradiator log. Brett spent three weeks drawing them.
+Гора шлака
+= A pile of slag
+Сорок шлаков! Это рекорд. Предыдущий был у player_0.\n\nОн тоже долго не мог подобрать сочетание. А потом подобрал то, которого нет в журнале. Не повторяй, ладно?
+= Forty slags! That's a record. The previous one belonged to player_0.\n\nHe also couldn't find the right combo for a long time. And then he found one that isn't in the log. Don't repeat that, okay?
+Журнал: целостность
+= Log: integrity
+> ЦЕЛОСТНОСТЬ СИМУЛЯЦИИ: 91 %\n> поврежденные области: Дюны (ENTITY-00), Velora Center, сектор 7 шахты\n\n> обнаружен вход player_0 в сектор 7\n> обнаружен вход player_0 в сектор 7\n> обнаружен вход player_0 в сектор 7\n\n> журнал переполнен
+= > SIMULATION INTEGRITY: 91 %\n> damaged areas: Dunes (ENTITY-00), Velora Center, mine sector 7\n\n> player_0 entered sector 7\n> player_0 entered sector 7\n> player_0 entered sector 7\n\n> log overflow
+Обещание
+= A promise
+Освальд всё мне рассказал. Да, я знаю про player_0. Да, я волнуюсь.\n\nВот что я сделаю: когда заполнишь таблицу, я сам открою люк в Velora Center. Тот, что с красной лампой. За ним то, что не попало ни в один отчёт.\n\nОсвальд против. Но это моя симуляция. Наполовину.
+= Oswald told me everything. Yes, I know about player_0. Yes, I'm worried.\n\nHere's what I'll do: when you fill the table, I'll open the hatch in Velora Center myself. The one with the red lamp. Behind it is what never made it into any report.\n\nOswald is against it. But it's my simulation. Half of it.
+Журнал, день 3
+= Log, day 3
+Механик
+= Mechanic
+Связь
+= Comms
+Биолог
+= Biologist
+Склад
+= Storage
+Последняя запись
+= Last entry
+Сухой колодец
+= Dry well
+Ты нашёл колодец. Мы его не моделировали. Я проверил три раза.\n\nЕсли бросить туда монетку, что-то случится. Освальд говорит, что это баг. Я говорю, что это фича. Хомяк Лимон молчит.
+= You found a well. We didn't model it. I checked three times.\n\nIf you throw a coin in, something will happen. Oswald says it's a bug. I say it's a feature. Lemon the hamster stays silent.
+Колодцы без воды
+= Wells without water
+Второй колодец, а воды в них нет. Значит, их строили не ради воды.\n\nНе бросай монеты подряд. Счётчик где-то внизу считает.
+= A second well, and there's no water in them. So they weren't built for water.\n\nDon't throw coins one after another. A counter somewhere down there is counting.
+Один набор досок
+= One set of planks
+Три колодца. У каждого не хватает досок на крыше в своём месте.\n\nПохоже, их собирали из одного набора деталей, и каждый раз чего-то не хватало.
+= Three wells. Each one is missing roof planks in a different spot.\n\nLooks like they were built from one set of parts, and every time something was missing.
+Шахта первой смены
+= First shift mine
+Это шахта первой смены. Её закрыли до того, как я пришёл в ORION-9.\n\nКрепь гнилая, фонари на честном слове. Руда там ещё есть. Бери, но под потолком без крепи не стой.
+= This is the first shift's mine. It was closed before I came to ORION-9.\n\nThe supports are rotten, the lanterns barely hanging on. There's still ore there. Take it, but don't stand under a ceiling without supports.
+Лифт, который ещё ездит
+= An elevator that still runs
+Есть шахты с лифтом, как у беседки, только старые: от двух до четырёх этажей.\n\nЛифт ещё ездит. Не спрашивай, кто его чинит.
+= There are mines with an elevator like the one by the gazebo, only old: two to four floors.\n\nThe elevator still runs. Don't ask who fixes it.
+Отчёт Velora, стр. 4
+= Velora report, p. 4
+Отчёт Velora, страница 4: «Первая смена TWILIGHT добыла 61% плановой руды. Шахты законсервированы. Персонал переведён».\n\nКуда переведён, в отчёте не сказано.
+= Velora report, page 4: “The first TWILIGHT shift mined 61% of the planned ore. The mines have been mothballed. Personnel reassigned.”\n\nReassigned where, the report doesn't say.
+Костровище
+= Fire pit
+Палатки, костровище, ящики. Кто-то тут ночевал, и не один раз.\n\nПалатки целые: в них можно поспать ночью и отдохнуть как следует.
+= Tents, a fire pit, crates. Someone spent the night here, and more than once.\n\nThe tents are intact: you can sleep in them at night and get some proper rest.
+Чужие палатки
+= Someone else's tents
+Палатки поставлены иначе, чем в первом лагере. Значит, ставили разные люди.\n\nИли один и тот же, но в другом настроении.
+= The tents are pitched differently than in the first camp. So different people set them up.\n\nOr the same one, but in a different mood.
+Уходили не спеша
+= They left without hurrying
+Во всех лагерях костёр погашен аккуратно. Уходили не в спешке.\n\nВ ящиках бывает еда. Проверяй бочки: они открываются как сундуки.
+= In every camp the fire was put out carefully. They didn't leave in a hurry.\n\nThe crates sometimes have food. Check the barrels: they open like chests.
+Смотровая вышка. Сверху видно полкарты, это удобно.\n\nЛестница крутая. Не прыгай вниз, у тебя одна шея, а у меня одна смена.
+= A watchtower. You can see half the map from the top, which is handy.\n\nThe ladder is steep. Don't jump down, you have one neck and I have one shift.
+Кто следит за островом
+= Who watches the island
+Вышки ставили так, чтобы с одной была видна другая. Зачем следить за островом, где никого нет?\n\nНаверху бывает лампа и сундук.
+= The towers were placed so each one can see another. Why watch an island where nobody lives?\n\nThere's sometimes a lamp and a chest at the top.
+Точки калибровки
+= Calibration points
+Схема Velora: вышки TWILIGHT — «точки калибровки камеры». Симуляция сверяет по ним, где игрок.\n\nПо крайней мере так написано. Освальд считает, что они смотрят не на игрока.
+= Velora schematic: TWILIGHT towers are “camera calibration points”. The simulation uses them to check where the player is.\n\nAt least that's what it says. Oswald thinks they aren't looking at the player.
+Брошено на середине
+= Abandoned halfway
+Хижина в глуши. Внутри всё как будто брошено на середине дела.\n\nЕсли найдёшь записки, кидай в КПК. Мне правда интересно.
+= A hut in the wilderness. Inside, everything looks dropped halfway through a task.\n\nIf you find notes, put them in the PDA. I'm really curious.
+Стул у окна
+= A chair by the window
+Мебель стоит иначе, чем в первой хижине. Кто-то переставлял.\n\nОдин стул всегда смотрит в окно.
+= The furniture is arranged differently than in the first hut. Someone moved it around.\n\nOne chair always faces the window.
+Все окна смотрят на Velora
+= All windows face Velora
+В каждой хижине один стул повёрнут к окну. Окна смотрят в разные стороны, но все — в сторону Velora Center.
+= In every hut one chair is turned toward the window. The windows face different directions, but all of them toward Velora Center.
+Скрипучие доски
+= Creaky planks
+Мост через речку. Доски скрипят, но держат.\n\nВ речках Янтарного Леса водятся свои рыбы. Попробуй удочку.
+= A bridge over a stream. The planks creak, but they hold.\n\nThe streams of the Amber Forest have their own fish. Try your rod.
+Мосты не для людей
+= Bridges not for people
+Мостов больше, чем речек, которые нельзя перейти вброд. Их строили не для пешеходов.\n\nМожет, для вагонеток.
+= There are more bridges than streams you can't wade across. They weren't built for people on foot.\n\nMaybe for minecarts.
+Сорванные пломбы
+= Broken seals
+Склад первой смены: ящики, бочки, куча руды. Пломбы сорваны.\n\nЗабирай. Velora всё равно списала это как потери.
+= The first shift's storehouse: crates, barrels, a pile of ore. The seals are broken.\n\nTake it. Velora wrote it all off as losses anyway.
+Руда по сортам
+= Ore sorted by grade
+На этом складе руда разложена по сортам. Кто-то был очень аккуратным.\n\nЛимон бы одобрил. Он тоже раскладывает семечки по кучкам.
+= In this storehouse the ore is sorted by grade. Someone was very neat.\n\nLemon would approve. He sorts his seeds into little piles too.
+Накладная №17
+= Waybill No. 17
+«Отгрузка руды на станцию Velora Center: отменена. Причина: станция не отвечает».\n\nДата стёрта.
+= “Ore shipment to Velora Center station: cancelled. Reason: the station is not responding.”\n\nThe date is erased.
+Ты дошёл до Velora Center. Это была главная станция компании на острове.\n\nСвет внутри ещё горит, генераторы где-то работают. Осмотри комнаты, но держись подальше от закрытых дверей.
+= You've reached Velora Center. It was the company's main station on the island.\n\nThe lights inside are still on, generators are running somewhere. Look around the rooms, but stay away from locked doors.
+Второй Center
+= A second Center
+Второй Velora Center. На схемах он был один.\n\nЯ не люблю, когда здания размножаются. Запиши, что увидишь в лаборатории.
+= A second Velora Center. On the schematics there was only one.\n\nI don't like it when buildings multiply. Write down what you see, for the lab.
+Журнал станции
+= Station log
+Последняя запись журнала Velora Center:\n\n«Образцы Pn нестабильны. Облучатель отключён. Персонал эвакуирован в TWILIGHT-2. Хомяков не брать».
+= The last entry in the Velora Center log:\n\n“Pn samples are unstable. The Irradiator is shut down. Personnel evacuated to TWILIGHT-2. Do not take the hamsters.”
+Совет: Shift
+= Tip: Shift
+Лайфхак из лаборатории: зажми Shift и веди мышкой с зажатой ЛКМ по клеткам — вещи сами перепрыгнут между хотбаром и рюкзаком. А у открытого сундука — в сундук и обратно.
+= A lab life hack: hold Shift and drag the mouse over slots with LMB held — items jump between the hotbar and the backpack by themselves. With a chest open — into the chest and back.
+Факт: лабрадорит
+= Fact: labradorite
+Совет: инструменты
+= Tip: tools
+Сделай все деревянные инструменты на верстаке: кирку, топор, меч и косу. После этого откроются каменные. А дальше их можно точить на наковальне хоть до пейнита.
+= Make all the wooden tools at the workbench: pickaxe, axe, sword and scythe. After that the stone ones unlock. And then you can upgrade them at the anvil all the way to painite.
+Факт: пирит
+= Fact: pyrite
+Пирит называют «золотом дураков». Блестит как золото, но это сульфид железа. Если ударить сталью, он даёт искры — отсюда и название, от греческого «огонь».
+= Pyrite is called “fool's gold”. It shines like gold, but it's iron sulfide. Strike it with steel and it sparks — hence the name, from the Greek word for “fire”.
+Совет: ночь
+= Tip: night
+Ночью темно и холодно. Поставь палатку и нажми E — проспишь до утра и восстановишь силы. В хижинах есть кровати, они тоже работают.
+= Nights are dark and cold. Set up a tent and press E — you'll sleep till morning and recover. The huts have beds, and they work too.
+Факт: янтарь
+= Fact: amber
+Совет: деньги
+= Tip: money
+Лишнюю руду неси к торговому автомату. Он платит долларами, а на них можно взять бусты. Наковальню и автомат можно сделать, как только у тебя будет печь.
+= Take spare ore to the vending machine. It pays in dollars, and you can buy boosts with them. You can make the anvil and the vending machine as soon as you have a furnace.
+Факт: танзанит
+= Fact: tanzanite
+Танзанит добывают только в одном месте на Земле — у горы Килиманджаро в Танзании. Поворачиваешь кристалл — и он меняет цвет с синего на фиолетовый.
+= Tanzanite is mined in only one place on Earth — near Mount Kilimanjaro in Tanzania. Turn the crystal and it changes color from blue to violet.
+Совет: рыбалка
+= Tip: fishing
+Клюёт лучше всего с причала или с берега. В разных биомах разная рыба — загляни в бестиарий, кого ты ещё не поймал.
+= Fish bite best from a pier or the shore. Different biomes have different fish — check the bestiary to see who you haven't caught yet.
+Факт: висмут
+= Fact: bismuth
+Радужные ступеньки висмута — это тонкая плёнка оксида на поверхности. Сам металл серый. Кристаллы растут ступеньками, потому что края растут быстрее середины.
+= Bismuth's rainbow steps are a thin oxide film on the surface. The metal itself is gray. The crystals grow in steps because the edges grow faster than the middle.
+Факт: пейнит
+= Fact: painite
+Пейнит когда-то был самым редким минералом в мире: в 1950-х знали всего один кристалл. Если увидишь его в шахте — не роняй.
+= Painite was once the rarest mineral in the world: in the 1950s only one crystal was known. If you see it in the mine — don't drop it.
+Совет: шахта
+= Tip: mine
+В шахте бери факелы: без света не видно руду. Вагонетку можно толкать по рельсам — она тяжёлая, так что упрись и иди.
+= Bring torches into the mine: without light you can't see the ore. You can push a minecart along the rails — it's heavy, so lean into it and walk.
+Перебой питания
+= Power outage
+> ORION-9 · ВНУТРЕННЯЯ СЕТЬ\n> в лаборатории погас свет\n> резервный генератор: запущен\n> серверная TWILIGHT: питание в норме\n\n> причина отключения: не установлена\n> камеры коридора B: 4 мин 12 с без записи
+= > ORION-9 · INTERNAL NETWORK\n> the lights in the lab went out\n> backup generator: started\n> TWILIGHT server room: power normal\n\n> cause of outage: not determined\n> corridor B cameras: 4 min 12 s without recording
+Пропуск не сдан
+= Badge not returned
+ВНУТРЕННЕЕ УВЕДОМЛЕНИЕ VELORA\n\nСотрудник ночной смены ORION-9 не отметился на выходе. На его месте — включённый терминал и недопитый кофе.\n\nПросьба не обсуждать это по открытым каналам.
+= VELORA INTERNAL NOTICE\n\nAn ORION-9 night shift employee did not check out. At their station — a terminal left on and an unfinished coffee.\n\nPlease do not discuss this on open channels.
+Прогноз
+= Forecast
+> ПРОГНОЗ ДЛЯ ОСТРОВА\n> ночью: сильная буря, ветер до 30 м/с\n> рекомендация: укрыться под землёй\n\n> отправитель прогноза: не определён\n> повторная проверка: бури не ожидается
+= > FORECAST FOR THE ISLAND\n> tonight: severe storm, wind up to 30 m/s\n> recommendation: take shelter underground\n\n> forecast sender: unknown\n> recheck: no storm expected
+Утечка в ядре
+= Core leak
+> ДИАГНОСТИКА ЯДРА TWILIGHT\n> обнаружена утечка: 0,3 % в час\n> куда уходят данные: не найдено\n\n> автоматическое исправление... ОТМЕНЕНО\n> отменил: —
+= > TWILIGHT CORE DIAGNOSTICS\n> leak detected: 0.3 % per hour\n> where the data goes: not found\n\n> automatic fix... CANCELLED\n> cancelled by: —
+Учёт животных
+= Animal count
+> УЧЁТ ЖИВОТНЫХ ЛАБОРАТОРИИ\n> на балансе: 0\n\n> датчик движения, серверная:\n> 2 объекта\n> 3 объекта\n> 2 объекта\n\n> повторить проверку? [Н]
+= > LAB ANIMAL COUNT\n> on record: 0\n\n> motion sensor, server room:\n> 2 objects\n> 3 objects\n> 2 objects\n\n> repeat the check? [N]
+> ШАХТА, СЕКТОР 7\n> датчик шагов: активен\n> player_1 в секторе 7: НЕТ\n\n> запись удалена
+= > MINE, SECTOR 7\n> step sensor: active\n> player_1 in sector 7: NO\n\n> record deleted
+Часы
+= Clock
+> СИНХРОНИЗАЦИЯ ЧАСОВ\n> снаружи: 03:17\n> снаружи: 03:17\n> снаружи: 03:17\n\n> часы ORION-9 не идут\n> внутри с тех пор прошло 4 дня
+= > CLOCK SYNC\n> outside: 03:17\n> outside: 03:17\n> outside: 03:17\n\n> ORION-9 clocks are not running\n> 4 days have passed inside since then
+Лаг
+= Lag
+Слушай, ты сейчас один? На карте у меня две точки рядом с тобой.\n\nА, всё, одна. Наверное, лаг.\n\nНе бери в голову.
+= Hey, are you alone right now? My map shows two dots next to you.\n\nOh, never mind, just one. Must be lag.\n\nDon't worry about it.
+Учебная тревога
+= Drill
+ВНУТРЕННЕЕ УВЕДОМЛЕНИЕ VELORA\n\nСегодня в ORION-9 учебная эвакуация. Сотрудникам собраться у выхода B.\n\nСимуляции не останавливать. Тестеров не предупреждать.
+= VELORA INTERNAL NOTICE\n\nToday ORION-9 is holding an evacuation drill. Employees gather at exit B.\n\nDo not stop the simulations. Do not warn the testers.
+КЛАССИФИКАЦИЯ: ОШИБКА\nРАЗМЕР: НЕИЗВЕСТЕН\nСРЕДА: песок мёртвой зоны\n\nПоявился из-за ошибки в генераторе существ. Автор правки: К. Маролодис. Удалить не удалось.\n\nНасколько далеко зашла ошибка, пока неизвестно.\n\n[стикер на записи]\nМы назвали его Кевин. Не трогай песок. :3
+= CLASSIFICATION: ERROR\nSIZE: UNKNOWN\nENVIRONMENT: dead zone sand\n\nAppeared due to an error in the creature generator. Edit author: K. Marolodis. Removal failed.\n\nHow far the error has spread is still unknown.\n\n[sticker on the entry]\nWe named him Kevin. Don't touch the sand. :3
+Pyrolin. Температура образца растёт, когда о нём думают. Я проверил на Бретте: он думал минуту и обжёгся.\n\nДержи в перчатке и думай о другом.
+= Pyrolin. The sample's temperature rises when someone thinks about it. I tested it on Brett: he thought for a minute and burned himself.\n\nKeep it in a glove and think about something else.
+Grottium. Поднеси к уху: слышны капли.\n\nВ записях с образца иногда есть шаги. Я дважды проверил журнал входа: в шахте никого, кроме тебя. Если услышишь их вживую — сообщи.
+= Grottium. Hold it to your ear: you hear drops.\n\nRecordings from the sample sometimes contain footsteps. I checked the login log twice: nobody in the mine but you. If you hear them for real — report it.
+Geodium. Внутри каждый раз разные кристаллы.\n\nЯ вскрыл три образца. Аметист, кварц и крошечная записка: «не ищи сектор 7». Почерк не мой и не Бретта. Бретт считает, что это моя шутка. Я не шучу.
+= Geodium. Different crystals inside every time.\n\nI cracked three samples. Amethyst, quartz and a tiny note: “don't look for sector 7”. The handwriting isn't mine or Brett's. Brett thinks it's my joke. I'm not joking.
+Abyssium. Он со дна, которого нет на карте.\n\nЯ проверил: этого дна нет ни на карте, ни в коде мира. Бретт предлагает не трогать, раз работает. Я так не считаю, но пока причины не нашёл.
+= Abyssium. It's from a seabed that isn't on the map.\n\nI checked: that seabed isn't on the map or in the world code. Brett suggests leaving it alone since it works. I disagree, but I haven't found the cause yet.
+Profundium. Чем глубже его держишь, тем ярче он светится.\n\nНа нижних этажах шахты он заменит фонарь. Ниже последнего этажа не спускайся. Там есть ходы, которых нет в наших чертежах.
+= Profundium. The deeper you hold it, the brighter it glows.\n\nOn the lower floors of the mine it'll replace a lantern. Don't go below the last floor. There are tunnels there that aren't in our blueprints.
+Ого, у тебя на датчиках всё оранжевое. Это Янтарный Лес.\n\nКлёны тут роняют жёлуди — в печи из них выходит неплохая еда. В речках настоящий янтарь, а под ногами чернит вместо камня. Не заблудись в листве!
+= Whoa, everything on your sensors is orange. That's the Amber Forest.\n\nThe maples here drop acorns — the furnace turns them into decent food. The streams have real amber, and underfoot there's blackstone instead of stone. Don't get lost in the leaves!
+Лабрадорит переливается синим не из-за краски. Свет отражается от тончайших слоёв внутри камня. Это называется лабрадоресценция.\n\nЗапиши. Пригодится.
+= Labradorite shimmers blue, but not because of paint. Light reflects off ultra-thin layers inside the stone. It's called labradorescence.\n\nWrite it down. It'll come in handy.
+Янтарь — не камень, а окаменевшая смола деревьев. Ему миллионы лет. Иногда внутри находят застывших насекомых.\n\nЕсли найдёшь янтарь с хомяком, сообщи немедленно.
+= Amber isn't a stone, it's fossilized tree resin. It's millions of years old. Sometimes frozen insects are found inside.\n\nIf you find amber with a hamster in it, report it immediately.

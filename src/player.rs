@@ -66,6 +66,10 @@ const CLIMB_OUT: f32 = 6.5;
 /// На сколько метров вниз игрок «прилипает» к склону, чтобы не подпрыгивать на спуске.
 const STICK: f32 = 0.35;
 
+/// Скорость (м/с), с которой другие игроки мягко отталкивают своего (`net::push`). Ноль без сети.
+#[derive(Resource, Default)]
+pub struct Shove(pub Vec3);
+
 #[derive(Component)]
 pub struct Player {
     pub velocity: Vec3,
@@ -147,6 +151,7 @@ impl Plugin for PlayerPlugin {
         app.init_resource::<Exertion>();
         app.insert_resource(MouseCaptured(true))
             .init_resource::<ViewKick>()
+            .init_resource::<Shove>()
             .add_systems(Startup, (spawn_player, spawn_crosshair))
             .add_systems(Update, (show_crosshair, bloom_by_daylight))
             .add_systems(
@@ -465,7 +470,7 @@ fn movement(
     (chat, bag): (Res<ChatState>, Res<crate::inventory::InventoryUi>),
     (chest, books): (Res<crate::inventory::ChestView>, Res<crate::books::Books>),
     (rules, vitals, crouch, fly): (Res<crate::rules::Rules>, Res<crate::hud::Vitals>, Res<crate::rules::Crouch>, Res<crate::rules::Fly>),
-    obstacles: Res<Obstacles>,
+    (obstacles, shove): (Res<Obstacles>, Res<Shove>),
     waves: Res<crate::water::WaterSettings>,
     mut ex: ResMut<Exertion>,
     mut player: Query<(&mut Player, &mut Transform)>,
@@ -593,6 +598,8 @@ fn movement(
 
     // Течение в подводных туннелях несёт тело (против него плыть медленнее).
     let drift = if swimming { crate::seacave::current(tf.translation) } else { Vec3::ZERO };
+    // Мягкий толчок от других игроков (`net::push`): идёт через те же столкновения, в стену не вдавит.
+    let drift = drift + shove.0;
     let mut pos = tf.translation + (p.velocity + drift) * dt;
     let limit = world_half_size() - BODY_RADIUS - 0.2;
     pos.x = pos.x.clamp(-limit, limit);
