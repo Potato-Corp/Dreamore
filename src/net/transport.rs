@@ -184,12 +184,13 @@ pub struct Client {
 
 impl Client {
     pub fn connect(addr: &str) -> Self {
-        let addr = wire::with_port(addr);
+        let addr = addr.to_string();
         let (tx, events) = mpsc::channel();
         let link: Arc<Mutex<Option<Link>>> = Arc::default();
         let cancelled = Arc::new(AtomicBool::new(false));
         let (l2, c2) = (link.clone(), cancelled.clone());
         let _ = thread::Builder::new().name("net-connect".into()).spawn(move || {
+            let addr = super::srv::resolve(&addr);
             let res = open(&addr).and_then(|sock| Link::start(sock, 0, tx.clone()));
             match res {
                 Ok(l) if !c2.load(Ordering::Relaxed) => {

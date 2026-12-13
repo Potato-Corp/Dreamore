@@ -33,6 +33,7 @@ pub mod discovery;
 pub mod look;
 pub mod playerlist;
 pub mod playit;
+pub mod srv;
 pub mod sync_drops;
 pub mod sync_critters;
 pub mod transport;

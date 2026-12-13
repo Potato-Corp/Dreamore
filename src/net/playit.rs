@@ -261,7 +261,7 @@ pub fn probe(addr: &str, port: u16, timeout: Duration, allow_local: bool) -> Res
     if addr.is_empty() {
         return Err("Впиши адрес туннеля из окна playit или с сайта playit.gg".into());
     }
-    let full = wire::with_port(addr);
+    let full = super::srv::resolve(addr);
     let addrs: Vec<SocketAddr> = full
         .to_socket_addrs()
         .map_err(|_| "Адрес не найден. Проверь, что он скопирован из playit целиком (например abc.gl.joinmc.link или x.ply.gg:12345)".to_string())?
