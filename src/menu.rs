@@ -181,6 +181,10 @@ enum Act {
     AutoReplace,
     Fullscreen,
     Discord,
+    /// Окно скина (`net::skin_editor`) — по значку «Твой цвет».
+    Skin,
+    /// Окно выбора лица — кнопка «:)» слева от значка.
+    Face,
     Arm,
     DeathEsc,
     /// Миникарта: 0 вкл, 1 форма, 2 поворот, 3 размер.
@@ -295,7 +299,8 @@ fn clicks(
     mut scroll: ResMut<SettingsScroll>,
     (mut net_ui, mut req, mut clip, mut probe): (ResMut<NetUi>, ResMut<crate::net::Request>, Option<ResMut<bevy::clipboard::Clipboard>>, MessageWriter<crate::net::playit::ProbePlayit>),
 ) {
-    if !mouse.just_pressed(MouseButton::Left) {
+    // Окно скина поверх меню забирает клики себе.
+    if !mouse.just_pressed(MouseButton::Left) || crate::net::skin_editor::is_open() {
         return;
     }
     // Клик мимо, пока клавиша ждёт нажатия, — отмена.
@@ -548,6 +553,8 @@ fn clicks(
                 settings.store();
                 dirty.0 = true;
             }
+            Act::Skin => crate::net::skin_editor::request_open(),
+            Act::Face => crate::net::skin_editor::request_faces(),
             Act::Discord => {
                 settings.discord = !settings.discord;
                 settings.store();
@@ -622,7 +629,8 @@ fn esc_key(
     let blocked = *was_open || chat.open || inv.open;
     *was_open = chat.open || inv.open;
     // В титрах финала Esc — пропуск титров, а не пауза.
-    if !keys.just_pressed(KeyCode::Escape) || crate::shot::active() || crate::sector::ending::playing() {
+    // Esc в окне скина закрывает только его.
+    if !keys.just_pressed(KeyCode::Escape) || crate::shot::active() || crate::sector::ending::playing() || crate::net::skin_editor::is_open() {
         return;
     }
     match *screen {
@@ -954,6 +962,7 @@ fn rebuild(
     mut last: Local<Option<Screen>>,
     mut last_msg: Local<String>,
     (net, peers, net_ui, mut last_net, lan, check): NetView,
+    my_skin: Res<crate::net::look::MySkin>,
 ) {
     let Some(assets) = assets else {
         return;
@@ -984,7 +993,7 @@ fn rebuild(
         Screen::Remote => remote_screen(&mut commands, f, &net.status, &net_ui, form.focus, &lan),
         Screen::Worlds => worlds_screen(&mut commands, f, confirm.0.as_deref()),
         Screen::Create => create_screen(&mut commands, &assets, &form),
-        Screen::Settings => settings_screen(&mut commands, f, &settings, scroll.0, &ui, &net_ui, form.focus),
+        Screen::Settings => settings_screen(&mut commands, f, &settings, scroll.0, &ui, &net_ui, form.focus, my_skin.0),
         Screen::Pause if net_ui.pause_page => net_page(&mut commands, f, &net.status, &peers, &net_ui, form.focus, &check),
         Screen::Pause => pause_screen(&mut commands, f, &msg.0, slot.0.as_ref(), &net.status),
     }
@@ -1900,7 +1909,8 @@ fn setting_row(p: &mut ChildSpawnerCommands, f: &Fonts, label: impl Into<String>
     });
 }
 
-fn settings_screen(commands: &mut Commands, f: &Fonts, s: &Settings, scroll: f32, ui: &SettingsUi, net_ui: &NetUi, focus: Option<Field>) {
+#[allow(clippy::too_many_arguments)]
+fn settings_screen(commands: &mut Commands, f: &Fonts, s: &Settings, scroll: f32, ui: &SettingsUi, net_ui: &NetUi, focus: Option<Field>, skin: Option<crate::net::look::Skin>) {
     let on = |b: bool| if b { "Вкл" } else { "Выкл" };
     full(commands, 0.35).with_children(|root| {
         // Окно не выше экрана: слева разделы, справа прокручиваемый список, «Назад» внизу.
@@ -2037,10 +2047,25 @@ fn settings_screen(commands: &mut Commands, f: &Fonts, s: &Settings, scroll: f32
                             });
                             let shown = if net_ui.nick.trim().is_empty() { crate::net::my_nick() } else { crate::net::wire::clean_nick(&net_ui.nick) };
                             note(l, &format!("Так тебя увидят другие: «{shown}». До {} символов. Пустой ник — имя учётной записи Windows. Если такой ник уже есть в мире, хост добавит цифру.", crate::net::wire::MAX_NICK));
-                            note(l, "От ника зависят цвет, блеск и шероховатость твоей фигуры — у всех одинаково. Новый ник действует со следующего подключения.");
+                            note(l, "От ника зависят блеск и шероховатость твоей фигуры, а цвета — пока ты не выбрал свои. Новый ник действует со следующего подключения.");
                             setting_row(l, f, "Твой цвет", |b| {
-                                crate::net::playerlist::spawn_head_icon(b, crate::net::look::look_for(&shown).color(), 34.0);
+                                b.spawn(Node { align_items: AlignItems::Center, column_gap: Val::Px(14.0), ..default() }).with_children(|b| {
+                                // «:)» — окно лиц, значок — окно скина.
+                                b.spawn((
+                                    Act::Face,
+                                    RelativeCursorPosition::default(),
+                                    Node { width: Val::Px(40.0), height: Val::Px(40.0), justify_content: JustifyContent::Center, align_items: AlignItems::Center, border: UiRect::all(Val::Px(2.0)), border_radius: BorderRadius::MAX, ..default() },
+                                    BackgroundColor(Color::srgba(0.10, 0.46, 0.96, 0.92)),
+                                    BorderColor::all(Color::srgba(1.0, 1.0, 1.0, 0.7)),
+                                ))
+                                .with_children(|k| {
+                                    k.spawn((Text::new(":)"), f.text(20.0), TextColor(Color::WHITE), crate::lang::Verbatim, Pickable::IGNORE));
+                                });
+                                b.spawn((Act::Skin, RelativeCursorPosition::default(), Node { padding: UiRect::all(Val::Px(3.0)), border_radius: BorderRadius::MAX, ..default() }))
+                                    .with_children(|k| crate::net::playerlist::spawn_head_icon(k, crate::net::look::look_for(&shown).with_skin(skin).color(), 34.0));
+                                });
                             });
+                            note(l, "«:)» — выбрать лицо, значок — цвета фигуры.");
                         }
                         _ => {
                             toggle(l, "Автосохранение раз в 2 минуты", s.autosave, Act::AutoSave);
@@ -2082,7 +2107,7 @@ fn settings_wheel(
             bevy::input::mouse::MouseScrollUnit::Pixel => ev.y,
         };
     }
-    if *screen != Screen::Settings {
+    if *screen != Screen::Settings || crate::net::skin_editor::is_open() {
         memory.0 = 0.0;
         return;
     }

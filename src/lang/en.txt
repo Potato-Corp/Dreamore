@@ -256,8 +256,42 @@ T, / или Enter
 = Player
 Так тебя увидят другие: «{}». До {} символов. Пустой ник — имя учётной записи Windows. Если такой ник уже есть в мире, хост добавит цифру.
 = Others will see you as “{}”. Up to {} characters. Empty nickname — your Windows account name. If the nickname is already taken in that world, the host adds a number.
-От ника зависят цвет, блеск и шероховатость твоей фигуры — у всех одинаково. Новый ник действует со следующего подключения.
-= Your nickname sets your figure's color, shine and roughness — the same for everyone. A new nickname works from the next connection.
+От ника зависят блеск и шероховатость твоей фигуры, а цвета — пока ты не выбрал свои. Новый ник действует со следующего подключения.
+= Your nickname sets your figure's shine and roughness, and its colors until you pick your own. A new nickname works from the next connection.
+«:)» — выбрать лицо, значок — цвета фигуры.
+= «:)» picks your face, the icon picks your figure's colors.
+Лицо
+= Face
+Точки
+= Dots
+Улыбка
+= Smile
+Радость
+= Joy
+Сонный
+= Sleepy
+Удивление
+= Surprise
+Хитрый
+= Sly
+Котик
+= Kitty
+Лицо меняется само: в Дюнах под глазами следы от солнца, при ударе глаза крестиком. Проверь:
+= Your face reacts by itself: sun marks under the eyes in the Dunes, X eyes when hit. Try it:
+Удар
+= Hit
+Скин
+= Skin
+Яркость
+= Brightness
+Второй цвет
+= Second color
+Потяни фигуру мышью, чтобы повернуть
+= Drag the figure to turn it
+Как по нику
+= From nickname
+Готово
+= Done
 Твой цвет
 = Your color
 Автосохранение раз в 2 минуты

@@ -6,6 +6,46 @@
 import bevy_pbr::render::pbr_fragment::pbr_input_from_standard_material;
 import bevy_pbr::render::pbr_functions::{apply_pbr_lighting, main_pass_post_lighting_processing};
 import bevy_pbr::render::forward_io::{VertexOutput, FragmentOutput};
+import bevy_pbr::render::mesh_view_bindings::fog;
+
+// Металл (Prerelease 4.3, §4): шлифованный металл блестит и отражает небо, ржавчина матовая.
+// Карты отражений в игре нет, поэтому небо для отражения — по цвету тумана (днём это цвет
+// горизонта, в шахте он чёрный — отражение само гаснет), к зениту чуть синее, внизу тёмная земля.
+// Шероховатость размывает отражение: граница горизонта шире, цвет ближе к среднему, у
+// неметаллов отражение почти пропадает. Блик солнца считает сам StandardMaterial.
+fn sky_env(r: vec3<f32>, blur: f32) -> vec3<f32> {
+    var hor = fog.base_color.rgb;
+    if (fog.mode == 0u) {
+        hor = vec3<f32>(0.55, 0.6, 0.68);
+    }
+    let top = hor * vec3<f32>(0.62, 0.78, 1.05);
+    let ground = hor * 0.28;
+    let w = 0.04 + 0.9 * blur;
+    let up = smoothstep(-w, w, r.y);
+    let sky = mix(hor, top, clamp(r.y, 0.0, 1.0) * (1.0 - blur));
+    return mix(ground, sky, up);
+}
+
+fn sheen(n: vec3<f32>, v: vec3<f32>, base: vec3<f32>, metallic: f32, rough: f32) -> vec3<f32> {
+    let r = reflect(-v, n);
+    let blur = rough * rough;
+    let env = mix(sky_env(r, blur), sky_env(n, 1.0), blur * 0.7);
+    let f0 = mix(vec3<f32>(0.04), base, metallic);
+    let nv = clamp(dot(n, v), 0.0, 1.0);
+    let f = f0 + (max(vec3<f32>(1.0 - rough), f0) - f0) * pow(1.0 - nv, 5.0);
+    let gloss = (1.0 - rough) * (1.0 - rough);
+    return env * f * (metallic * mix(0.45, 1.0, gloss) + (1.0 - metallic) * gloss * 0.6);
+}
+
+// Металл: шлифовка блестит, ржавые пятна (тот же шум, что в `metal`) матовые.
+fn metal_props(t: vec2<f32>, uv: vec2<f32>) -> vec2<f32> {
+    let rust = vnoise(uv * 3.1) * 0.7 + vnoise(uv * 9.0 + 3.0) * 0.3;
+    if (rust > 0.62) {
+        return vec2<f32>(0.1, 0.92);
+    }
+    let polish = hash(vec2<f32>(t.y, floor(t.x / 4.0)));
+    return vec2<f32>(0.75, 0.3 + 0.2 * polish);
+}
 
 // x: 0..1 — в ходах шахты свет режется на ступени с дизерингом Байера (как у камня шахты).
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> mine: vec4<f32>;
@@ -205,16 +245,22 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         k = cloth(t, uv);
     } else if (kind == 3) {
         k = metal(t, uv, base);
+        let mr = metal_props(t, uv);
+        pbr_input.material.metallic = mr.x;
+        pbr_input.material.perceptual_roughness = mr.y;
     } else if (kind == 4) {
         k = stone(t, uv);
     } else if (kind == 5) {
         k = rope(t);
     } else if (kind == 6) {
         k = painted(t);
+        // Краска и глазурь плитки — полуглянцевые, остальное матовое (0,9 материала).
+        pbr_input.material.perceptual_roughness = 0.5;
     } else if (kind == 7) {
         k = leaves(t);
     } else if (kind == 8) {
         k = tiles(t);
+        pbr_input.material.perceptual_roughness = 0.45;
     } else if (kind == 9) {
         k = bark(t);
     } else if (kind == 10) {
@@ -224,6 +270,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     }
     pbr_input.material.base_color = vec4<f32>(base * k, 1.0);
     var color = apply_pbr_lighting(pbr_input);
+    let m = pbr_input.material;
+    if (kind == 3 || kind == 6 || kind == 8) {
+        let s = sheen(pbr_input.N, pbr_input.V, m.base_color.rgb, m.metallic, m.perceptual_roughness);
+        color = vec4<f32>(color.rgb + s * pbr_input.diffuse_occlusion, color.a);
+    }
     if (mine.x > 0.0) {
         // Яркость ступенями (корень — ровнее по глазу), между ступенями — сетка Байера.
         let peak = max(color.r, max(color.g, color.b));

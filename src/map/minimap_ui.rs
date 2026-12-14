@@ -454,7 +454,7 @@ pub fn draw_peers(
     root: Query<(Entity, &Visibility), With<MiniRoot>>,
     player: Query<&Transform, With<Player>>,
     mut marks: Query<(Entity, &MiniPeer, &mut Node, &mut Visibility), Without<MiniRoot>>,
-    mut built: Local<(Vec<(u32, String)>, u32)>,
+    mut built: Local<super::players::Roster>,
     mut shown: Local<std::collections::HashMap<u32, bool>>,
 ) {
     let (Ok((root, vis)), Ok(tf), Some((k, round)), Some((v, ..))) = (root.single(), player.single(), view.laid, view.drawn) else {
@@ -470,8 +470,8 @@ pub fn draw_peers(
             commands.entity(e).despawn();
         }
         commands.entity(root).with_children(|r| {
-            for (id, nick) in &key.0 {
-                super::players::spawn_head(r, MiniPeer(*id), crate::net::look::look_for(nick).color(), side);
+            for (id, _, color) in &key.0 {
+                super::players::spawn_head(r, MiniPeer(*id), *color, side);
             }
         });
         *built = key;

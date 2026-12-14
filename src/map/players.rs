@@ -56,9 +56,11 @@ pub fn visible(peers: &Peers, now: f64, me: Vec3, layer: Layer, radius: f32, sho
     out
 }
 
-/// Состав значков: (номер, ник) и сторона в точках. Сменился — значки пересоздаются.
-pub fn roster(peers: &Peers, side: f32) -> (Vec<(u32, String)>, u32) {
-    (peers.others().map(|(id, p)| (id, p.nick.clone())).collect(), side.to_bits())
+/// Состав значков: (номер, ник, цвет) и сторона в точках. Сменился — значки пересоздаются.
+pub type Roster = (Vec<(u32, String, Color)>, u32);
+
+pub fn roster(peers: &Peers, side: f32) -> Roster {
+    (peers.others().map(|(id, p)| (id, p.nick.clone(), p.look().color())).collect(), side.to_bits())
 }
 
 /// Значок игрока `id`: обёртка с абсолютным местом (компонент `C`), внутри голова.

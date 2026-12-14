@@ -63,6 +63,7 @@ struct ListBody;
 #[derive(Clone, PartialEq, Debug)]
 struct Row {
     nick: String,
+    color: Color,
     tag: &'static str,
     me: bool,
     signal: Option<Signal>,
@@ -101,9 +102,9 @@ fn spawn(mut commands: Commands) {
 }
 
 /// Строки списка: сначала хост, дальше по номеру входа.
-fn rows(peers: &Peers) -> Vec<Row> {
+fn rows(peers: &Peers, skin: Option<super::look::Skin>) -> Vec<Row> {
     if peers.list.is_empty() {
-        return vec![Row { nick: my_nick(), tag: "", me: true, signal: None }];
+        return vec![Row { nick: my_nick(), color: look_for(&my_nick()).with_skin(skin).color(), tag: "", me: true, signal: None }];
     }
     peers
         .list
@@ -111,7 +112,7 @@ fn rows(peers: &Peers) -> Vec<Row> {
         .map(|(id, p)| {
             let me = peers.me == Some(*id);
             let tag = if *id == 0 { "хост" } else if me { "вы" } else { "" };
-            Row { nick: p.nick.clone(), tag, me, signal: Some(signal(p.ping_ms)) }
+            Row { nick: p.nick.clone(), color: p.look().color(), tag, me, signal: Some(signal(p.ping_ms)) }
         })
         .collect()
 }
@@ -123,7 +124,7 @@ fn show(
     screen: Res<Screen>,
     open: Option<Res<crate::chat::ChatState>>,
     ui: Option<Res<crate::inventory::InventoryUi>>,
-    peers: Res<Peers>,
+    (peers, my_skin): (Res<Peers>, Res<super::look::MySkin>),
     fonts: Res<crate::style::Fonts>,
     mut root: Query<&mut Visibility, With<ListRoot>>,
     body: Query<Entity, With<ListBody>>,
@@ -150,7 +151,7 @@ fn show(
     if shown.is_some() && peers.list.is_empty() {
         return;
     }
-    let list = rows(&peers);
+    let list = rows(&peers, my_skin.0);
     if shown.as_ref() == Some(&list) {
         return;
     }
@@ -164,7 +165,7 @@ fn show(
         b.spawn((Text::new(title), fonts.text(13.0), TextColor(Color::srgb(0.7, 0.7, 0.75))));
         for row in &list {
             b.spawn(Node { align_items: AlignItems::Center, column_gap: Val::Px(9.0), ..default() }).with_children(|r| {
-                spawn_head_icon(r, look_for(&row.nick).color(), 20.0);
+                spawn_head_icon(r, row.color, 20.0);
                 let color = if row.me { Color::srgb(1.0, 0.95, 0.7) } else { Color::srgb(0.95, 0.95, 0.95) };
                 r.spawn((Node { flex_grow: 1.0, ..default() }, Text::new(row.nick.clone()), fonts.text(16.0), TextColor(color), crate::lang::Verbatim));
                 if !row.tag.is_empty() {

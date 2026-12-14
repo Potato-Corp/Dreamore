@@ -1,7 +1,9 @@
 //! Фигуры других игроков (Part 4, §2.1; тело — docs/PLAYER_BODY_ANIM_EN.md): гладкий округлый
 //! человечек, как пластиковая фигурка с референса пользователя (2026-12-12): толстое тело, голова-шар
 //! без лица почти без шеи, толстые руки и ноги. Цвет, металличность и шероховатость — по нику
-//! (`look::look_for`), материал один на ник.
+//! (`look::look_for`), цвета — свой скин, если он есть (`Peer::look`). Цвета в вершинах: у каждого
+//! ника своя копия сетки (`paint`, доля второго цвета на руках и ногах — `second_share`) и свой
+//! материал; сменился скин — фигура пересоздаётся. `spawn_rig` и `paint` берёт и окно скина.
 //!
 //! Скелет (`Rig`): таз → поясница → грудь → шея → голова; бедро → колено; плечо → локоть. Тело — одна
 //! гладкая сетка со скиннингом на этих суставах (`avatar_mesh`): без швов и складок на сгибах. Углы суставов каждый кадр считает
@@ -10,6 +12,9 @@
 //!
 //! Что делает игрок (`visible`): предмет в правой кисти (меш из `hands::models`, по размеру фигуры),
 //! взмах правой рукой при каждом ударе, шаги — звук, когда нога фигуры встаёт на землю.
+//!
+//! Лицо (Prerelease 4.3, этап 2): наклейка `face` на суставе шеи, выражение — `face::want` по
+//! выбранному лицу, удару, смерти и месту (Дюны), смена морганием `face::FaceAnim`.
 //!
 //! Реакции (Prerelease 4.2, этап 7): сменился `Pose::hurt` — фигура вздрагивает (`body`) и на миг
 //! светится красным (`FLASH`); `Pose::dead` — падает на колени, заваливается назад, светлеет и
@@ -21,7 +26,7 @@ use bevy::camera::visibility::DynamicSkinnedMeshBounds;
 use bevy::mesh::skinning::{SkinnedMesh, SkinnedMeshInverseBindposes};
 use crate::inventory::Item;
 use crate::sound::SfxId;
-use super::look::look_for;
+use super::look::{BodyMat, Look};
 use super::wire::Mode;
 use super::Peers;
 use bevy::prelude::*;
@@ -31,7 +36,7 @@ pub struct AvatarPlugin;
 
 impl Plugin for AvatarPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, setup).add_systems(Update, sync.after(super::tick));
+        app.add_plugins(MaterialPlugin::<BodyMat>::default()).add_systems(Startup, setup).add_systems(Update, sync.after(super::tick));
     }
 }
 
@@ -58,6 +63,7 @@ struct Acts {
     dead_t: Option<f32>,
     dead_at: Vec3,
     dead_yaw: f32,
+    face: Option<super::face::FaceAnim>,
 }
 
 /// Вспышка удара, с, и её цвет (свечение материала).
@@ -151,15 +157,16 @@ fn update_held(commands: &mut Commands, acts: &mut Acts, code: u32, elbow: Entit
 pub struct Avatar {
     pub id: u32,
     nick: String,
+    look: Look,
     motion: Motion,
     rig: Rig,
     acts: Acts,
-    mat: Handle<StandardMaterial>,
+    mat: Handle<BodyMat>,
 }
 
 /// Суставы фигуры. Ноги и руки: [левая, правая].
 #[derive(Clone, Copy)]
-struct Rig {
+pub struct Rig {
     pelvis: Entity,
     waist: Entity,
     chest: Entity,
@@ -168,46 +175,75 @@ struct Rig {
     knees: [Entity; 2],
     shoulders: [Entity; 2],
     elbows: [Entity; 2],
+    /// Наклейка лица (дочерняя шее).
+    pub face: Entity,
 }
 
 #[derive(Resource)]
-struct AvatarAssets {
-    /// Цельное тело (`avatar_mesh`) и обратные позы привязки его суставов.
-    body: Handle<Mesh>,
+pub struct AvatarAssets {
+    /// Цельное тело (`avatar_mesh`) без цветов и обратные позы привязки его суставов.
+    pub body: Handle<Mesh>,
     binds: Handle<SkinnedMeshInverseBindposes>,
-    /// Материал по нику.
-    mats: HashMap<String, Handle<StandardMaterial>>,
+    /// Доля второго цвета в каждой вершине `body`.
+    pub share: Vec<f32>,
+    /// По нику: вид, раскрашенная сетка и материал.
+    looks: HashMap<String, (Look, Handle<Mesh>, Handle<BodyMat>)>,
     /// Предметы в руке: меш и масштаб; материал один (цвета в вершинах, как у предметов на земле).
     items: HashMap<Item, (Handle<Mesh>, f32)>,
     item_mat: Handle<StandardMaterial>,
 }
 
 /// Цельное тело: сетка `avatar_mesh` со скиннингом (суставы, веса) и рамкой для отсечения.
-fn body_mesh() -> Mesh {
+fn body_mesh() -> (Mesh, Vec<f32>) {
     use bevy::asset::RenderAssetUsages;
     use bevy::mesh::{Indices, PrimitiveTopology, VertexAttributeValues};
     let m = shape::build();
+    let share = m.joints.iter().zip(&m.weights).map(|(j, w)| second_share(j, w)).collect();
     let mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD | RenderAssetUsages::MAIN_WORLD)
         .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, m.positions)
         .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, m.normals)
         .with_inserted_attribute(Mesh::ATTRIBUTE_JOINT_INDEX, VertexAttributeValues::Uint16x4(m.joints))
         .with_inserted_attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT, m.weights)
         .with_inserted_indices(Indices::U32(m.indices));
-    match mesh.clone().with_generated_skinned_mesh_bounds() {
+    let mesh = match mesh.clone().with_generated_skinned_mesh_bounds() {
         Ok(m) => m,
         Err(e) => {
             warn!("avatar: рамка скиннинга не построена: {e:?}");
             mesh
         }
-    }
+    };
+    (mesh, share)
+}
+
+/// Доля второго цвета вершины: сколько её веса на суставах рук и ног (бёдра, колени, плечи,
+/// локти), с мягкой, но узкой границей — как рукава и штанины.
+pub fn second_share(joints: &[u16; 4], weights: &[f32; 4]) -> f32 {
+    let limbs: f32 = joints.iter().zip(weights).filter(|(j, _)| (**j as usize) >= shape::HIPS[0]).map(|(_, w)| *w).sum();
+    let x = ((limbs - 0.3) / 0.4).clamp(0.0, 1.0);
+    x * x * (3.0 - 2.0 * x)
+}
+
+/// Раскрасить сетку тела под вид: цвета вершин по `share`.
+pub fn paint(mesh: &mut Mesh, share: &[f32], look: &Look) {
+    let colors: Vec<[f32; 4]> = share.iter().map(|k| look.vertex_color(*k)).collect();
+    mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, colors);
+}
+
+/// Своя раскрашенная копия тела под вид.
+pub fn painted_body(meshes: &mut Assets<Mesh>, assets: &AvatarAssets, look: &Look) -> Handle<Mesh> {
+    let mut mesh = meshes.get(&assets.body).cloned().unwrap_or_else(|| body_mesh().0);
+    paint(&mut mesh, &assets.share, look);
+    meshes.add(mesh)
 }
 
 fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>, mut binds: ResMut<Assets<SkinnedMeshInverseBindposes>>) {
     let inverse: Vec<Mat4> = shape::binds().iter().map(|m| m.inverse()).collect();
+    let (body, share) = body_mesh();
     let assets = AvatarAssets {
-        body: meshes.add(body_mesh()),
+        body: meshes.add(body),
         binds: binds.add(inverse),
-        mats: HashMap::new(),
+        share,
+        looks: HashMap::new(),
         items: HashMap::new(),
         item_mat: materials.add(StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.6, reflectance: 0.3, ..default() }),
     };
@@ -243,8 +279,22 @@ fn apply(rig: &Rig, b: &Body, joints: &mut Query<&mut Transform, Without<Avatar>
     }
 }
 
-/// Собрать фигуру: суставы — пустые узлы, на них натянута одна сетка тела.
-fn spawn_rig(commands: &mut Commands, root: Entity, a: &AvatarAssets, mat: &Handle<StandardMaterial>) -> Rig {
+/// Спокойная стойка (окно скина): та же поза, что у стоящего игрока в сети.
+pub fn stand(rig: &Rig, joints: &mut Query<&mut Transform, Without<Avatar>>) {
+    apply(rig, &body::solve(&body::Drive { ahead: 1.0, ..Default::default() }), joints);
+}
+
+/// Собрать фигуру: суставы — пустые узлы, на них натянута одна сетка тела `mesh`. `layer` — слой
+/// отрисовки сетки (окно скина), `None` — обычный мир.
+pub fn spawn_rig(
+    commands: &mut Commands,
+    root: Entity,
+    a: &AvatarAssets,
+    mesh: &Handle<Mesh>,
+    mat: &Handle<BodyMat>,
+    face: (Handle<Mesh>, Handle<StandardMaterial>),
+    layer: Option<bevy::camera::visibility::RenderLayers>,
+) -> Rig {
     let mut joint = |parent: Entity, at: Vec3| commands.spawn((Transform::from_translation(at), Visibility::default(), ChildOf(parent))).id();
     let pelvis = joint(root, Vec3::Y * body::HIP_Y);
     let waist = joint(pelvis, Vec3::Y * body::WAIST_UP);
@@ -271,8 +321,8 @@ fn spawn_rig(commands: &mut Commands, root: Entity, a: &AvatarAssets, mat: &Hand
     joints.extend(shoulders);
     joints.extend(elbows);
     debug_assert_eq!(joints.len(), shape::JOINTS);
-    commands.spawn((
-        Mesh3d(a.body.clone()),
+    let mut body = commands.spawn((
+        Mesh3d(mesh.clone()),
         MeshMaterial3d(mat.clone()),
         SkinnedMesh { inverse_bindposes: a.binds.clone(), joints },
         DynamicSkinnedMeshBounds,
@@ -280,7 +330,23 @@ fn spawn_rig(commands: &mut Commands, root: Entity, a: &AvatarAssets, mat: &Hand
         Visibility::default(),
         ChildOf(root),
     ));
-    Rig { pelvis, waist, chest, neck, hips, knees, shoulders, elbows }
+    if let Some(layer) = layer.clone() {
+        body.insert(layer);
+    }
+    // Лицо: центр головы — `HEAD_UP` над шеей (как в `avatar_mesh::parts`).
+    let mut f = commands.spawn((
+        Mesh3d(face.0),
+        MeshMaterial3d(face.1),
+        Transform::from_translation(Vec3::Y * body::HEAD_UP),
+        Visibility::default(),
+        bevy::light::NotShadowCaster,
+        ChildOf(neck),
+    ));
+    if let Some(layer) = layer {
+        f.insert(layer);
+    }
+    let face = f.id();
+    Rig { pelvis, waist, chest, neck, hips, knees, shoulders, elbows, face }
 }
 
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
@@ -288,8 +354,9 @@ fn sync(
     mut commands: Commands,
     peers: Res<Peers>,
     mut assets: ResMut<AvatarAssets>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
+    (mut materials, mut body_mats): (ResMut<Assets<StandardMaterial>>, ResMut<Assets<BodyMat>>),
     mut meshes: ResMut<Assets<Mesh>>,
+    (mut faces, mut images): (ResMut<super::face::FaceAssets>, ResMut<Assets<Image>>),
     time: Res<Time<Real>>,
     mut bodies: Query<(Entity, &mut Avatar, &mut Transform)>,
     mut joints: Query<&mut Transform, Without<Avatar>>,
@@ -298,8 +365,10 @@ fn sync(
     let dt = time.delta_secs();
     let mut have: HashMap<u32, Entity> = HashMap::new();
     for (e, mut a, mut tf) in &mut bodies {
-        let peer = peers.others().find(|(id, p)| *id == a.id && p.nick == a.nick).map(|(_, p)| p);
-        // Игрок ушёл, сменил ник или ещё ни разу не прислал положение — фигуры нет.
+        let peer = peers.others().find(|(id, p)| *id == a.id && p.nick == a.nick && p.look() == a.look).map(|(_, p)| p);
+        // Игрок ушёл, сменил ник или скин или ещё ни разу не прислал положение — фигуры нет
+        // (со сменой скина она тут же появится заново).
+        let face_no = peer.map(|p| p.face).unwrap_or(0);
         let Some((pose, vel)) = peer.and_then(|p| Some((p.pose(now)?, p.velocity(now)))) else {
             commands.entity(e).despawn();
             continue;
@@ -318,8 +387,8 @@ fn sync(
                 a.acts.dead_t = None;
                 a.motion = Motion::new(&seen(&pose, None));
                 tf.scale = Vec3::ONE;
-                if let Some(mut m) = materials.get_mut(&a.mat) {
-                    m.emissive = LinearRgba::BLACK;
+                if let Some(mut m) = body_mats.get_mut(&a.mat) {
+                    m.base.emissive = LinearRgba::BLACK;
                 }
             }
             (false, None) => {}
@@ -336,11 +405,11 @@ fn sync(
             // Заваливается назад вокруг ступней, потом светлеет и тает.
             tf.rotation *= Quat::from_rotation_x(back);
             tf.scale = Vec3::splat(size.max(0.001));
-            if let Some(m) = materials.get(&a.mat)
-                && m.emissive != LinearRgba::gray(0.55 * glow)
-                && let Some(mut m) = materials.get_mut(&a.mat)
+            if let Some(m) = body_mats.get(&a.mat)
+                && m.base.emissive != LinearRgba::gray(0.55 * glow)
+                && let Some(mut m) = body_mats.get_mut(&a.mat)
             {
-                m.emissive = LinearRgba::gray(0.55 * glow);
+                m.base.emissive = LinearRgba::gray(0.55 * glow);
             }
         }
         // Удар: короткая красная вспышка (материал трогается только пока она идёт).
@@ -348,15 +417,31 @@ fn sync(
             a.acts.hurt = pose.hurt;
             if dying.is_none() {
                 a.acts.flash = FLASH;
+                if let Some(f) = a.acts.face.as_mut() {
+                    f.hit();
+                }
             }
         }
         if a.acts.flash > 0.0 {
             a.acts.flash = (a.acts.flash - dt).max(0.0);
-            if let Some(mut m) = materials.get_mut(&a.mat) {
-                m.emissive = FLASH_COLOR * (a.acts.flash / FLASH);
+            if let Some(mut m) = body_mats.get_mut(&a.mat) {
+                m.base.emissive = FLASH_COLOR * (a.acts.flash / FLASH);
             }
         }
         let rig = a.rig;
+        // Лицо: выражение по реакциям, смена — морганием.
+        if let Some(anim) = a.acts.face.as_mut() {
+            let want = super::face::want(face_no, dying.is_some(), anim.hurting(), tf.translation);
+            let (swap, squash) = anim.step(want, dt);
+            if let Some(key) = swap {
+                commands.entity(rig.face).insert(MeshMaterial3d(faces.material(key, &mut images, &mut materials)));
+            }
+            if let Ok(mut t) = joints.get_mut(rig.face)
+                && t.scale.y != squash
+            {
+                t.scale.y = squash;
+            }
+        }
         let mut b = body::solve(&drive);
         let acts = &mut a.acts;
         update_held(&mut commands, acts, pose.held, rig.elbows[1], &mut assets, &mut meshes);
@@ -398,9 +483,21 @@ fn sync(
         let Some(pose) = p.pose(now) else {
             continue;
         };
-        let mat = assets.mats.entry(p.nick.clone()).or_insert_with(|| materials.add(look_for(&p.nick).material())).clone();
+        let look = p.look();
+        let fresh = assets.looks.get(&p.nick).is_none_or(|(l, ..)| *l != look);
+        if fresh {
+            let mesh = painted_body(&mut meshes, &assets, &look);
+            let mat = body_mats.add(look.material());
+            if let Some((_, old_mesh, old_mat)) = assets.looks.insert(p.nick.clone(), (look, mesh, mat)) {
+                meshes.remove(&old_mesh);
+                body_mats.remove(&old_mat);
+            }
+        }
+        let (_, mesh, mat) = assets.looks[&p.nick].clone();
         let motion = Motion::new(&seen(&pose, None));
-        let acts = Acts { swing: pose.swing, hurt: pose.hurt, ..default() };
+        let key = super::face::want(p.face, false, false, Vec3::from(pose.pos));
+        let acts = Acts { swing: pose.swing, hurt: pose.hurt, face: Some(super::face::FaceAnim::new(key)), ..default() };
+        let face = (faces.mesh.clone(), faces.material(key, &mut images, &mut materials));
         let root = commands
             .spawn((
                 Name::new(format!("avatar {}", p.nick)),
@@ -408,8 +505,8 @@ fn sync(
                 Visibility::default(),
             ))
             .id();
-        let rig = spawn_rig(&mut commands, root, &assets, &mat);
-        commands.entity(root).insert(Avatar { id, nick: p.nick.clone(), motion, rig, acts, mat });
+        let rig = spawn_rig(&mut commands, root, &assets, &mesh, &mat, face, None);
+        commands.entity(root).insert(Avatar { id, nick: p.nick.clone(), look, motion, rig, acts, mat });
     }
 }
 

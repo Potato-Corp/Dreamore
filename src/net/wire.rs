@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use std::io::{self, Read};
 
 /// Версия протокола. Разные версии друг к другу не подключаются.
-pub const VERSION: u32 = 6;
+pub const VERSION: u32 = 7;
 /// Порт по умолчанию (TCP).
 pub const DEFAULT_PORT: u16 = 47_310;
 /// Больше кадр не бывает: снимок мира с раскопками — единицы мегабайт.
@@ -19,6 +19,12 @@ pub const MAX_CHAT: usize = 200;
 pub struct PeerInfo {
     pub id: u32,
     pub nick: String,
+    /// Свой скин игрока (`look::Skin`), `None` — вид по нику.
+    #[serde(default)]
+    pub skin: Option<super::look::Skin>,
+    /// Выбранное лицо (`face`).
+    #[serde(default)]
+    pub face: u8,
 }
 
 /// Положение игрока: ступни, поворот головы, присед и режим движения. Из этого и сглаженной
@@ -73,7 +79,14 @@ pub enum Mode {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub enum Msg {
     /// Клиент → хост, первым сообщением.
-    Hello { version: u32, nick: String },
+    Hello {
+        version: u32,
+        nick: String,
+        #[serde(default)]
+        skin: Option<super::look::Skin>,
+        #[serde(default)]
+        face: u8,
+    },
     /// Хост → клиент: твой номер и ник (хост мог добавить цифру к повтору), зерно и снимок мира
     /// (текст сохранения без личных вещей хоста), кто уже в мире, где хост.
     Welcome { you: u32, nick: String, seed: u32, world: String, players: Vec<PeerInfo>, host_pose: Pose },
@@ -129,6 +142,10 @@ pub enum Msg {
     Died { cause: u8, by: Option<u32> },
     /// Хост → всем: сообщение о смерти (`deaths`). Текст собирает каждый на своём языке по `roll`.
     Death { victim: u32, cause: u8, by: Option<u32>, style: u8, roll: u32 },
+    /// Скин сменился (`skin_editor`). Клиент шлёт свой (id подменяется), хост рассылает остальным.
+    Skin { id: u32, skin: Option<super::look::Skin> },
+    /// Лицо сменилось (`face`), так же, как `Skin`.
+    Face { id: u32, face: u8 },
 }
 
 /// Животные для одного гостя за такт (`sync_critters`).
@@ -291,13 +308,15 @@ mod tests {
     #[test]
     fn frames_round_trip() {
         let msgs = [
-            Msg::Hello { version: VERSION, nick: "Сергей".into() },
+            Msg::Hello { version: VERSION, nick: "Сергей".into(), skin: Some(super::super::look::Skin { hue: 10.0, bright: 0.5, hue2: 220.0 }), face: 4 },
+            Msg::Skin { id: 3, skin: None },
+            Msg::Face { id: 3, face: 2 },
             Msg::Welcome {
                 you: 3,
                 nick: "a 2".into(),
                 seed: 1545077405,
                 world: "dreamore-save 1\nname Мир\n".into(),
-                players: vec![PeerInfo { id: 0, nick: "host".into() }],
+                players: vec![PeerInfo { id: 0, nick: "host".into(), skin: None, face: 1 }],
                 host_pose: Pose { pos: [1.0, 20.5, -3.25], yaw: 0.5, pitch: -0.1, crouch: 0.0, mode: Mode::Ground, ..Default::default() },
             },
             Msg::State { id: 1, pose: Pose { pos: [0.1, 0.2, 0.3], yaw: 1.0, pitch: 0.0, crouch: 0.75, mode: Mode::Swim, held: 12345, paused: true, swing: 7, vib: 0.25, t: 12.5, fly: true, hurt: 3, dead: true } },

@@ -288,7 +288,7 @@ mod tests {
         wait(|| client.poll(), |e| matches!(e, Event::Connected(0)));
         let Event::Connected(id) = wait(|| server.poll(), |e| matches!(e, Event::Connected(_))) else { unreachable!() };
 
-        client.send(&Msg::Hello { version: wire::VERSION, nick: "a".into() });
+        client.send(&Msg::Hello { version: wire::VERSION, nick: "a".into(), skin: None, face: 0 });
         let e = wait(|| server.poll(), |e| matches!(e, Event::Msg(..)));
         assert!(matches!(e, Event::Msg(i, Msg::Hello { .. }) if i == id));
 

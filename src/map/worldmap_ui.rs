@@ -863,7 +863,7 @@ pub fn draw_peers(
     root: Query<Entity, With<WorldRoot>>,
     player: Query<&Transform, With<Player>>,
     mut marks: Query<(Entity, &WorldPeer, &mut Node, &mut Visibility), Without<WorldRoot>>,
-    mut built: Local<(Vec<(u32, String)>, u32)>,
+    mut built: Local<super::players::Roster>,
     mut shown: Local<std::collections::HashMap<u32, bool>>,
 ) {
     let (Ok(root), Ok(tf)) = (root.single(), player.single()) else {
@@ -880,8 +880,8 @@ pub fn draw_peers(
             commands.entity(e).despawn();
         }
         commands.entity(root).with_children(|r| {
-            for (id, nick) in &key.0 {
-                super::players::spawn_head(r, WorldPeer(*id), crate::net::look::look_for(nick).color(), side);
+            for (id, _, color) in &key.0 {
+                super::players::spawn_head(r, WorldPeer(*id), *color, side);
             }
         });
         *built = key;

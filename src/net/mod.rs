@@ -34,6 +34,7 @@ pub mod avatar;
 pub mod avatar_mesh;
 pub mod body;
 pub mod deaths;
+pub mod face;
 pub mod discovery;
 pub mod look;
 pub mod playerlist;
@@ -44,6 +45,7 @@ pub mod nameplate;
 pub mod ops;
 pub mod srv;
 pub mod sync_drops;
+pub mod skin_editor;
 pub mod sync_critters;
 pub mod transport;
 pub mod visible;
@@ -83,6 +85,9 @@ pub struct NetPlugin;
 impl Plugin for NetPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Net>()
+            .insert_resource(look::MySkin(look::load_skin()))
+            .insert_resource(look::MyFace(look::load_face()))
+            .add_plugins(face::FacePlugin)
             .init_resource::<world_sync::Synced>()
             .init_resource::<Peers>()
             .add_message::<NetChat>()
@@ -93,7 +98,8 @@ impl Plugin for NetPlugin {
             .add_systems(Update, (commands, tick, show_chat).chain())
             .add_systems(Update, ops::chat_players)
             .add_plugins((avatar::AvatarPlugin, playerlist::PlayerListPlugin, discovery::DiscoveryPlugin, playit::PlayitPlugin, visible::VisiblePlugin))
-            .add_plugins((sync_drops::SyncDropsPlugin, push::PushPlugin, nameplate::NameplatePlugin, pvp::PvpPlugin, deaths::DeathsPlugin));
+            .add_plugins((sync_drops::SyncDropsPlugin, push::PushPlugin, nameplate::NameplatePlugin, pvp::PvpPlugin, deaths::DeathsPlugin))
+            .add_plugins(skin_editor::SkinEditorPlugin);
     }
 }
 
@@ -186,6 +192,10 @@ impl Net {
 #[derive(Clone, Debug, Default)]
 pub struct Peer {
     pub nick: String,
+    /// Свой скин (`look::Skin`), `None` — вид по нику.
+    pub skin: Option<look::Skin>,
+    /// Выбранное лицо (`face`).
+    pub face: u8,
     /// Задержка до хоста, мс. `None` — ещё не измерена.
     pub ping_ms: Option<u32>,
     /// Пришедшие положения: (момент снятия по своим часам, положение).
@@ -226,6 +236,11 @@ impl Clock {
 }
 
 impl Peer {
+    /// Вид фигуры: по нику, цвета — из скина, если он есть.
+    pub fn look(&self) -> look::Look {
+        look::look_for(&self.nick).with_skin(self.skin)
+    }
+
     fn push(&mut self, now: f64, pose: Pose) {
         let at = if pose.t > 0.0 {
             let c = self.clock.get_or_insert(Clock { offset: now - pose.t, jitter: 0.0, delay: DELAY });
@@ -530,7 +545,11 @@ fn dummies(world: &mut World, now: f64) {
         let pings = [Some(35), Some(170), Some(420), None];
         for (i, nick) in list.split(',').map(wire::clean_nick).enumerate() {
             let id = i as u32 + 1;
-            peers.list.insert(id, Peer { nick, ping_ms: pings[i % pings.len()], ..default() });
+            // `DREAMORE_NET_DUMMY_SKIN="оттенок,яркость,оттенок2"` — всем один скин (снимки двух цветов).
+            let skin = std::env::var("DREAMORE_NET_DUMMY_SKIN").ok().and_then(|v| skin_editor::parse_skin(&v));
+            // Лица по очереди, `DREAMORE_NET_DUMMY_FACE=<n>` — всем одно.
+            let face = std::env::var("DREAMORE_NET_DUMMY_FACE").ok().and_then(|v| v.parse().ok()).unwrap_or(i as u8 + 1);
+            peers.list.insert(id, Peer { nick, skin, face: face::clamp(face), ping_ms: pings[i % pings.len()], ..default() });
         }
     }
     // Центр кругов — 3,5 м перед игроком (`DREAMORE_NET_DUMMIES_AT` — другое расстояние), каждый кадр:
@@ -654,10 +673,12 @@ fn handle_request(world: &mut World, r: Req) {
             match Server::start(&bind, port) {
                 Ok(server) => {
                     let port = server.port;
+                    let skin = world.resource::<look::MySkin>().0;
+                    let face = world.resource::<look::MyFace>().0;
                     let mut peers = world.resource_mut::<Peers>();
                     peers.me = Some(0);
                     peers.list.clear();
-                    peers.list.insert(0, Peer { nick: my_nick(), ping_ms: Some(0), ..default() });
+                    peers.list.insert(0, Peer { nick: my_nick(), skin, face, ping_ms: Some(0), ..default() });
                     let mut net = world.resource_mut::<Net>();
                     net.link = Link::Host(HostSide { server, world_id, fresh: default(), heard: default() });
                     net.status = Status::Hosting { port };
@@ -779,6 +800,12 @@ fn host_tick(world: &mut World, mut h: HostSide) -> Link {
     if ping_due {
         h.server.broadcast(&Msg::Ping { t: (now * 1000.0) as u64 }, None);
     }
+    if let Some(skin) = skin_changed(world) {
+        h.server.broadcast(&Msg::Skin { id: 0, skin }, None);
+    }
+    if let Some(face) = face_changed(world) {
+        h.server.broadcast(&Msg::Face { id: 0, face }, None);
+    }
     if pings_due {
         let table = world.resource::<Peers>().list.iter().filter_map(|(id, p)| Some((*id, p.ping_ms?))).collect();
         h.server.broadcast(&Msg::Pings(table), None);
@@ -833,10 +860,37 @@ fn drop_peer(world: &mut World, h: &HostSide, id: u32, quiet: bool) {
     }
 }
 
+/// Свой скин сменился с прошлой отправки: записать в свою строку `Peers` и вернуть, что слать.
+/// Редактор меняет `MySkin` только когда ползунок отпущен, так что сообщений немного.
+fn skin_changed(world: &mut World) -> Option<Option<look::Skin>> {
+    let skin = world.resource::<look::MySkin>().0;
+    let mut peers = world.resource_mut::<Peers>();
+    let me = peers.me?;
+    let p = peers.list.get_mut(&me)?;
+    (p.skin != skin).then(|| {
+        p.skin = skin;
+        skin
+    })
+}
+
+/// Своё лицо сменилось с прошлой отправки (как `skin_changed`).
+fn face_changed(world: &mut World) -> Option<u8> {
+    let face = world.resource::<look::MyFace>().0;
+    let mut peers = world.resource_mut::<Peers>();
+    let me = peers.me?;
+    let p = peers.list.get_mut(&me)?;
+    (p.face != face).then(|| {
+        p.face = face;
+        face
+    })
+}
+
 fn host_msg(world: &mut World, h: &mut HostSide, id: u32, msg: Msg, now: f64) {
     let joined = world.resource::<Peers>().list.contains_key(&id);
     match msg {
-        Msg::Hello { version, nick } if h.fresh.remove(&id).is_some() => {
+        Msg::Hello { version, nick, skin, face } if h.fresh.remove(&id).is_some() => {
+            let skin = skin.map(look::Skin::clamped);
+            let face = face::clamp(face);
             let reject = |h: &HostSide, reason: &str| {
                 h.server.send(id, &Msg::Reject { reason: reason.into() });
                 h.server.kick(id);
@@ -871,13 +925,13 @@ fn host_msg(world: &mut World, h: &mut HostSide, id: u32, msg: Msg, now: f64) {
             let peers = world.resource::<Peers>();
             let taken: Vec<&str> = peers.list.values().map(|p| p.nick.as_str()).collect();
             let nick = wire::unique_nick(&wire::clean_nick(&nick), &taken);
-            let players = peers.list.iter().map(|(id, p)| PeerInfo { id: *id, nick: p.nick.clone() }).collect();
+            let players = peers.list.iter().map(|(id, p)| PeerInfo { id: *id, nick: p.nick.clone(), skin: p.skin, face: p.face }).collect();
             let host_pose = my_pose(world, 0.0).unwrap_or_default();
             h.server.send(id, &Msg::Welcome { you: id, nick: nick.clone(), seed, world: text, players, host_pose });
-            let info = PeerInfo { id, nick: nick.clone() };
+            let info = PeerInfo { id, nick: nick.clone(), skin, face };
             h.server.broadcast(&if rejoin { Msg::Rejoined(info) } else { Msg::Joined(info) }, Some(id));
             h.heard.insert(id, now);
-            world.resource_mut::<Peers>().list.insert(id, Peer { nick: nick.clone(), ..default() });
+            world.resource_mut::<Peers>().list.insert(id, Peer { nick: nick.clone(), skin, face, ..default() });
             say_tint(world, format!("{nick} {}", if rejoin { "снова в мире" } else { "зашёл в мир" }), deaths::JOIN);
             if ops::is_op(world, id) {
                 h.server.send(id, &Msg::Reply { lines: vec!["Ты оператор этого мира: команды с правами работают".into()] });
@@ -891,6 +945,20 @@ fn host_msg(world: &mut World, h: &mut HostSide, id: u32, msg: Msg, now: f64) {
                 p.push(now, pose);
             }
             h.server.broadcast(&Msg::State { id, pose }, Some(id));
+        }
+        Msg::Skin { skin, .. } => {
+            let skin = skin.map(look::Skin::clamped);
+            if let Some(p) = world.resource_mut::<Peers>().list.get_mut(&id) {
+                p.skin = skin;
+            }
+            h.server.broadcast(&Msg::Skin { id, skin }, Some(id));
+        }
+        Msg::Face { face, .. } => {
+            let face = face::clamp(face);
+            if let Some(p) = world.resource_mut::<Peers>().list.get_mut(&id) {
+                p.face = face;
+            }
+            h.server.broadcast(&Msg::Face { id, face }, Some(id));
         }
         Msg::Ping { t } => h.server.send(id, &Msg::Pong { t }),
         Msg::Pong { t } => {
@@ -963,7 +1031,9 @@ fn guest_tick(world: &mut World, mut g: GuestSide) -> Link {
         match e {
             Event::Connected(_) => {
                 g.heard = now;
-                g.client.send(&Msg::Hello { version: wire::VERSION, nick: my_nick() });
+                let skin = world.resource::<look::MySkin>().0;
+                let face = world.resource::<look::MyFace>().0;
+                g.client.send(&Msg::Hello { version: wire::VERSION, nick: my_nick(), skin, face });
             }
             Event::Closed(_, why) => {
                 fail = Some(if g.welcomed { "Связь с хостом потеряна".into() } else { transport::explain(&why) });
@@ -1005,6 +1075,12 @@ fn guest_tick(world: &mut World, mut g: GuestSide) -> Link {
         if ping_due {
             g.client.send(&Msg::Ping { t: (now * 1000.0) as u64 });
         }
+        if g.welcomed && let Some(skin) = skin_changed(world) {
+            g.client.send(&Msg::Skin { id: 0, skin });
+        }
+        if g.welcomed && let Some(face) = face_changed(world) {
+            g.client.send(&Msg::Face { id: 0, face });
+        }
         if g.entered {
             let changes = world_sync::collect(world, now);
             if !changes.is_empty() {
@@ -1042,9 +1118,11 @@ fn guest_msg(world: &mut World, g: &mut GuestSide, msg: Msg, now: f64) -> Result
         Msg::Welcome { you, nick, seed: _, world: text, players, host_pose } if !g.welcomed => {
             let mut peers = Peers { me: Some(you), list: BTreeMap::new() };
             for p in players {
-                peers.list.insert(p.id, Peer { nick: p.nick, ..default() });
+                peers.list.insert(p.id, Peer { nick: p.nick, skin: p.skin.map(look::Skin::clamped), face: face::clamp(p.face), ..default() });
             }
-            peers.list.insert(you, Peer { nick: nick.clone(), ..default() });
+            let skin = world.resource::<look::MySkin>().0;
+            let face = world.resource::<look::MyFace>().0;
+            peers.list.insert(you, Peer { nick: nick.clone(), skin, face, ..default() });
             if let Some(h) = peers.list.get_mut(&0) {
                 h.push(now, host_pose);
             }
@@ -1067,11 +1145,11 @@ fn guest_msg(world: &mut World, g: &mut GuestSide, msg: Msg, now: f64) -> Result
         Msg::Joined(info) | Msg::Rejoined(info) if world.resource::<Peers>().list.contains_key(&info.id) => {}
         Msg::Joined(info) => {
             say_tint(world, format!("{} зашёл в мир", info.nick), deaths::JOIN);
-            world.resource_mut::<Peers>().list.insert(info.id, Peer { nick: info.nick, ..default() });
+            world.resource_mut::<Peers>().list.insert(info.id, Peer { nick: info.nick, skin: info.skin.map(look::Skin::clamped), face: face::clamp(info.face), ..default() });
         }
         Msg::Rejoined(info) => {
             say_tint(world, format!("{} снова в мире", info.nick), deaths::JOIN);
-            world.resource_mut::<Peers>().list.insert(info.id, Peer { nick: info.nick, ..default() });
+            world.resource_mut::<Peers>().list.insert(info.id, Peer { nick: info.nick, skin: info.skin.map(look::Skin::clamped), face: face::clamp(info.face), ..default() });
         }
         Msg::Left { id, quiet } => {
             if let Some(p) = world.resource_mut::<Peers>().list.remove(&id)
@@ -1086,6 +1164,22 @@ fn guest_msg(world: &mut World, g: &mut GuestSide, msg: Msg, now: f64) -> Result
                 && let Some(p) = peers.list.get_mut(&id)
             {
                 p.push(now, pose);
+            }
+        }
+        Msg::Skin { id, skin } => {
+            let mut peers = world.resource_mut::<Peers>();
+            if Some(id) != peers.me
+                && let Some(p) = peers.list.get_mut(&id)
+            {
+                p.skin = skin.map(look::Skin::clamped);
+            }
+        }
+        Msg::Face { id, face } => {
+            let mut peers = world.resource_mut::<Peers>();
+            if Some(id) != peers.me
+                && let Some(p) = peers.list.get_mut(&id)
+            {
+                p.face = face::clamp(face);
             }
         }
         Msg::Ping { t } => g.client.send(&Msg::Pong { t }),
