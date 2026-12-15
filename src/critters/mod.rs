@@ -352,8 +352,19 @@ fn command(
     shared: Res<Shared>,
     player: Query<&Transform, With<Player>>,
     mut out: MessageWriter<CritterSummon>,
+    (near, mut hit): (Query<(Entity, &Critter, &Transform)>, MessageWriter<CritterHit>),
 ) {
     for c in cmds.read() {
+        // Отладка: `/critter hit` — ударить всех мобов ближе 8 м.
+        if c.0.trim() == "critter hit" {
+            let Ok(p) = player.single() else { continue };
+            for (entity, c, tf) in &near {
+                if tf.translation.distance(p.translation) < 8.0 {
+                    hit.write(CritterHit { entity, kind: c.kind });
+                }
+            }
+            continue;
+        }
         // `/critter snail 3` и `/summon living snail 3` — одно и то же.
         let (kind, n) = if let Some((name, n)) = summon_living(&c.0) {
             match Kind::from_id(name) {

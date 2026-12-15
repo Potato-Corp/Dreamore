@@ -62,8 +62,9 @@ pub struct PvpPlugin;
 impl Plugin for PvpPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<LastHits>()
+            .init_resource::<PlayerAim>()
             .init_resource::<LastAttacker>()
-            .add_systems(Update, swing.after(crate::drops::Aiming).run_if(crate::menu::playing));
+            .add_systems(Update, (aim, swing).chain().after(crate::drops::Aiming).run_if(crate::menu::playing));
     }
 }
 
@@ -71,21 +72,23 @@ impl Plugin for PvpPlugin {
 #[derive(Resource, Default)]
 pub struct LastAttacker(pub Option<(u32, f64)>);
 
+/// Игрок под прицелом ближе `REACH` (и ближе моба): по нему топор рубит своим клипом (`hands`).
+#[derive(Resource, Default)]
+pub struct PlayerAim(pub Option<u32>);
+
 /// Хост: когда каждый игрок бил последний раз (реальное время).
 #[derive(Resource, Default)]
 struct LastHits(HashMap<u32, f64>);
 
-#[allow(clippy::too_many_arguments)]
-fn swing(
-    mut blows: MessageReader<Blow>,
+fn aim(
     (net, peers, time): (Res<Net>, Res<Peers>, Res<Time<Real>>),
     cam: Query<&GlobalTransform, With<PlayerCamera>>,
-    aim: Res<crate::critters::CritterAim>,
+    mob: Res<crate::critters::CritterAim>,
     (rules, death): (Res<crate::rules::Rules>, Res<crate::death_system::DeathState>),
-    mut out: MessageWriter<PlayerHit>,
+    mut out: ResMut<PlayerAim>,
 ) {
-    let tools: Vec<Option<Tool>> = blows.read().map(|b| b.tool).collect();
-    if tools.is_empty() || !net.active() || rules.spectator() || !death.alive() {
+    out.0 = None;
+    if !net.active() || rules.spectator() || !death.alive() {
         return;
     }
     let Ok(cam) = cam.single() else { return };
@@ -97,11 +100,25 @@ fn swing(
         .min_by(|a, b| a.1.total_cmp(&b.1));
     let Some((target, t)) = best else { return };
     // Моб ближе — удар достался ему.
-    if aim.0.is_some_and(|(_, dc)| dc < t) {
+    if mob.0.is_some_and(|(_, dc)| dc < t) {
         return;
     }
-    for tool in tools {
-        out.write(PlayerHit { target, amount: amount(tool) });
+    out.0 = Some(target);
+}
+
+fn swing(
+    mut blows: MessageReader<Blow>,
+    aim: Res<PlayerAim>,
+    mut out: MessageWriter<PlayerHit>,
+    mut landed: MessageWriter<crate::viewmodel::bridge::StrikeLanded>,
+) {
+    for b in blows.read() {
+        let Some(target) = aim.0 else { continue };
+        out.write(PlayerHit { target, amount: amount(b.tool) });
+        // Инструмент задел тело: короткая задержка руки и глухой звук.
+        if b.tool.is_some() {
+            landed.write(crate::viewmodel::bridge::StrikeLanded(crate::viewmodel::viewmodel_anim::Material::Creature));
+        }
     }
 }
 

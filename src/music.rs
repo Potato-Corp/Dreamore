@@ -14,9 +14,9 @@ use crate::menu::{Prev, Screen};
 use bevy::audio::{AudioSink, AudioSinkPlayback, PlaybackMode, Volume};
 use bevy::prelude::*;
 
-/// Громкость музыки меню (1 — как в файле).
-const VOLUME: f32 = 0.42;
-/// Громкость музыки в мире: фон, тише меню.
+/// Громкость музыки меню (1 — как в файле). Part 4.3: тише (было 0,42).
+const VOLUME: f32 = 0.28;
+/// Громкость музыки в мире: фон.
 const GAME_VOLUME: f32 = 0.4;
 /// За сколько секунд музыка появляется и затихает.
 const FADE_SECS: f32 = 1.5;

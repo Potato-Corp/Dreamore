@@ -44,6 +44,8 @@ const VIEW: f32 = 90.0;
 const KEEP: f64 = 1.0;
 /// Показ у гостя отстаёт: при 10 пакетах в секунду есть две точки для плавности.
 pub const DELAY: f64 = 0.22;
+/// Ближе стольких метров пропавшая у хоста улитка сплющивается на глазах, дальше просто исчезает.
+const SQUASH_NEAR: f32 = 15.0;
 /// Больше записей в одном кадре не принимаем.
 const MAX_LIST: usize = 4096;
 /// Модель не собралась за это время — попросить снова, с.
@@ -474,9 +476,20 @@ pub fn guest_tick(world: &mut World, client: &Client, now: f64) {
         }
     }
 
+    // Улитка пропала рядом с игроком — её раздавил кто-то другой (далёких хост просто перестаёт слать).
+    let me = my_pos(world);
     for e in extra {
-        let _ = world.try_despawn(e);
+        let snail = world.get::<Critter>(e).is_some_and(|c| c.kind == Kind::Snail);
+        match world.get::<Transform>(e).copied() {
+            Some(tf) if snail && me.is_some_and(|m| m.distance(tf.translation) < SQUASH_NEAR) => {
+                crate::critters::snail::squash(&mut world.commands().entity(e), &tf);
+            }
+            _ => {
+                let _ = world.try_despawn(e);
+            }
+        }
     }
+    world.flush();
     for m in spawn {
         world.write_message(m);
     }

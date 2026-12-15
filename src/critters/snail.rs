@@ -18,7 +18,9 @@
 //!   Улитку убили — лента догорает сама.
 //! - Анимация: волна по телу (вытягивается и сжимается) идёт по пройденному пути, скорость в такт волне,
 //!   раковина покачивается; наклон по склону сглажен.
-//! - Удар (`CritterHit`) — улитка исчезает, выпадает 1 панцирь (у большой иногда 2: `shells`).
+//! - Удар (`CritterHit`) — мягкий «плюх», выпадает 1 панцирь (у большой иногда 2: `shells`), а модель
+//!   сплющивается (`Squash`, `squash_pose`) и исчезает. Живой она перестаёт быть сразу (`squash`): второй раз
+//!   не ударить, по сети не идёт. Чужой удар у гостя — то же, см. `net::sync_critters`.
 //! - `/critter snail [n]` — рядом с игроком, размеры вперемешку.
 //! - Сеть (`net::sync_critters`): у гостя улитки хоста (`NetCritter`) не думают — `puppet` досчитывает волну
 //!   по присланной скорости и тянет свой след. Внешность — `look_pack` (тело, раковина, размер, фаза).
@@ -147,6 +149,43 @@ struct Trail {
     refresh: f32,
 }
 
+/// Раздавленная улитка: доигрывает сплющивание и исчезает. Уже не моб.
+#[derive(Component)]
+pub struct Squash {
+    t: f32,
+    /// Масштаб живой улитки.
+    base: Vec3,
+}
+
+/// Ключи сплющивания: (секунда, высота, ширина). Удар вниз, упругий отскок, лепёшка, тает.
+const SQUASH_KEYS: [(f32, f32, f32); 6] =
+    [(0.0, 1.0, 1.0), (0.07, 0.2, 1.4), (0.16, 0.42, 1.2), (0.26, 0.15, 1.42), (0.4, 0.15, 1.42), (0.56, 0.01, 0.01)];
+
+/// Во сколько раз сжата модель через `t` с после удара: (высота, ширина). `None` — уже исчезла.
+fn squash_pose(t: f32) -> Option<(f32, f32)> {
+    let i = SQUASH_KEYS.iter().rposition(|k| k.0 <= t).unwrap_or(0);
+    let (a, b) = (SQUASH_KEYS[i], *SQUASH_KEYS.get(i + 1)?);
+    let k = ((t - a.0) / (b.0 - a.0)).clamp(0.0, 1.0);
+    let k = k * k * (3.0 - 2.0 * k);
+    Some((a.1 + (b.1 - a.1) * k, a.2 + (b.2 - a.2) * k))
+}
+
+/// Раздавить улитку: звук, и из живой она становится `Squash`. След догорит сам.
+pub fn squash(e: &mut EntityCommands, tf: &Transform) {
+    crate::sound::play_at(crate::sound::SfxId::SnailSquish, tf.translation);
+    e.try_remove::<(Critter, Snail, Walker, Look, NetCritter, super::NetAnim)>().try_insert(Squash { t: 0.0, base: tf.scale });
+}
+
+fn squashing(mut commands: Commands, time: Res<Time>, mut q: Query<(Entity, &mut Transform, &mut Squash)>) {
+    for (e, mut tf, mut s) in &mut q {
+        s.t += time.delta_secs().min(0.05);
+        match squash_pose(s.t) {
+            Some((y, xz)) => tf.scale = s.base * Vec3::new(xz, y, xz),
+            None => commands.entity(e).despawn(),
+        }
+    }
+}
+
 #[derive(Resource)]
 struct SnailAssets {
     bodies: Vec<Handle<Mesh>>,
@@ -165,6 +204,7 @@ impl Plugin for SnailPlugin {
                 (spawn.run_if(super::simulate), summon, crawl.run_if(crate::sky::ticking).run_if(super::simulate), hits).chain().run_if(crate::menu::playing),
                 (age_trails.run_if(crate::sky::ticking), puppet, animate).chain().after(crawl).run_if(crate::menu::playing),
                 net_spawn,
+                squashing.run_if(crate::sky::ticking),
                 leave_world,
             ),
         );
@@ -669,22 +709,19 @@ fn hits(
         }
         let Ok((tf, s, net)) = q.get(h.entity) else { continue };
         done.push(h.entity);
-        // Правки 2026-12-12c, этап E: «плюх».
-        crate::sound::play_at(crate::sound::SfxId::SnailSquish, tf.translation);
-        // Улитка хоста у гостя: панцирь роняет хост (один, даже если били двое), у гостя она просто пропадает.
+        squash(&mut commands.entity(h.entity), tf);
+        // Улитка хоста у гостя: панцирь роняет хост (один, даже если били двое).
         if net {
-            commands.entity(h.entity).try_despawn();
             continue;
         }
         let n = shells(s.size, rng.next());
         let at = tf.translation + Vec3::Y * (0.08 * s.size.scale() + 0.1);
         drops.write(DropItem { stack: Stack::new(Item::SnailShell, n), at: Some((at, Vec3::Y * 1.6)), calm: false });
-        commands.entity(h.entity).try_despawn();
     }
 }
 
-/// Вышли в меню — след пропадает вместе с улитками.
-fn leave_world(mut commands: Commands, screen: Res<crate::menu::Screen>, q: Query<Entity, With<Trail>>) {
+/// Вышли в меню — след и раздавленные пропадают вместе с улитками.
+fn leave_world(mut commands: Commands, screen: Res<crate::menu::Screen>, q: Query<Entity, Or<(With<Trail>, With<Squash>)>>) {
     if matches!(*screen, crate::menu::Screen::Main | crate::menu::Screen::Worlds | crate::menu::Screen::Create) {
         for e in &q {
             commands.entity(e).despawn();
@@ -717,6 +754,19 @@ mod tests {
             assert!((1..=2).contains(&shells(Size::Large, r)));
         }
         assert_eq!(shells(Size::Large, 0.1), 2);
+    }
+
+    #[test]
+    fn squash_flattens_then_ends_without_jumps() {
+        assert_eq!(squash_pose(0.0), Some((1.0, 1.0)));
+        let (y, xz) = squash_pose(0.07).unwrap();
+        assert!(y < 0.3 && xz > 1.2, "сплющилась сразу: {y} {xz}");
+        assert!(squash_pose(0.56).is_none() && squash_pose(9.0).is_none(), "не повторяется");
+        for k in 0..560 {
+            if let (Some(a), Some(b)) = (squash_pose(k as f32 * 0.001), squash_pose((k + 1) as f32 * 0.001)) {
+                assert!((a.0 - b.0).abs() < 0.03 && (a.1 - b.1).abs() < 0.03 && b.0 > 0.0);
+            }
+        }
     }
 
     #[test]

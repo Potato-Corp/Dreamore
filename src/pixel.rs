@@ -26,7 +26,7 @@ use std::time::SystemTime;
 const START_W: u32 = 480;
 const START_H: u32 = 270;
 /// Разрешения, которые листает F3.
-const HEIGHTS: [u32; 3] = [180, 270, 360];
+const HEIGHTS: [u32; 4] = [180, 270, 360, 540];
 
 static W: AtomicU32 = AtomicU32::new(START_W);
 static H: AtomicU32 = AtomicU32::new(START_H);
@@ -65,7 +65,7 @@ pub struct PixelSettings {
 impl Default for PixelSettings {
     fn default() -> Self {
         Self {
-            internal_height: START_H,
+            internal_height: 540,
             integer_scale: true,
             texel_density: 16.0,
             dither_strength: 0.35,

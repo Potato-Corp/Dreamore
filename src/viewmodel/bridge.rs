@@ -141,6 +141,12 @@ pub fn blend(existing: Transform, module: Option<Transform>, out: &va::AnimOutpu
     f
 }
 
+/// Для снимков: `DREAMORE_CLEAVE=<сек>` — рука застыла в этом месте удара топором по игроку (`axe_cleave`).
+pub fn cleave_still() -> Option<f32> {
+    static T: std::sync::OnceLock<Option<f32>> = std::sync::OnceLock::new();
+    *T.get_or_init(|| std::env::var("DREAMORE_CLEAVE").ok()?.parse().ok())
+}
+
 /// Калибровочный кадр (DREAMORE_GRIPCAL=1): хват в (0, 0, −1), поворот единичный, вес 1.
 pub fn gripcal() -> bool {
     std::env::var_os("DREAMORE_GRIPCAL").is_some()

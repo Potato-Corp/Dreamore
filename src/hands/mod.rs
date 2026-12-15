@@ -564,6 +564,12 @@ impl Spring {
 #[derive(Resource, Default)]
 pub struct UsePush(pub bool);
 
+/// Удар модуля `viewmodel_anim` начался: до попадания (`Strike`) столько секунд. Нужен сети (`net::visible`).
+#[derive(Message, Clone, Copy, Debug)]
+pub struct SwingBegan {
+    pub impact_in: f32,
+}
+
 /// Удар инструментом дошёл до цели (середина взмаха): по нему считается добыча.
 #[derive(Message, Clone, Copy, Debug)]
 pub struct Strike {
@@ -675,6 +681,7 @@ impl Plugin for HandsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<PosePreview>()
             .add_message::<Strike>()
+            .add_message::<SwingBegan>()
             .init_resource::<HandLock>()
             .init_resource::<UsePush>()
             .init_resource::<HeldVariants>()
@@ -919,7 +926,7 @@ fn animate(
         Res<crate::fishing::Fishing>,
         Res<crate::item_physics::Carry>,
     ),
-    (mut pivot, mut tpivot, mut kick, mut fx, mut inspect_req, mut arm_q, (mut animator, calib, mut landed, (vitals, mut reset, mut use_push, death, mut eat))): (
+    (mut pivot, mut tpivot, mut kick, mut fx, mut inspect_req, mut arm_q, (mut animator, calib, mut landed, (vitals, mut reset, mut use_push, death, mut eat, foe))): (
         Query<&mut Transform, (With<HandPivot>, Without<ViewRoot>, Without<HeldModel>, Without<ToolPivot>)>,
         Query<&mut Transform, (With<ToolPivot>, Without<ViewRoot>, Without<HeldModel>, Without<HandPivot>)>,
         ResMut<crate::player::ViewKick>,
@@ -930,14 +937,15 @@ fn animate(
             ResMut<crate::viewmodel::bridge::Animator>,
             Res<crate::viewmodel::bridge::GripCalib>,
             MessageReader<crate::viewmodel::bridge::StrikeLanded>,
-            (Res<crate::hud::Vitals>, ResMut<HandsReset>, ResMut<UsePush>, Res<crate::death_system::DeathState>, ResMut<crate::viewmodel::eating::Eating>),
+            (Res<crate::hud::Vitals>, ResMut<HandsReset>, ResMut<UsePush>, Res<crate::death_system::DeathState>, ResMut<crate::viewmodel::eating::Eating>, Option<Res<crate::net::pvp::PlayerAim>>),
         ),
     ),
-    (mut strikes, mut started, mut impacts, mut sounds): (
+    (mut strikes, mut started, mut impacts, mut sounds, mut began): (
         MessageWriter<Strike>,
         MessageWriter<crate::viewmodel::ToolSwingStarted>,
         MessageWriter<crate::viewmodel::ToolImpact>,
         MessageWriter<crate::viewmodel::ToolSound>,
+        MessageWriter<SwingBegan>,
     ),
     mut st: Local<HandState>,
 ) {
@@ -1074,7 +1082,7 @@ fn animate(
         && ready_hand
         && !anim_preview.active
         && (mouse.just_pressed(MouseButton::Left) || (mouse.pressed(MouseButton::Left) && !animator.is_active()))
-        && animator.attack(t, bridge::target_of(&aim_hit))
+        && animator.attack(t, if foe.is_some_and(|f| f.0.is_some()) { crate::viewmodel::viewmodel_anim::Target::Creature } else { bridge::target_of(&aim_hit) })
     {
         // Прежний клип уступает руку (мягко).
         if let (Some(anim), true) = (clip_anim, st.drv.run.is_some()) {
@@ -1093,7 +1101,15 @@ fn animate(
     }
     // Пока модуль ведёт руку, прежняя система своих ударов и осмотров не начинает.
     let module_busy = animator.is_active();
-    let vm_out = if bridge::gripcal() {
+    let vm_out = if let Some(t) = bridge::cleave_still() {
+        crate::viewmodel::viewmodel_anim::AnimOutput {
+            pose: Some(crate::viewmodel::viewmodel_anim::cleave_pose(t)),
+            weight: 1.0,
+            additive_pos: Vec3::ZERO,
+            additive_rot: Quat::IDENTITY,
+            events: Vec::new(),
+        }
+    } else if bridge::gripcal() {
         crate::viewmodel::viewmodel_anim::AnimOutput {
             pose: Some(crate::viewmodel::viewmodel_anim::GripPose {
                 pos: Vec3::new(0.0, 0.0, -1.0),
@@ -1109,6 +1125,9 @@ fn animate(
         let inspecting = animator.current_clip().is_some_and(|c| format!("{c:?}").contains("inspect"));
         animator.update(time.delta_secs() * if inspecting { 1.0 } else { quick })
     };
+    if let Some(impact) = animator.take_started() {
+        began.write(SwingBegan { impact_in: impact / quick.max(0.1) });
+    }
     if let Some(tool) = item.tool() {
         for ev in &vm_out.events {
             match ev {

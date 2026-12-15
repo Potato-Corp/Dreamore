@@ -132,6 +132,9 @@ pub fn channels_to_pose(c: &[f32; NCH]) -> GripPose {
     }
 }
 
+/// Grip pose of the player-cleave clip at `t` seconds (stills and tests).
+pub fn cleave_pose(t: f32) -> GripPose { channels_to_pose(&sample_clip(clip(ClipId::axe_cleave), t, None)) }
+
 fn blend_pose(a: &GripPose, b: &GripPose, t: f32) -> GripPose {
     GripPose {
         pos: a.pos.lerp(b.pos, t),
@@ -151,6 +154,8 @@ fn attack_spec(tool: Tool, target: Target) -> Option<(AttackSpec, bool)> {
     Some(match tool {
         Tool::Sword => (AttackSpec::Combo(&[sword_lr, sword_rl, sword_thrust]), false),
         Tool::Axe if target == Target::Tree => (AttackSpec::Combo(&[axe_chop, axe_embed]), true),
+        // Part 4.3: по игроку — рубящий сверху справа вниз налево, следом обычный слева направо.
+        Tool::Axe if target == Target::Creature => (AttackSpec::Combo(&[axe_cleave, axe_lr]), false),
         Tool::Axe => (AttackSpec::Combo(&[axe_lr, axe_rl]), false),
         Tool::Pickaxe => (AttackSpec::Shuffle(&[pick_center, pick_right, pick_left]), false),
         Tool::Scythe => (AttackSpec::Shuffle(&[scythe_mow, scythe_mow_r, scythe_mow_l]), false),
@@ -213,6 +218,8 @@ pub struct ViewmodelAnimator {
     last_shuffle: Option<usize>,
     cancelling: bool,
     hit_t: f32, hit_hold: f32,
+    /// Начался удар: через сколько секунд клипа он дойдёт до цели (`take_started`).
+    started: Option<f32>,
     tf_on: bool, tf_x: f32, tf_v: f32, tf_time: f32,
 }
 
@@ -225,7 +232,7 @@ impl ViewmodelAnimator {
             cur: None, prev: None, xf: 0.0, xf_dur: 0.0,
             w: 0.0, w_from: 0.0, w_to: 0.0, w_t: 0.0, w_dur: 1e-4,
             pending: None, group: None, step: 0, last_shuffle: None, cancelling: false,
-            hit_t: -1.0, hit_hold: 0.0,
+            hit_t: -1.0, hit_hold: 0.0, started: None,
             tf_on: false, tf_x: 0.0, tf_v: 0.0, tf_time: 0.0,
         }
     }
@@ -249,6 +256,7 @@ impl ViewmodelAnimator {
         let cl = clip(id);
         let var = self.variation(cl);
         let inst = Inst { clip: cl, t: 0.0, var };
+        self.started = cl.events.iter().find(|e| e.1 == AnimEvent::Impact).map(|e| e.0);
         if let Some(old) = self.cur.take() {
             self.prev = Some(old);
             self.xf = 0.0;
@@ -415,6 +423,9 @@ impl ViewmodelAnimator {
         AnimOutput { pose: Some(pose), weight, additive_pos, additive_rot, events }
     }
 
+    /// A strike has just begun: seconds of clip time until its `Impact`. Other players' view of the swing.
+    pub fn take_started(&mut self) -> Option<f32> { self.started.take() }
+
     /// Name of the clip playing now (debug overlay).
     pub fn current_clip(&self) -> Option<ClipId> { self.cur.as_ref().map(|c| c.clip.id) }
 }
@@ -428,7 +439,7 @@ pub fn tool_length(tool: Tool) -> Option<f32> {
 // ---- GENERATED from the preview's anim_core.js. Do not edit by hand. ----
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[allow(non_camel_case_types)]
-pub enum ClipId { sword_lr, sword_rl, sword_thrust, axe_lr, axe_rl, pick_center, pick_right, pick_left, axe_chop, axe_embed, scythe_mow, scythe_mow_r, scythe_mow_l, shovel_dig, shovel_dig_r, shovel_dig_l, sword_inspect, scythe_inspect, hammer_inspect, staff_inspect }
+pub enum ClipId { sword_lr, sword_rl, sword_thrust, axe_lr, axe_rl, axe_cleave, pick_center, pick_right, pick_left, axe_chop, axe_embed, scythe_mow, scythe_mow_r, scythe_mow_l, shovel_dig, shovel_dig_r, shovel_dig_l, sword_inspect, scythe_inspect, hammer_inspect, staff_inspect }
 
 const KEYS_SWORD_LR: &[Key] = &[
     Key { t: 0.0, v: [0.3, -0.3, -0.5, 6.0, -23.754361, 4.203104, -30.0, 0.0], min: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], mout: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0] },
@@ -473,6 +484,17 @@ const KEYS_AXE_RL: &[Key] = &[
     Key { t: 0.3363, v: [-0.04, -0.24, -0.52, 14.0, -52.83618, 56.453571, -184.0, 0.0], min: [-1.089588, -0.302663, 0.363196, 133.171913, 52.653243, 37.191094, -48.42615, 0.0], mout: [-1.089588, -0.302663, 0.363196, 133.171913, 52.653243, 37.191094, -48.42615, 0.0] },
     Key { t: 0.4189, v: [-0.08, -0.26, -0.5, 18.0, -50.874729, 57.477565, -188.0, 0.0], min: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], mout: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0] },
     Key { t: 0.7906, v: [0.31, -0.3, -0.5, 8.0, -1.039311, 16.298914, -298.0, 0.0], min: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], mout: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0] },
+];
+// Написан вручную (Part 4.3, п. 8), не из предпросмотра: замах над правым плечом, удар вниз налево с доводкой,
+// возврат. Кончается слева внизу — оттуда начинает `axe_lr`.
+const KEYS_AXE_CLEAVE: &[Key] = &[
+    Key { t: 0.0, v: [0.31, -0.3, -0.5, 8.0, -1.039311, 16.298914, 62.0, 0.0], min: [0.0; NCH], mout: [0.0; NCH] },
+    Key { t: 0.15, v: [0.32, -0.14, -0.48, 5.0, 2.0, 2.0, 82.0, 0.0], min: [0.06, 1.15, 0.2, -24.0, 70.0, -80.0, 70.0, 0.0], mout: [0.06, 1.15, 0.2, -24.0, 70.0, -80.0, 70.0, 0.0] },
+    Key { t: 0.33, v: [0.33, 0.07, -0.44, 0.0, 28.0, -12.0, 90.0, 0.0], min: [0.0; NCH], mout: [0.0; NCH] },
+    Key { t: 0.45, v: [0.13, -0.18, -0.62, 8.0, -46.0, 18.0, 90.0, 0.0], min: [-1.7, -1.9, 0.0, 76.0, -520.0, 230.0, 0.0, 0.0], mout: [-1.7, -1.9, 0.0, 76.0, -520.0, 230.0, 0.0, 0.0] },
+    Key { t: 0.54, v: [-0.02, -0.3, -0.57, 15.0, -78.0, 36.0, 88.0, 0.0], min: [-0.35, -0.2, 0.15, 12.0, -45.0, 20.0, -10.0, 0.0], mout: [-0.35, -0.2, 0.15, 12.0, -45.0, 20.0, -10.0, 0.0] },
+    Key { t: 0.63, v: [-0.04, -0.31, -0.56, 16.0, -81.0, 38.0, 87.0, 0.0], min: [0.0; NCH], mout: [0.0; NCH] },
+    Key { t: 0.98, v: [0.31, -0.3, -0.5, 8.0, -1.039311, 16.298914, 62.0, 0.0], min: [0.0; NCH], mout: [0.0; NCH] },
 ];
 const KEYS_PICK_CENTER: &[Key] = &[
     Key { t: 0.0, v: [0.31, -0.3, -0.5, 8.0, -7.937685, 11.842292, 70.0, 0.0], min: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], mout: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0] },
@@ -632,6 +654,7 @@ const CLIPS: &[Clip] = &[
     Clip { id: ClipId::sword_thrust, keys: KEYS_SWORD_THRUST, duration: 0.76, rot_lag: 0.012, chain_at: 0.62, chain_until: 1000000.0, blend_in: 0.07, chain_blend: 0.1, blend_out: 0.15, vary: true, events: &[(0.24, AnimEvent::Swing), (0.317, AnimEvent::Impact)] },
     Clip { id: ClipId::axe_lr, keys: KEYS_AXE_LR, duration: 0.8496, rot_lag: 0.025, chain_at: 0.4838, chain_until: 0.649, blend_in: 0.07, chain_blend: 0.08, blend_out: 0.15, vary: true, events: &[(0.2773, AnimEvent::Swing), (0.3967, AnimEvent::Impact)] },
     Clip { id: ClipId::axe_rl, keys: KEYS_AXE_RL, duration: 0.7906, rot_lag: 0.025, chain_at: 0.3776, chain_until: 0.531, blend_in: 0.07, chain_blend: 0.08, blend_out: 0.15, vary: true, events: &[(0.1534, AnimEvent::Swing), (0.2787, AnimEvent::Impact)] },
+    Clip { id: ClipId::axe_cleave, keys: KEYS_AXE_CLEAVE, duration: 0.98, rot_lag: 0.012, chain_at: 0.6, chain_until: 0.78, blend_in: 0.07, chain_blend: 0.1, blend_out: 0.15, vary: true, events: &[(0.33, AnimEvent::Swing), (0.46, AnimEvent::Impact)] },
     Clip { id: ClipId::pick_center, keys: KEYS_PICK_CENTER, duration: 0.8, rot_lag: 0.008, chain_at: 0.64, chain_until: 1000000.0, blend_in: 0.07, chain_blend: 0.12, blend_out: 0.15, vary: true, events: &[(0.23, AnimEvent::Swing), (0.378, AnimEvent::Impact)] },
     Clip { id: ClipId::pick_right, keys: KEYS_PICK_RIGHT, duration: 0.8, rot_lag: 0.008, chain_at: 0.64, chain_until: 1000000.0, blend_in: 0.07, chain_blend: 0.12, blend_out: 0.15, vary: true, events: &[(0.23, AnimEvent::Swing), (0.378, AnimEvent::Impact)] },
     Clip { id: ClipId::pick_left, keys: KEYS_PICK_LEFT, duration: 0.8, rot_lag: 0.008, chain_at: 0.64, chain_until: 1000000.0, blend_in: 0.07, chain_blend: 0.12, blend_out: 0.15, vary: true, events: &[(0.23, AnimEvent::Swing), (0.378, AnimEvent::Impact)] },
@@ -664,4 +687,35 @@ pub fn rest_channels(tool: Tool) -> Option<[f32; 8]> {
         Tool::Staff => [0.31, -0.4, -0.56, 4.0, -24.801346, -2.376047, 0.0, 0.0],
         Tool::FishingRod => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn axe_cleaves_players_and_keeps_the_old_swing_for_the_rest() {
+        let mut a = ViewmodelAnimator::new(7);
+        assert!(a.attack(Tool::Axe, Target::Air));
+        assert_eq!(a.current_clip(), Some(ClipId::axe_lr));
+        let mut a = ViewmodelAnimator::new(7);
+        assert!(a.attack(Tool::Axe, Target::Creature));
+        assert_eq!(a.current_clip(), Some(ClipId::axe_cleave));
+        assert!(a.take_started().is_some_and(|t| t > 0.4) && a.take_started().is_none());
+        // Одно попадание, рука возвращается, без рывков за кадр.
+        let (mut hits, mut ended, mut last) = (0, false, None::<Vec3>);
+        for _ in 0..240 {
+            let o = a.update(1.0 / 144.0);
+            hits += o.events.iter().filter(|e| **e == AnimEvent::Impact).count();
+            ended |= o.events.contains(&AnimEvent::End);
+            if let Some(p) = o.pose {
+                assert!(last.is_none_or(|l| l.distance(p.pos) < 0.05));
+                last = Some(p.pos);
+            }
+        }
+        assert!(hits == 1 && ended);
+        // Замах выше покоя, удар ниже и левее замаха.
+        let (up, down) = (cleave_pose(0.33).pos, cleave_pose(0.6).pos);
+        assert!(up.y > 0.0 && down.y < -0.25 && down.x < up.x - 0.25);
+    }
 }

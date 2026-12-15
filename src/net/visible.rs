@@ -38,10 +38,50 @@ impl Plugin for VisiblePlugin {
 #[derive(Resource, Default)]
 struct Swings(u8);
 
-/// Удар инструментом — `Strike`, удар пустой рукой — `Blow` без инструмента (у руки `Strike` нет,
-/// и раньше другие игроки удара кулаком не видели).
-fn count_swings(mut strikes: MessageReader<crate::hands::Strike>, mut blows: MessageReader<crate::building::breaking::Blow>, mut swings: ResMut<Swings>) {
-    let n = strikes.read().count() + blows.read().filter(|b| b.tool.is_none()).count();
+/// Взмах в пути: через сколько секунд показать его другим и сколько ещё ждать его `Strike`.
+#[derive(Default)]
+struct Coming {
+    show_in: Option<f32>,
+    strike_in: f32,
+}
+
+/// Через сколько секунд после начала своего удара начать взмах фигуры, чтобы её удар совпал с попаданием.
+fn swing_delay(impact_in: f32) -> f32 {
+    (impact_in - super::body::SWING_SECS * super::body::SWING_KEYS[1].0).max(0.0)
+}
+
+/// Удар с замахом (`SwingBegan`) показывается заранее: попадание у фигуры — вместе с уроном, а не после него.
+/// Прочие инструменты — в момент `Strike`, удар пустой рукой — `Blow` без инструмента (у руки `Strike` нет).
+fn count_swings(
+    time: Res<Time>,
+    mut began: MessageReader<crate::hands::SwingBegan>,
+    mut strikes: MessageReader<crate::hands::Strike>,
+    mut blows: MessageReader<crate::building::breaking::Blow>,
+    mut swings: ResMut<Swings>,
+    mut coming: Local<Coming>,
+) {
+    let mut n = blows.read().filter(|b| b.tool.is_none()).count();
+    let dt = time.delta_secs();
+    coming.strike_in -= dt;
+    if let Some(t) = coming.show_in.as_mut() {
+        *t -= dt;
+    }
+    for _ in strikes.read() {
+        // Этот удар уже показан по его началу.
+        if coming.strike_in > 0.0 {
+            coming.strike_in = 0.0;
+        } else {
+            n += 1;
+        }
+    }
+    for b in began.read() {
+        // Запас — на паузу при попадании (хитстоп) и разброс скорости клипа.
+        *coming = Coming { show_in: Some(swing_delay(b.impact_in)), strike_in: b.impact_in + 0.3 };
+    }
+    if coming.show_in.is_some_and(|t| t <= 0.0) {
+        coming.show_in = None;
+        n += 1;
+    }
     swings.0 = swings.0.wrapping_add(n as u8);
 }
 
@@ -199,6 +239,30 @@ fn place(node: &mut Node, tip: Vec2, size: Vec2, sf: f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Взмах с замахом виден другим один раз и раньше попадания; удар без замаха — в момент `Strike`.
+    #[test]
+    fn swing_is_shown_once_and_before_the_hit() {
+        use crate::building::breaking::Blow;
+        use crate::hands::{Strike, SwingBegan};
+        use crate::inventory::Tool;
+        let mut app = App::new();
+        app.init_resource::<Swings>().init_resource::<Time>().add_message::<SwingBegan>().add_message::<Strike>().add_message::<Blow>().add_systems(Update, count_swings);
+        let step = |app: &mut App| {
+            app.world_mut().resource_mut::<Time>().advance_by(std::time::Duration::from_millis(10));
+            app.update();
+            app.world().resource::<Swings>().0
+        };
+        app.world_mut().write_message(SwingBegan { impact_in: 0.46 });
+        let shown = (0..46).position(|_| step(&mut app) == 1).expect("показан до попадания");
+        assert!((15..=22).contains(&shown), "{shown}");
+        app.world_mut().write_message(Strike { tool: Tool::Axe });
+        assert_eq!(step(&mut app), 1, "попадание второй раз не считается");
+        app.world_mut().write_message(Strike { tool: Tool::Hammer });
+        assert_eq!(step(&mut app), 2);
+        app.world_mut().write_message(Blow { tool: None });
+        assert_eq!(step(&mut app), 3);
+    }
 
     #[test]
     fn every_item_code_is_unique_and_reads_back() {

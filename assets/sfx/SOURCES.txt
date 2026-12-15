@@ -97,8 +97,8 @@ ram_thud_2.ogg	PUNCH-BOXING-02.wav	newagesoup	https://freesound.org/people/newag
 ram_thud_3.ogg	PUNCH-BOXING-03.wav	newagesoup	https://freesound.org/people/newagesoup/sounds/348242/	CC0
 record_start_1.ogg	NeedleDrop02.wav	transitking	https://freesound.org/people/transitking/sounds/59286/	CC0
 record_start_2.ogg	Record Player Needle is dropped & Vinyl crackling	Breviceps	https://freesound.org/people/Breviceps/sounds/556722/	CC0
-snail_squish_1.ogg	Mud Splat	Breviceps	https://freesound.org/people/Breviceps/sounds/445109/	CC0
-snail_squish_2.ogg	Tomato squish;wet.wav	HonorHunter	https://freesound.org/people/HonorHunter/sounds/271666/	CC0
+snail_squish_1.ogg	Soft plop	Dreamore	synthesized (Part 4.3)	CC0
+snail_squish_2.ogg	Soft plop	Dreamore	synthesized (Part 4.3)	CC0
 splash_1.ogg	Big Water Splash	qubodup	https://freesound.org/people/qubodup/sounds/442773/	CC0
 splash_2.ogg	Splash	swordofkings128	https://freesound.org/people/swordofkings128/sounds/398032/	CC0
 splash_3.ogg	Watersplash	Sheyvan	https://freesound.org/people/Sheyvan/sounds/469608/	CC0
