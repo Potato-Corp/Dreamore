@@ -313,7 +313,7 @@ fn info_hud(
         fps.2 = fps.0.round() as u32;
     }
     let heading = player.single().map_or(0.0, |p| -p.yaw.to_degrees());
-    let want = format!("{}FPS   {}   Potato Corp.", fps.2, compass_text(heading));
+    let want = format!("{}FPS   {}   Pixel Potato", fps.2, compass_text(heading));
     if t.0 != want {
         t.0 = want;
     }

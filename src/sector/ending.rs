@@ -94,11 +94,11 @@ struct Block {
 use super::credits_art as art;
 
 const BLOCKS: &[Block] = &[
-    Block { head: "> ИДЕЯ, ДИЗАЙН, СЮЖЕТ", lines: &["Potato Corp."], art: art::CRYSTAL, right: false },
-    Block { head: "> КОД И ГРАФИКА", lines: &["Potato Corp.", "Claude (Anthropic)"], art: art::PICKAXE, right: true },
+    Block { head: "> ИДЕЯ, ДИЗАЙН, СЮЖЕТ", lines: &["Pixel Potato"], art: art::CRYSTAL, right: false },
+    Block { head: "> КОД И ГРАФИКА", lines: &["Pixel Potato", "Claude (Anthropic)"], art: art::PICKAXE, right: true },
     Block {
         head: "> МУЗЫКА",
-        lines: &["Треки биомов — Potato Corp. (Suno)", "Пластинки — Potato Corp.", "Титры — Potato Corp.", "Меню: Creo — Marine Snow", "It's Raining Tacos — Parry Gripp"],
+        lines: &["Треки биомов — Pixel Potato (Suno)", "Пластинки — Pixel Potato", "Титры — Pixel Potato", "Меню: Creo — Marine Snow", "It's Raining Tacos — Parry Gripp"],
         art: art::RECORD,
         right: false,
     },

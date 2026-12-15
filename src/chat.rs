@@ -262,7 +262,7 @@ fn spawn_ui(
                 BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.65)),
                 Visibility::Hidden,
             ));
-            // Над деньгами: FPS, компас из символов и Potato Corp (`shop::info_hud`).
+            // Над деньгами: FPS, компас из символов и Pixel Potato (`shop::info_hud`).
             root.spawn((
                 crate::shop::InfoHud,
                 Text::new(""),
