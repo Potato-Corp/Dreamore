@@ -1,47 +1,46 @@
-//! Песок вокруг Кевина: след под землёй, извержения, воронки, тень удара.
+//! Песок вокруг Кевина: бугор и борозда над ним, извержения, воронки, волны, тень удара
+//! (переделано 2026-12-15: без кубиков и плиток, всё гладкое). Летящий песок и пыль — `sand_fx`.
 //!
-//! - Бугор над головой: своя сетка 9x5 точек (купол 6x3 м, 0,6 м), каждая точка — высота рельефа
-//!   плюс купол, края чуть ниже песка. Материал и цвета вершин те же, что у рельефа (`TerrainMat`,
-//!   `terrain::node_color`, UV по миру), поэтому бугор сливается с барханами. Данные рельефа не
-//!   меняются. Это дешевле, чем смещение в шейдере рельефа (в нём такой униформы нет).
-//! - Песчинки и клубы пыли: один пул кубиков (`SAND_POOL`, каждый четвёртый — клуб). Из пула берут
-//!   след, извержения, песок с тела и песок сверху при падении.
-//! - Извержение: голова пересекла песок. Сила: обычная дуга 0,6, выныривание броска 1, удар 1,5.
-//!   Песчинки летят вверх и в стороны, клубы растут и оседают, на песке остаётся воронка (плитки
-//!   через дизер, растворяется за 20 с), с тела ещё 1,5 с сыплется песок.
-//! - Тень у T: тёмные плитки по Байеру 4x4, растёт с 30 % до 100 % и темнеет, пока Кевин падает;
+//! - Всё, что лежит на песке, — настоящие сетки в материале рельефа (`TerrainMat`, цвет и UV как
+//!   у бархана), поэтому сливаются с ним. Данные рельефа не меняются, края сеток уходят под песок.
+//! - Поднятый песок темнее (сырой, из глубины): в полдень песок почти белый, и без этого ничего не видно.
+//! - Бугор над головой: купол с комьями; комья стоят на месте, а купол едет сквозь них —
+//!   песок вспучивается, а не скользит целиком.
+//! - Борозда: вал за бугром по пройденному пути, оседает за `TRAIL_LIFE` с.
+//! - Воронка: вал по краю настоящий, а яма — только нормали и тёмный мокрый песок (вглубь рельефа
+//!   сетка уйти не может). Заплывает за 20 с.
+//! - Волны: кольца-валы по песку; от бугра слабые, от извержения и удара сильные.
+//! - Тень у T: мягкое тёмное пятно, растёт с 30 % до 100 % и темнеет, пока Кевин падает;
 //!   вокруг T сверху сыплется песок.
-//! - Рябь: пул колец из отдельных плиток через одну (дизер), кольцо растёт и пропадает.
 //!
-//! Бугор, кольца и тень обновляются 30 раз в секунду, воронки 2 раза, вершины меняются на месте
-//! (без выделений памяти). Им не нужна рамка отсечения (`NoFrustumCulling`): точки двигаются.
+//! Сетки обновляются 30 раз в секунду, пока что-то двигается. Рамка отсечения им не нужна
+//! (`NoFrustumCulling`): точки двигаются.
 
 use super::attack::Phase;
 use super::body::Seg;
 use super::model;
+use super::sand_fx::{self, Ground, Sand};
 use super::tuning as k;
 use super::Kevin;
-use crate::player::Player;
-use crate::world::terrain;
+use crate::player::{Player, PlayerCamera};
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::NoFrustumCulling;
 use bevy::light::NotShadowCaster;
-use bevy::mesh::{Indices, PrimitiveTopology, VertexAttributeValues};
+use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
+use std::f32::consts::TAU;
 
 /// UV рельефа: столько метров на повтор текстуры (как в world/mod.rs).
 const TERRAIN_TEXTURE_METERS: f32 = 2.0;
-/// Плиток в кольце ряби (рисуется каждая вторая).
-const RIPPLE_TILES: usize = 28;
-/// Сетка плиток воронки и тени.
-const CRATER_N: usize = 24;
-const SHADOW_N: usize = 18;
-
-/// Порог Байера 4x4 (0..1): плитка видна, если плотность больше порога.
-fn bayer(x: usize, z: usize) -> f32 {
-    const M: [[u8; 4]; 4] = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
-    (M[z % 4][x % 4] as f32 + 0.5) / 16.0
-}
+/// На сколько край сетки уходит под песок, м.
+const SINK: f32 = 0.06;
+/// Круглые сетки: точек по кругу; колец у воронки, волны и тени.
+const SEG: usize = 40;
+const CRATER_RINGS: usize = 13;
+const WAVE_RINGS: usize = 6;
+const SHADOW_RINGS: usize = 8;
+/// Точек поперёк борозды.
+const TRAIL_ACROSS: usize = 7;
 
 /// Высота купола в доле `MOUND_HEIGHT`: u вдоль (−1 хвост … 1 нос), v поперёк.
 pub fn dome(u: f32, v: f32) -> f32 {
@@ -51,105 +50,96 @@ pub fn dome(u: f32, v: f32) -> f32 {
     (1.0 - d) * (1.0 - d) * (1.0 + 0.5 * d)
 }
 
-/// Плотность плиток воронки на расстоянии `r` (доля радиуса) в возрасте `age` (доля жизни).
-pub fn crater_density(r: f32, age: f32) -> f32 {
-    let fade = (1.0 - age).clamp(0.0, 1.0);
-    let base = if r < 0.5 {
-        0.85
-    } else if r < 0.75 {
-        0.45
-    } else if r < 1.0 {
-        0.25
-    } else {
-        0.0
-    };
-    base * fade
+/// Воронка на расстоянии `r` (доля радиуса), `f` — сколько её осталось (1 … 0):
+/// (высота вала в долях, наклон ямы внутрь, яркость песка).
+pub fn crater_shape(r: f32, f: f32) -> (f32, f32, f32) {
+    let rim = (-((r - 0.74) / 0.15).powi(2)).exp();
+    let bowl = if r < 0.70 { (r / 0.70 * std::f32::consts::PI).sin().max(0.0) } else { 0.0 };
+    let dark = 0.62 * (1.0 - ((r - 0.15) / 0.60).clamp(0.0, 1.0));
+    (rim * f, bowl * f, 1.0 - dark * f)
 }
 
 /// Тень удара: размер (доля полного радиуса) и темнота по доле падения.
 pub fn shadow_look(fall: f32) -> (f32, f32) {
     let f = fall.clamp(0.0, 1.0);
-    (k::SHADOW_START + (1.0 - k::SHADOW_START) * f, 0.35 + 0.6 * f)
+    (k::SHADOW_START + (1.0 - k::SHADOW_START) * f, 0.35 + 0.5 * f)
 }
 
-#[derive(Component)]
-struct Mound;
+#[derive(Component, Clone, Copy, PartialEq, Debug)]
+enum Part {
+    Mound,
+    Trail,
+    Wave(usize),
+    Crater(usize),
+    Shadow,
+    Grains,
+    Dust,
+}
 
-#[derive(Component)]
-struct Ripple {
+/// Волна; `life` 0 — свободное место.
+#[derive(Clone, Copy, Default)]
+struct Wave {
     age: f32,
+    life: f32,
     center: Vec2,
+    radius: f32,
+    height: f32,
 }
 
-#[derive(Component)]
+/// Воронка; `life` 0 — свободное место.
+#[derive(Clone, Copy, Default)]
 struct Crater {
     age: f32,
     life: f32,
     radius: f32,
     center: Vec2,
     redraw: f32,
-    /// Высоты песка в центрах плиток (снимаются при появлении).
-    heights: Box<[f32; CRATER_N * CRATER_N]>,
 }
 
-#[derive(Component)]
-struct Shadow;
-
-#[derive(Component)]
-struct Chunk {
-    vel: Vec3,
+#[derive(Clone, Copy)]
+struct TrailPoint {
+    p: Vec2,
+    side: Vec2,
     age: f32,
-    life: f32,
-    size: f32,
-    /// Клуб пыли (растёт и оседает) или песчинка (летит).
-    puff: bool,
+    /// Здесь вал прерывается: голова выныривала.
+    cut: bool,
 }
 
-#[derive(Resource)]
+#[derive(Resource, Default)]
 struct Wake {
-    mesh: Handle<Mesh>,
+    sand: Sand,
+    ground: Ground,
+    waves: [Wave; k::WAVES],
+    craters: [Crater; k::CRATERS],
+    trail: Vec<TrailPoint>,
+    cut: bool,
     acc: f32,
-    spawn_acc: f32,
-    ripple_acc: f32,
-    rng: u32,
+    wave_acc: f32,
+    grain_acc: f32,
+    dust_acc: f32,
+    debris_acc: f32,
     /// Голова была под песком в прошлом кадре (для извержения при нырке и выныривании).
     was_under: bool,
-    shown: bool,
     /// Песок с тела: сколько ещё сыплется, с какой силой, накопитель.
     pour: f32,
     pour_strength: f32,
     pour_acc: f32,
-    debris_acc: f32,
-    shadow_shown: bool,
+    /// Что-то рисовалось: погасить, когда всё кончится.
+    busy: bool,
 }
 
-impl Wake {
-    fn rand(&mut self) -> f32 {
-        self.rng ^= self.rng << 13;
-        self.rng ^= self.rng >> 17;
-        self.rng ^= self.rng << 5;
-        (self.rng >> 8) as f32 / (1u32 << 24) as f32
-    }
-
-    fn range(&mut self, r: (f32, f32)) -> f32 {
-        r.0 + self.rand() * (r.1 - r.0)
-    }
-
-    fn turn(&mut self) -> Quat {
-        Quat::from_euler(EulerRot::YXZ, self.rand() * std::f32::consts::TAU, self.rand() * std::f32::consts::TAU, self.rand() * std::f32::consts::TAU)
-    }
-}
-
-fn grid_mesh(nx: usize, nz: usize) -> Mesh {
-    let n = nx * nz;
+/// Треугольники сетки `nu`×`nv` (лицом вверх); `ring` — по u замкнута.
+fn grid_mesh(nu: usize, nv: usize, ring: bool) -> Mesh {
     let mut idx = Vec::new();
-    for z in 0..nz as u32 - 1 {
-        for x in 0..nx as u32 - 1 {
-            let a = z * nx as u32 + x;
-            let (b, c, d) = (a + 1, a + nx as u32, a + nx as u32 + 1);
-            idx.extend_from_slice(&[a, d, b, a, c, d]);
+    let (nu, nv) = (nu as u32, nv as u32);
+    for v in 0..nv - 1 {
+        for u in 0..if ring { nu } else { nu - 1 } {
+            let (a, b) = (v * nu + u, v * nu + (u + 1) % nu);
+            let (c, d) = (a + nu, b + nu);
+            idx.extend_from_slice(&[a, b, d, a, d, c]);
         }
     }
+    let n = (nu * nv) as usize;
     Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
         .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, vec![[0.0f32; 3]; n])
         .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0f32, 1.0, 0.0]; n])
@@ -158,82 +148,297 @@ fn grid_mesh(nx: usize, nz: usize) -> Mesh {
         .with_inserted_indices(Indices::U32(idx))
 }
 
-/// Меш из `tiles` отдельных квадратов (позиции пишутся при обновлении).
-fn tiles_mesh(tiles: usize) -> Mesh {
-    let mut idx = Vec::with_capacity(tiles * 6);
-    for t in 0..tiles as u32 {
-        let a = t * 4;
-        idx.extend_from_slice(&[a, a + 2, a + 1, a, a + 3, a + 2]);
+/// Точка сетки на песке: место, насколько выше песка, уклон поверх рельефа (куда растёт высота), яркость.
+#[derive(Clone, Copy)]
+struct Vert {
+    p: Vec2,
+    h: f32,
+    slope: Vec2,
+    light: f32,
+}
+
+/// Пишет точки на песке в сетку материала рельефа.
+fn write_on_sand(m: &mut Mesh, g: &mut Ground, verts: &[Vert]) {
+    let n = verts.len();
+    let (mut pos, mut nor, mut uv, mut col) = (Vec::with_capacity(n), Vec::with_capacity(n), Vec::with_capacity(n), Vec::with_capacity(n));
+    for v in verts {
+        pos.push([v.p.x, g.y(v.p) + v.h, v.p.y]);
+        let base = g.normal(v.p);
+        // Уклон складывается с уклоном бархана.
+        let s = Vec2::new(-base.x / base.y, -base.z / base.y) + v.slope;
+        nor.push(Vec3::new(-s.x, 1.0, -s.y).normalize().to_array());
+        uv.push([v.p.x / TERRAIN_TEXTURE_METERS, v.p.y / TERRAIN_TEXTURE_METERS]);
+        let c = g.color(v.p) * v.light;
+        col.push([c.x, c.y, c.z, 1.0]);
     }
-    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
-        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, vec![[0.0f32; 3]; tiles * 4])
-        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0f32, 1.0, 0.0]; tiles * 4])
-        .with_inserted_indices(Indices::U32(idx))
+    m.insert_attribute(Mesh::ATTRIBUTE_POSITION, pos);
+    m.insert_attribute(Mesh::ATTRIBUTE_NORMAL, nor);
+    m.insert_attribute(Mesh::ATTRIBUTE_UV_0, uv);
+    m.insert_attribute(Mesh::ATTRIBUTE_COLOR, col);
+}
+
+/// Комья песка: 0..1, стоят на месте в мире.
+fn lumps(p: Vec2) -> f32 {
+    crate::world::terrain::fbm(p.x * 1.1, p.y * 1.1, 2, 733)
+}
+
+fn mound_verts(c: Vec2, yaw: f32, out: &mut Vec<Vert>) {
+    out.clear();
+    let (nx, nz) = k::MOUND_GRID;
+    let fwd = Vec2::new(yaw.sin(), yaw.cos());
+    let side = fwd.perp();
+    let (hl, hw) = (k::MOUND_LEN * 0.5, k::MOUND_WIDTH * 0.5);
+    for iz in 0..nz {
+        for ix in 0..nx {
+            let u = ix as f32 / (nx - 1) as f32 * 2.0 - 1.0;
+            let v = 1.0 - iz as f32 / (nz - 1) as f32 * 2.0;
+            // Чуть впереди головы — нос бугра над ней.
+            let p = c + fwd * (u * hl + 0.8) + side * (v * hw);
+            let lump = 0.75 + 0.5 * lumps(p);
+            let d = dome(u, v);
+            let h = k::MOUND_HEIGHT * d * lump - SINK * (1.0 - d);
+            let e = 0.05;
+            let du = (dome(u + e, v) - dome(u - e, v)) / (2.0 * e * hl) * k::MOUND_HEIGHT * lump;
+            let dv = (dome(u, v + e) - dome(u, v - e)) / (2.0 * e * hw) * k::MOUND_HEIGHT * lump;
+            out.push(Vert { p, h, slope: fwd * du + side * dv, light: 1.0 - d.sqrt() * (0.22 + 0.5 * (1.25 - lump)) });
+        }
+    }
+}
+
+fn trail_verts(trail: &[TrailPoint], out: &mut Vec<Vert>) {
+    out.clear();
+    for i in 0..k::TRAIL_POINTS {
+        // Лишние точки сжаты в последнюю.
+        let t = trail[i.min(trail.len() - 1)];
+        let end = i == 0 || i + 1 >= trail.len() || t.cut || trail.get(i + 1).is_some_and(|n| n.cut);
+        let f = (1.0 - t.age / k::TRAIL_LIFE).clamp(0.0, 1.0);
+        for j in 0..TRAIL_ACROSS {
+            let v = j as f32 / (TRAIL_ACROSS - 1) as f32 * 2.0 - 1.0;
+            let p = t.p + t.side * v * k::TRAIL_WIDTH * 0.5;
+            let bump = (1.0 - v * v).powi(2);
+            let top = if end { 0.0 } else { k::TRAIL_HEIGHT * f * (0.6 + 0.8 * lumps(p)) };
+            let slope = t.side * (-4.0 * v * (1.0 - v * v)) * top / (k::TRAIL_WIDTH * 0.5);
+            out.push(Vert { p, h: if end { -SINK } else { top * bump - SINK * (1.0 - f * bump) }, slope, light: 1.0 - f * bump * (0.18 + 0.45 * (1.0 - lumps(p))) });
+        }
+    }
+}
+
+fn wave_verts(w: &Wave, out: &mut Vec<Vert>) {
+    out.clear();
+    let t = (w.age / w.life).clamp(0.0, 1.0);
+    let r0 = 1.2 + (w.radius - 1.2) * (1.0 - (1.0 - t) * (1.0 - t));
+    let width = 0.9 + 0.9 * t;
+    let h = w.height * (1.0 - t).powf(1.3) * (t / 0.08).min(1.0);
+    for j in 0..WAVE_RINGS {
+        // x поперёк вала, −1..1.
+        let x = j as f32 / (WAVE_RINGS - 1) as f32 * 2.0 - 1.0;
+        let bump = (1.0 - x * x).powi(2);
+        for i in 0..SEG {
+            let a = i as f32 / SEG as f32 * TAU;
+            let d = Vec2::from_angle(a);
+            let wob = 1.0 + 0.05 * (a * 3.0 + w.center.x).sin();
+            let p = w.center + d * (r0 * wob + x * width);
+            out.push(Vert { p, h: h * bump - SINK * (1.0 - bump), slope: d * (-4.0 * x * (1.0 - x * x)) * h / width, light: 1.0 - 0.35 * bump * (1.0 - t) });
+        }
+    }
+}
+
+fn crater_verts(c: &Crater, out: &mut Vec<Vert>) {
+    out.clear();
+    let t = (c.age / c.life).clamp(0.0, 1.0);
+    let f = (c.age / 0.25).min(1.0) * (1.0 - t).powf(1.2);
+    let tall = k::CRATER_RIM * c.radius / k::CRATER_RADIUS;
+    for j in 0..CRATER_RINGS {
+        let r = (j as f32 / (CRATER_RINGS - 1) as f32).powf(0.85) * 1.12;
+        for i in 0..SEG {
+            let a = i as f32 / SEG as f32 * TAU;
+            let d = Vec2::from_angle(a);
+            // Край неровный.
+            let edge = 0.93 + 0.09 * (a * 3.0 + c.center.x).sin() * (a * 5.0 + 1.3).cos();
+            let p = c.center + d * r * edge * c.radius;
+            let (rim, bowl, light) = crater_shape(r, f);
+            let e = 0.02;
+            let dr = (crater_shape(r + e, f).0 - crater_shape(r - e, f).0) / (2.0 * e * c.radius) * tall;
+            // Внутри сетка чуть над песком, снаружи и в конце жизни — под ним.
+            let lift = if r < 1.05 { 0.05 * f.sqrt() - SINK * (1.0 - f).powi(6) } else { -SINK };
+            let lump = 0.8 + 0.4 * lumps(p);
+            out.push(Vert { p, h: rim * tall * lump + lift, slope: d * (dr * lump + bowl * 0.85), light });
+        }
+    }
+}
+
+/// Тень: цвет в материале, прозрачность в цвете вершин.
+fn write_shadow(m: &mut Mesh, g: &mut Ground, c: Vec2, radius: f32, dark: f32) {
+    let n = SEG * SHADOW_RINGS;
+    let (mut pos, mut col) = (Vec::with_capacity(n), Vec::with_capacity(n));
+    for j in 0..SHADOW_RINGS {
+        let r = j as f32 / (SHADOW_RINGS - 1) as f32;
+        for i in 0..SEG {
+            let d = Vec2::from_angle(i as f32 / SEG as f32 * TAU);
+            let p = c + Vec2::new(d.x * 1.12, d.y) * r * radius;
+            pos.push([p.x, g.y(p) + 0.10, p.y]);
+            col.push([1.0, 1.0, 1.0, dark * (1.0 - r * r).powf(0.7)]);
+        }
+    }
+    m.insert_attribute(Mesh::ATTRIBUTE_POSITION, pos);
+    m.insert_attribute(Mesh::ATTRIBUTE_COLOR, col);
 }
 
 fn spawn(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut mats: ResMut<Assets<StandardMaterial>>,
+    mut images: ResMut<Assets<Image>>,
     terrain_mat: Option<Res<crate::world::TerrainMat>>,
-    mut done: Local<bool>,
 ) {
     let Some(terrain_mat) = terrain_mat else {
         return;
     };
-    if *done {
-        return;
+    let ground = &terrain_mat.0;
+    // Тень не зависит от солнца.
+    let shade = mats.add(StandardMaterial { base_color: Color::srgb(0.07, 0.05, 0.04), unlit: true, alpha_mode: AlphaMode::Blend, cull_mode: None, ..default() });
+    // Нормаль вверх у обеих сторон (без double_sided): песок в воздухе освещён как бархан.
+    // Гораздо темнее песка: он в полдень ярче белого, и пыль его тона на нём не видна, а комья светились.
+    let mut soft = |tex: Image, tint: Color| {
+        mats.add(StandardMaterial {
+            base_color: tint,
+            base_color_texture: Some(images.add(tex)),
+            alpha_mode: AlphaMode::Blend,
+            perceptual_roughness: 1.0,
+            reflectance: 0.0,
+            cull_mode: None,
+            ..default()
+        })
+    };
+    let mut parts = vec![
+        (Part::Mound, grid_mesh(k::MOUND_GRID.0, k::MOUND_GRID.1, false), ground.clone()),
+        (Part::Trail, grid_mesh(TRAIL_ACROSS, k::TRAIL_POINTS, false), ground.clone()),
+        (Part::Shadow, grid_mesh(SEG, SHADOW_RINGS, true), shade),
+        (Part::Grains, sand_fx::empty_mesh(), soft(sand_fx::grain_texture(), Color::linear_rgb(0.34, 0.31, 0.28))),
+        (Part::Dust, sand_fx::empty_mesh(), soft(sand_fx::dust_texture(), Color::linear_rgb(0.16, 0.17, 0.20))),
+    ];
+    parts.extend((0..k::WAVES).map(|i| (Part::Wave(i), grid_mesh(SEG, WAVE_RINGS, true), ground.clone())));
+    parts.extend((0..k::CRATERS).map(|i| (Part::Crater(i), grid_mesh(SEG, CRATER_RINGS, true), ground.clone())));
+    for (part, mesh, mat) in parts {
+        commands.spawn((part, Mesh3d(meshes.add(mesh)), MeshMaterial3d(mat), Transform::default(), Visibility::Hidden, NotShadowCaster, NoFrustumCulling));
     }
-    *done = true;
-    let mesh = meshes.add(grid_mesh(k::MOUND_GRID.0, k::MOUND_GRID.1));
-    commands.spawn((Mound, Mesh3d(mesh.clone()), MeshMaterial3d(terrain_mat.0.clone()), Transform::default(), Visibility::Hidden, NotShadowCaster, NoFrustumCulling));
-    let dark = mats.add(StandardMaterial { base_color: Color::srgb(0.58, 0.46, 0.30), perceptual_roughness: 1.0, reflectance: 0.0, ..default() });
-    for _ in 0..k::RIPPLES {
-        commands.spawn((Ripple { age: 1e9, center: Vec2::ZERO }, Mesh3d(meshes.add(tiles_mesh(RIPPLE_TILES / 2))), MeshMaterial3d(dark.clone()), Transform::default(), Visibility::Hidden, NotShadowCaster, NoFrustumCulling));
+    commands.insert_resource(Wake { was_under: true, cut: true, ..default() });
+}
+
+impl Wake {
+    /// Новая волна на место самой старой.
+    fn wave(&mut self, center: Vec2, radius: f32, height: f32, life: f32) {
+        if let Some(w) = self.waves.iter_mut().max_by(|a, b| (a.age - a.life).total_cmp(&(b.age - b.life))) {
+            *w = Wave { age: 0.0, life, center, radius, height };
+        }
     }
-    let hole = mats.add(StandardMaterial { base_color: Color::srgb(0.42, 0.31, 0.19), perceptual_roughness: 1.0, reflectance: 0.0, ..default() });
-    for _ in 0..k::CRATERS {
-        commands.spawn((
-            Crater { age: 1e9, life: 1.0, radius: 1.0, center: Vec2::ZERO, redraw: 0.0, heights: Box::new([0.0; CRATER_N * CRATER_N]) },
-            Mesh3d(meshes.add(tiles_mesh(CRATER_N * CRATER_N))),
-            MeshMaterial3d(hole.clone()),
-            Transform::default(),
-            Visibility::Hidden,
-            NotShadowCaster,
-            NoFrustumCulling,
-        ));
+
+    /// Голова пересекла песок: извержение, воронка, волна.
+    fn cross(&mut self, kevin: &Kevin, at: Vec2, under: bool) {
+        let (strength, slam) = match kevin.attack.as_ref().map(|a| a.phase) {
+            Some(Phase::Rise) => (k::ERUPT_BREACH, false),
+            Some(Phase::Dive) => (k::ERUPT_SLAM, true),
+            _ => (k::ERUPT_ARC, under),
+        };
+        let fwd = kevin.head.dir().xz().normalize_or(Vec2::Y);
+        let y = self.ground.y(at);
+        self.sand.erupt(Vec3::new(at.x, y, at.y), strength, fwd, slam);
+        if under {
+            crate::sound::play_at(crate::sound::SfxId::KevinBurrow, kevin.head.pos);
+        } else {
+            self.pour = k::POUR_SECS;
+            self.pour_strength = strength.min(1.2);
+        }
+        self.cut = true;
+        if let Some(c) = self.craters.iter_mut().max_by(|a, b| (a.age - a.life).total_cmp(&(b.age - b.life))) {
+            *c = Crater { age: 0.0, life: k::CRATER_LIFE * strength.min(1.0), radius: k::CRATER_RADIUS * strength.sqrt(), center: at, redraw: 0.0 };
+        }
+        self.wave(at, k::WAVE_ERUPT_RADIUS * strength.sqrt(), k::WAVE_ERUPT_HEIGHT * strength, 1.5);
     }
-    // Тень не зависит от солнца: тёмные плитки без света.
-    let shade = mats.add(StandardMaterial { base_color: Color::srgb(0.10, 0.07, 0.05), unlit: true, ..default() });
-    commands.spawn((Shadow, Mesh3d(meshes.add(tiles_mesh(SHADOW_N * SHADOW_N))), MeshMaterial3d(shade), Transform::default(), Visibility::Hidden, NotShadowCaster, NoFrustumCulling));
-    let sand = mats.add(StandardMaterial { base_color: Color::srgb(0.86, 0.74, 0.52), perceptual_roughness: 1.0, reflectance: 0.0, ..default() });
-    let dust = mats.add(StandardMaterial { base_color: Color::srgb(0.93, 0.85, 0.68), perceptual_roughness: 1.0, reflectance: 0.0, ..default() });
-    let cube = meshes.add(Cuboid::from_length(1.0));
-    for i in 0..k::SAND_POOL {
-        let puff = i % 4 == 0;
-        commands.spawn((
-            Chunk { vel: Vec3::ZERO, age: 1e9, life: 1.0, size: 0.1, puff },
-            Mesh3d(cube.clone()),
-            MeshMaterial3d(if puff { dust.clone() } else { sand.clone() }),
-            Transform::default(),
-            Visibility::Hidden,
-            NotShadowCaster,
-        ));
+
+    /// Песок сыплется с тела там, где оно выходит из песка (сегменты невысоко над землёй).
+    fn pour(&mut self, dt: f32, segs: &Query<(&Seg, &GlobalTransform)>) {
+        let left = self.pour / k::POUR_SECS;
+        self.pour = (self.pour - dt).max(0.0);
+        self.pour_acc += dt * k::POUR_RATE * self.pour_strength * left;
+        if self.pour_acc < 1.0 {
+            return;
+        }
+        let mut pts: Vec<(Vec3, f32)> = Vec::with_capacity(k::SEGMENTS);
+        for (s, g) in segs {
+            let c = g.translation();
+            let h = c.y - self.ground.y(c.xz());
+            if (0.3..14.0).contains(&h) {
+                pts.push((c, model::radius(s.0)));
+            }
+        }
+        if pts.is_empty() {
+            self.pour_acc = 0.0;
+            return;
+        }
+        let s = &mut self.sand;
+        while self.pour_acc >= 1.0 {
+            self.pour_acc -= 1.0;
+            let (c, r) = pts[((s.rand() * pts.len() as f32) as usize).min(pts.len() - 1)];
+            let a = s.rand() * TAU;
+            let side = Vec3::new(a.cos(), s.range(-0.5, 0.5), a.sin()).normalize();
+            if s.rand() < 0.10 {
+                s.puff(c + side * r * 0.8, side * 0.6 - Vec3::Y * 1.5, (1.2, 3.6), 1.5, 0.45, 0.8, 0.0);
+            } else {
+                // Ручейками: несколько песчинок подряд из одного места.
+                let v = side * s.range(0.2, 1.1) - Vec3::Y * 0.5;
+                for i in 0..3 {
+                    let size = s.range(0.08, 0.24);
+                    s.grain(c + side * r * 0.95 - Vec3::Y * i as f32 * 0.22, v, size);
+                }
+            }
+        }
     }
-    commands.insert_resource(Wake {
-        mesh,
-        acc: 0.0,
-        spawn_acc: 0.0,
-        ripple_acc: 0.0,
-        rng: 0x51ed_270b,
-        shown: false,
-        was_under: true,
-        pour: 0.0,
-        pour_strength: 0.0,
-        pour_acc: 0.0,
-        debris_acc: 0.0,
-        shadow_shown: false,
-    });
+
+    /// Бугор плывёт: песок осыпается с боков, за ним пыль, борозда и слабые волны.
+    fn swim(&mut self, dt: f32, c: Vec2, yaw: f32, speed: f32) {
+        let pace = (speed / k::SPEED_TRACKING).clamp(0.3, 1.2);
+        let fwd = Vec2::new(yaw.sin(), yaw.cos());
+        let side = fwd.perp();
+        self.grain_acc += dt * k::WAKE_GRAIN_RATE * pace;
+        while self.grain_acc >= 1.0 {
+            self.grain_acc -= 1.0;
+            let s = &mut self.sand;
+            // С носа и боков, как вода от лодки.
+            let sign = if s.rand() < 0.5 { -1.0 } else { 1.0 };
+            let along = s.range(-0.15, 0.5) * k::MOUND_LEN;
+            let p = c + fwd * along + side * sign * k::MOUND_WIDTH * s.range(0.12, 0.42);
+            let v = side * sign * s.range(0.8, 2.6) * pace + fwd * s.range(0.5, 2.5);
+            let (up, size) = (s.range(1.2, 4.2) * pace, s.range(0.07, 0.20));
+            let y = self.ground.y(p) + 0.25;
+            self.sand.grain(Vec3::new(p.x, y, p.y), Vec3::new(v.x, up, v.y), size);
+        }
+        self.dust_acc += dt * k::WAKE_DUST_RATE * pace;
+        while self.dust_acc >= 1.0 {
+            self.dust_acc -= 1.0;
+            let s = &mut self.sand;
+            let across = s.range(-0.5, 0.5);
+            let p = c - fwd * s.range(0.0, 2.5) + side * across * k::MOUND_WIDTH;
+            let v = side * across * 2.0 + fwd;
+            let (end, life) = (s.range(2.6, 4.4), s.range(1.3, 2.4));
+            let y = self.ground.y(p) + 0.4;
+            self.sand.puff(Vec3::new(p.x, y, p.y), Vec3::new(v.x, 0.5, v.y), (1.0, end), life, 0.55, 1.2, 0.0);
+        }
+        self.wave_acc += dt;
+        if self.wave_acc >= k::WAVE_EVERY {
+            self.wave_acc = 0.0;
+            self.wave(c, k::WAVE_RADIUS, k::WAVE_HEIGHT, k::WAVE_LIFE);
+        }
+        // Хвост бугра оставляет борозду.
+        let p = c - fwd * k::MOUND_LEN * 0.3;
+        if self.cut || self.trail.last().is_none_or(|t| t.p.distance(p) > k::TRAIL_STEP) {
+            if self.trail.len() >= k::TRAIL_POINTS {
+                self.trail.remove(0);
+            }
+            self.trail.push(TrailPoint { p, side, age: 0.0, cut: self.cut });
+            self.cut = false;
+        }
+    }
 }
 
 /// Виден ли след сейчас и где голова.
@@ -243,427 +448,161 @@ fn wake_at(kevin: &Kevin, player: Vec3) -> Option<(Vec2, f32)> {
     on.then_some((h.xz(), kevin.head.yaw))
 }
 
-type ChunkItem = (&'static mut Chunk, &'static mut Transform, &'static mut Visibility);
-type MoundOnly = (With<Mound>, Without<Chunk>, Without<Ripple>, Without<Crater>, Without<Shadow>);
-type RippleItem = (&'static mut Ripple, &'static Mesh3d, &'static mut Visibility);
-type RippleOnly = (Without<Mound>, Without<Chunk>, Without<Crater>, Without<Shadow>);
-type CraterItem = (&'static mut Crater, &'static Mesh3d, &'static mut Visibility);
-type CraterOnly = (Without<Mound>, Without<Chunk>, Without<Ripple>, Without<Shadow>);
-type ShadowItem = (&'static Mesh3d, &'static mut Visibility);
-type FxQueries<'w, 's> = (Query<'w, 's, CraterItem, CraterOnly>, Query<'w, 's, ShadowItem, ShadowOnly>, Query<'w, 's, (&'static Seg, &'static GlobalTransform)>);
-type ShadowOnly = (With<Shadow>, Without<Mound>, Without<Chunk>, Without<Ripple>, Without<Crater>);
-
-/// Что нового родить из пула песка.
-#[derive(Clone, Copy)]
-enum Burst {
-    /// Извержение: центр, высота песка, сила, куда плыла голова.
-    Erupt { at: Vec2, ground: f32, strength: f32, fwd: Vec2 },
-}
-
-/// Извержение из пула: песчинки вверх и в стороны, клубы пыли вокруг.
-fn erupt(wake: &mut Wake, chunks: &mut Query<ChunkItem, Without<Mound>>, b: Burst) {
-    let Burst::Erupt { at, ground, strength: s, fwd } = b;
-    let mut grains = (k::ERUPT_CHUNKS as f32 * s) as usize;
-    let mut puffs = (k::ERUPT_PUFFS as f32 * s) as usize;
-    let lift = s.sqrt();
-    for (mut ch, mut tf, mut vis) in chunks.iter_mut() {
-        if grains == 0 && puffs == 0 {
-            break;
-        }
-        if ch.age < ch.life || (ch.puff && puffs == 0) || (!ch.puff && grains == 0) {
-            continue;
-        }
-        let a = wake.rand() * std::f32::consts::TAU;
-        let dir = Vec2::from_angle(a);
-        ch.age = 0.0;
-        if ch.puff {
-            puffs -= 1;
-            let p = at + dir * k::RADIUS_HEAD * wake.range((0.4, 1.7));
-            let out = dir * wake.range((0.8, 3.0)) * lift + fwd * 1.0;
-            ch.life = wake.range((1.6, 2.6)) * (0.8 + 0.2 * s);
-            ch.size = wake.range(k::ERUPT_PUFF_SIZE) * (0.7 + 0.3 * s);
-            ch.vel = Vec3::new(out.x, wake.range((1.0, 3.0)) * lift, out.y);
-            tf.translation = Vec3::new(p.x, ground + 0.3 + wake.rand() * 2.5 * s, p.y);
-        } else {
-            grains -= 1;
-            let p = at + dir * k::RADIUS_HEAD * wake.range((0.2, 1.3));
-            let out = dir * wake.range(k::ERUPT_OUT) * lift + fwd * 2.0;
-            ch.life = 4.0;
-            ch.size = wake.range(k::ERUPT_CHUNK_SIZE);
-            ch.vel = Vec3::new(out.x, wake.range(k::ERUPT_UP) * lift, out.y);
-            tf.translation = Vec3::new(p.x, ground + 0.2, p.y);
-        }
-        tf.rotation = wake.turn();
-        tf.scale = Vec3::splat(ch.size);
-        vis.set_if_neq(Visibility::Inherited);
-    }
-}
-
-/// Одна песчинка (или клуб) из пула в точке `p` со скоростью `vel`.
-fn grain(wake: &mut Wake, chunks: &mut Query<ChunkItem, Without<Mound>>, p: Vec3, vel: Vec3, size: f32, puff: bool, life: f32) {
-    if let Some((mut ch, mut tf, mut vis)) = chunks.iter_mut().find(|(ch, _, _)| ch.age >= ch.life && ch.puff == puff) {
-        ch.age = 0.0;
-        ch.life = life;
-        ch.size = size;
-        ch.vel = vel;
-        tf.translation = p;
-        tf.rotation = wake.turn();
-        tf.scale = Vec3::splat(size);
-        vis.set_if_neq(Visibility::Inherited);
-    }
-}
-
 #[allow(clippy::too_many_arguments)]
 fn update(
     time: Res<Time>,
     kevin: Res<Kevin>,
     wake: Option<ResMut<Wake>>,
-    player: Query<&Transform, (With<Player>, Without<Chunk>)>,
+    player: Query<&Transform, (With<Player>, Without<Part>)>,
+    camera: Query<&GlobalTransform, With<PlayerCamera>>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut mound: Query<&mut Visibility, MoundOnly>,
-    mut chunks: Query<ChunkItem, Without<Mound>>,
-    mut ripples: Query<RippleItem, RippleOnly>,
-    (mut craters, mut shadow, segs): FxQueries,
+    mut parts: Query<(&Part, &Mesh3d, &mut Visibility, &mut Transform)>,
+    segs: Query<(&Seg, &GlobalTransform)>,
+    mut verts: Local<Vec<Vert>>,
 ) {
     let (Some(mut wake), Ok(ptf)) = (wake, player.single()) else {
         return;
     };
     let wake = &mut *wake;
+    let eye = camera.single().map_or(ptf.translation, |c| c.translation());
     let dt = time.delta_secs() * kevin.time_scale;
-    let at = wake_at(&kevin, ptf.translation);
-    // Голова пересекла песок (вынырнула или зарылась) — извержение, воронка, кольцо.
     let head = kevin.head.pos;
-    let ground = terrain::surface_y(head.x, head.z);
-    let under = head.y < ground;
-    let near = head.xz().distance(ptf.translation.xz()) < k::WAKE_RANGE * 2.5;
-    let crossed = kevin.active && under != wake.was_under && near;
+    let near = kevin.active && head.xz().distance(ptf.translation.xz()) < k::WAKE_RANGE * 2.5;
+    // Ни Кевина рядом, ни оставшихся следов — делать нечего.
+    if !near && !wake.busy {
+        wake.was_under = true;
+        return;
+    }
+    wake.ground.tick(dt);
+    let under = head.y < wake.ground.y(head.xz());
+    let crossed = near && under != wake.was_under;
     wake.was_under = under;
     if crossed {
-        let strength = match kevin.attack.as_ref().map(|a| a.phase) {
-            Some(Phase::Rise) => k::ERUPT_BREACH,
-            Some(Phase::Dive) => k::ERUPT_SLAM,
-            _ => k::ERUPT_ARC,
-        };
-        let fwd = kevin.head.dir().xz().normalize_or(Vec2::Y);
-        erupt(wake, &mut chunks, Burst::Erupt { at: head.xz(), ground, strength, fwd });
-        if under {
-            crate::sound::play_at(crate::sound::SfxId::KevinBurrow, head);
-        } else {
-            wake.pour = k::POUR_SECS;
-            wake.pour_strength = strength.min(1.2);
-        }
-        // Воронка: старейшая из пула.
-        if let Some((mut c, _, _)) = craters.iter_mut().max_by(|a, b| (a.0.age / a.0.life).total_cmp(&(b.0.age / b.0.life))) {
-            let radius = k::CRATER_RADIUS * strength.sqrt();
-            c.age = 0.0;
-            c.life = k::CRATER_LIFE * strength.min(1.0);
-            c.radius = radius;
-            c.center = head.xz();
-            c.redraw = 0.0;
-            let tile = radius * 2.0 / CRATER_N as f32;
-            for iz in 0..CRATER_N {
-                for ix in 0..CRATER_N {
-                    let p = c.center + Vec2::new((ix as f32 + 0.5) * tile - radius, (iz as f32 + 0.5) * tile - radius);
-                    c.heights[iz * CRATER_N + ix] = terrain::surface_y(p.x, p.y);
-                }
-            }
-        }
-        if let Some((mut r, _, _)) = ripples.iter_mut().find(|(r, _, _)| r.age >= k::RIPPLE_LIFE) {
-            r.age = 0.0;
-            r.center = head.xz();
-        }
+        wake.cross(&kevin, head.xz(), under);
     }
-
-    // Песок сыплется с тела там, где оно выходит из песка (сегменты невысоко над землёй).
     if wake.pour > 0.0 && kevin.visible() {
-        let left = wake.pour / k::POUR_SECS;
-        wake.pour = (wake.pour - dt).max(0.0);
-        wake.pour_acc += dt * k::POUR_RATE * wake.pour_strength * left;
-        let mut pts = [(Vec3::ZERO, 0.0f32); k::SEGMENTS];
-        let mut n = 0;
-        if wake.pour_acc >= 1.0 {
-            for (s, g) in &segs {
-                let c = g.translation();
-                let h = c.y - terrain::surface_y(c.x, c.z);
-                if (0.3..9.0).contains(&h) && n < pts.len() {
-                    pts[n] = (c, model::radius(s.0));
-                    n += 1;
-                }
-            }
-        }
-        while wake.pour_acc >= 1.0 {
-            wake.pour_acc -= 1.0;
-            if n == 0 {
-                wake.pour_acc = 0.0;
-                break;
-            }
-            let (c, r) = pts[((wake.rand() * n as f32) as usize).min(n - 1)];
-            let a = wake.rand() * std::f32::consts::TAU;
-            let side = Vec3::new(a.cos(), wake.rand() * 0.6, a.sin()).normalize();
-            let puff = wake.rand() < 0.15;
-            let size = if puff { wake.range((0.5, 1.1)) } else { wake.range((0.1, 0.26)) };
-            let vel = side * wake.range((0.5, 2.0)) - Vec3::Y * 0.5;
-            grain(wake, &mut chunks, c + side * r * 0.9, vel, size, puff, if puff { 1.0 } else { 3.0 });
-        }
+        wake.pour(dt, &segs);
     } else {
         wake.pour = 0.0;
     }
 
-    // Тень у T и песок сверху, пока Кевин зависает и падает.
+    // Песок сверху вокруг T, пока Кевин зависает и падает.
     let falling = kevin.attack.as_ref().and_then(|a| Some((a.target?, a.fall_progress()?)));
-    if let Some((t, f)) = falling {
+    if let Some((t, _)) = falling {
         wake.debris_acc += dt * k::DEBRIS_RATE;
         while wake.debris_acc >= 1.0 {
             wake.debris_acc -= 1.0;
-            let p = t.xz() + Vec2::from_angle(wake.rand() * std::f32::consts::TAU) * k::DEBRIS_RADIUS * wake.rand().sqrt();
-            let y = terrain::surface_y(p.x, p.y) + wake.range((7.0, 16.0));
-            let size = wake.range((0.12, 0.3));
-            grain(wake, &mut chunks, Vec3::new(p.x, y, p.y), Vec3::new(0.0, -2.0, 0.0), size, false, 4.0);
-        }
-        if let Ok((mesh, mut vis)) = shadow.single_mut() {
-            let (scale, dark) = shadow_look(f);
-            if let Some(mut m) = meshes.get_mut(&mesh.0) {
-                write_shadow(&mut m, t.xz(), k::SHADOW_RADIUS * scale, dark);
-            }
-            vis.set_if_neq(Visibility::Inherited);
-        }
-        wake.shadow_shown = true;
-    } else if wake.shadow_shown {
-        wake.shadow_shown = false;
-        if let Ok((_, mut vis)) = shadow.single_mut() {
-            vis.set_if_neq(Visibility::Hidden);
+            let s = &mut wake.sand;
+            let p = t.xz() + Vec2::from_angle(s.rand() * TAU) * k::DEBRIS_RADIUS * s.rand().sqrt();
+            let (up, size) = (s.range(7.0, 16.0), s.range(0.08, 0.22));
+            let y = wake.ground.y(p) + up;
+            wake.sand.grain(Vec3::new(p.x, y, p.y), Vec3::new(0.0, -2.0, 0.0), size);
         }
     }
-
-    // Воронки растворяются (перерисовка 2 раза в секунду).
-    for (mut c, mesh, mut vis) in &mut craters {
-        if c.age >= c.life {
-            vis.set_if_neq(Visibility::Hidden);
-            continue;
-        }
+    let at = wake_at(&kevin, ptf.translation);
+    match at {
+        Some((c, yaw)) => wake.swim(dt, c, yaw, kevin.head.speed),
+        None => wake.cut = true,
+    }
+    wake.sand.step(dt, &mut wake.ground);
+    for t in &mut wake.trail {
+        t.age += dt;
+    }
+    wake.trail.retain(|t| t.age < k::TRAIL_LIFE);
+    for w in &mut wake.waves {
+        w.age += dt;
+    }
+    for c in &mut wake.craters {
         c.age += dt;
         c.redraw -= dt;
-        if c.redraw > 0.0 {
-            continue;
-        }
-        c.redraw = 0.5;
-        if let Some(mut m) = meshes.get_mut(&mesh.0) {
-            write_crater(&mut m, &c);
-        }
-        vis.set_if_neq(if c.age < c.life { Visibility::Inherited } else { Visibility::Hidden });
     }
+    wake.busy = at.is_some()
+        || falling.is_some()
+        || wake.sand.alive()
+        || !wake.trail.is_empty()
+        || wake.waves.iter().any(|w| w.age < w.life)
+        || wake.craters.iter().any(|c| c.age < c.life);
 
-    let any_alive = chunks.iter().any(|(c, _, _)| c.age < c.life) || ripples.iter().any(|(r, _, _)| r.age < k::RIPPLE_LIFE);
-    if at.is_none() && !wake.shown && !any_alive {
-        return;
+    // Летящее — каждый кадр, лежащее на песке — 30 раз в секунду.
+    wake.acc += time.delta_secs();
+    let slow = wake.acc >= 1.0 / k::WAKE_HZ || !wake.busy || crossed;
+    if slow {
+        wake.acc = 0.0;
     }
-    wake.shown = at.is_some();
-    if let Ok(mut v) = mound.single_mut() {
-        v.set_if_neq(if at.is_some() { Visibility::Inherited } else { Visibility::Hidden });
-    }
-
-    // Песчинки и клубы летят каждый кадр (дешево), рождаются вдоль следа.
-    if let Some((c, yaw)) = at {
-        wake.spawn_acc += dt * k::WAKE_CHUNK_RATE * (kevin.head.speed / k::SPEED_TRACKING).clamp(0.3, 1.0);
-        let fwd = Vec2::new(yaw.sin(), yaw.cos());
-        while wake.spawn_acc >= 1.0 {
-            wake.spawn_acc -= 1.0;
-            let along = (wake.rand() - 0.7) * k::MOUND_LEN;
-            let across = (wake.rand() - 0.5) * k::MOUND_WIDTH * 1.2;
-            let p = c + fwd * along + fwd.perp() * across;
-            let up = wake.range(k::WAKE_CHUNK_UP);
-            let side = fwd.perp() * across.signum() * (0.5 + wake.rand() * 1.5);
-            let puff = wake.rand() < 0.25;
-            let y = terrain::surface_y(p.x, p.y) + 0.1;
-            if puff {
-                grain(wake, &mut chunks, Vec3::new(p.x, y, p.y), Vec3::new(side.x * 0.4, 0.6, side.y * 0.4), 0.35, true, 0.7);
-            } else {
-                let size = k::WAKE_CHUNK_SIZE * (0.7 + wake.rand() * 0.6);
-                grain(wake, &mut chunks, Vec3::new(p.x, y, p.y), Vec3::new(side.x, up, side.y), size, false, 1.5);
-            }
-        }
-    }
-    for (mut ch, mut tf, mut vis) in &mut chunks {
-        if ch.age >= ch.life {
-            continue;
-        }
-        ch.age += dt;
-        if ch.puff {
-            // Клуб растёт, тормозит и к концу сжимается (без прозрачности).
-            let t = (ch.age / ch.life).min(1.0);
-            let shrink = if t > 0.65 { (1.0 - t) / 0.35 } else { 1.0 };
-            let s = ch.size * (1.0 + 1.5 * t) * shrink;
-            tf.scale = Vec3::new(s, s * 0.75, s);
-            ch.vel *= 1.0 - (1.6 * dt).min(1.0);
-        } else {
-            ch.vel.y -= 9.8 * dt;
-        }
-        tf.translation += ch.vel * dt;
-        let ground = terrain::surface_y(tf.translation.x, tf.translation.z);
-        if ch.age >= ch.life || (!ch.puff && ch.vel.y < 0.0 && tf.translation.y < ground) {
-            ch.age = ch.life;
-            vis.set_if_neq(Visibility::Hidden);
-        }
-    }
-
-    // Бугор и кольца — 30 раз в секунду.
-    wake.acc += dt;
-    if wake.acc < 1.0 / k::WAKE_HZ {
-        return;
-    }
-    let step = wake.acc;
-    wake.acc = 0.0;
-    if let Some((c, yaw)) = at {
-        if let Some(mut m) = meshes.get_mut(&wake.mesh) {
-            write_mound(&mut m, c, yaw);
-        }
-        wake.ripple_acc += step;
-        if wake.ripple_acc >= k::RIPPLE_EVERY {
-            wake.ripple_acc = 0.0;
-            if let Some((mut r, _, _)) = ripples.iter_mut().find(|(r, _, _)| r.age >= k::RIPPLE_LIFE) {
-                r.age = 0.0;
-                r.center = c;
-            }
-        }
-    }
-    for (mut r, mesh, mut vis) in &mut ripples {
-        if r.age >= k::RIPPLE_LIFE {
-            vis.set_if_neq(Visibility::Hidden);
-            continue;
-        }
-        r.age += step;
-        let t = (r.age / k::RIPPLE_LIFE).min(1.0);
-        let radius = 1.5 + t * (k::RIPPLE_RADIUS - 1.5);
-        // Кольцо тоньше к концу; последние доли жизни — через плитку (дизер-растворение).
-        let width = 0.45 * (1.0 - t) + 0.12;
-        let thin = t > 0.7;
-        if let Some(mut m) = meshes.get_mut(&mesh.0) {
-            write_ripple(&mut m, r.center, radius, width, thin);
-        }
-        vis.set_if_neq(Visibility::Inherited);
-    }
-}
-
-fn write_mound(m: &mut Mesh, c: Vec2, yaw: f32) {
-    let (nx, nz) = k::MOUND_GRID;
-    let fwd = Vec2::new(yaw.sin(), yaw.cos());
-    let side = fwd.perp();
-    let point = |ix: usize, iz: usize| {
-        let u = ix as f32 / (nx - 1) as f32 * 2.0 - 1.0;
-        let v = iz as f32 / (nz - 1) as f32 * 2.0 - 1.0;
-        // Чуть впереди головы — нос бугра над ней.
-        let w = c + fwd * (u * k::MOUND_LEN * 0.5 + 0.8) + side * (v * k::MOUND_WIDTH * 0.5);
-        let h = dome(u, v);
-        let y = terrain::surface_y(w.x, w.y) + k::MOUND_HEIGHT * h - 0.06 * (1.0 - h);
-        Vec3::new(w.x, y, w.y)
-    };
-    if let Some(VertexAttributeValues::Float32x3(pos)) = m.attribute_mut(Mesh::ATTRIBUTE_POSITION) {
-        for iz in 0..nz {
-            for ix in 0..nx {
-                pos[iz * nx + ix] = point(ix, iz).to_array();
-            }
-        }
-    }
-    let pos: [[f32; 3]; 45] = match m.attribute(Mesh::ATTRIBUTE_POSITION) {
-        Some(VertexAttributeValues::Float32x3(p)) if p.len() == 45 => std::array::from_fn(|i| p[i]),
-        _ => return,
-    };
-    let at = |ix: usize, iz: usize| Vec3::from_array(pos[iz.min(nz - 1) * nx + ix.min(nx - 1)]);
-    if let Some(VertexAttributeValues::Float32x3(nor)) = m.attribute_mut(Mesh::ATTRIBUTE_NORMAL) {
-        for iz in 0..nz {
-            for ix in 0..nx {
-                let dx = at(ix + 1, iz) - at(ix.saturating_sub(1), iz);
-                let dz = at(ix, iz + 1) - at(ix, iz.saturating_sub(1));
-                let mut n = dz.cross(dx).normalize_or(Vec3::Y);
-                if n.y < 0.0 {
-                    n = -n;
+    for (part, mesh, mut vis, mut tf) in &mut parts {
+        // Что рисовать: сетка на песке (точки в `verts`), своя сетка или ничего.
+        let on_sand = match *part {
+            Part::Grains | Part::Dust => {
+                let grains = *part == Part::Grains;
+                let (n, sum) = if grains {
+                    (wake.sand.grains.len(), wake.sand.grains.iter().map(|g| g.p).sum::<Vec3>())
+                } else {
+                    (wake.sand.puffs.len(), wake.sand.puffs.iter().map(|p| p.p).sum::<Vec3>())
+                };
+                let mut shown = false;
+                if n > 0 {
+                    // Вершины — от середины облака: так оно верно сортируется с другими прозрачными.
+                    let origin = sum / n as f32;
+                    tf.translation = origin;
+                    let tone = wake.ground.color(origin.xz());
+                    if let Some(mut m) = meshes.get_mut(&mesh.0) {
+                        let write = if grains { sand_fx::write_grains } else { sand_fx::write_dust };
+                        shown = write(&mut m, &wake.sand, origin, eye, tone);
+                    }
                 }
-                nor[iz * nx + ix] = n.to_array();
+                vis.set_if_neq(if shown { Visibility::Inherited } else { Visibility::Hidden });
+                continue;
             }
-        }
-    }
-    if let Some(VertexAttributeValues::Float32x2(uv)) = m.attribute_mut(Mesh::ATTRIBUTE_UV_0) {
-        for (i, p) in pos.iter().enumerate() {
-            uv[i] = [p[0] / TERRAIN_TEXTURE_METERS, p[2] / TERRAIN_TEXTURE_METERS];
-        }
-    }
-    if let Some(VertexAttributeValues::Float32x4(col)) = m.attribute_mut(Mesh::ATTRIBUTE_COLOR) {
-        for (i, p) in pos.iter().enumerate() {
-            let (x, z) = (p[0].round() as i32, p[2].round() as i32);
-            let c = terrain::node_color(x, z, terrain::node_height(x, z), 1.0);
-            col[i] = Color::srgb(c[0], c[1], c[2]).to_linear().to_f32_array();
-        }
-    }
-}
-
-/// Квадрат плитки (центр, полуразмер, высота) или пустая (сжата в точку).
-fn tile(pos: &mut [[f32; 3]], i: usize, c: Vec2, half: f32, y: f32, on: bool) {
-    let h = if on { half } else { 0.0 };
-    pos[i * 4] = [c.x - h, y, c.y - h];
-    pos[i * 4 + 1] = [c.x + h, y, c.y - h];
-    pos[i * 4 + 2] = [c.x + h, y, c.y + h];
-    pos[i * 4 + 3] = [c.x - h, y, c.y + h];
-}
-
-fn write_crater(m: &mut Mesh, c: &Crater) {
-    let Some(VertexAttributeValues::Float32x3(pos)) = m.attribute_mut(Mesh::ATTRIBUTE_POSITION) else {
-        return;
-    };
-    let size = c.radius * 2.0 / CRATER_N as f32;
-    let age = c.age / c.life;
-    for iz in 0..CRATER_N {
-        for ix in 0..CRATER_N {
-            let off = Vec2::new((ix as f32 + 0.5) * size - c.radius, (iz as f32 + 0.5) * size - c.radius);
-            // Край неровный: радиус чуть гуляет по углу.
-            let a = off.y.atan2(off.x);
-            let edge = 0.88 + 0.12 * (a * 3.0).sin() * (a * 5.0 + 1.3).cos();
-            let r = off.length() / (c.radius * edge);
-            let on = crater_density(r, age) > bayer(ix, iz);
-            let i = iz * CRATER_N + ix;
-            tile(pos, i, c.center + off, size * 0.5, c.heights[i] + 0.04, on);
-        }
-    }
-}
-
-fn write_shadow(m: &mut Mesh, c: Vec2, radius: f32, dark: f32) {
-    let Some(VertexAttributeValues::Float32x3(pos)) = m.attribute_mut(Mesh::ATTRIBUTE_POSITION) else {
-        return;
-    };
-    let size = radius * 2.0 / SHADOW_N as f32;
-    for iz in 0..SHADOW_N {
-        for ix in 0..SHADOW_N {
-            let off = Vec2::new((ix as f32 + 0.5) * size - radius, (iz as f32 + 0.5) * size - radius);
-            // Чуть вытянутый эллипс, к краю светлее.
-            let r = Vec2::new(off.x / 1.12, off.y).length() / radius;
-            let density = if r < 1.0 { dark * (1.0 - 0.55 * r * r) } else { 0.0 };
-            let p = c + off;
-            tile(pos, iz * SHADOW_N + ix, p, size * 0.5, terrain::surface_y(p.x, p.y) + 0.08, density > bayer(ix, iz));
-        }
-    }
-}
-
-fn write_ripple(m: &mut Mesh, c: Vec2, radius: f32, width: f32, thin: bool) {
-    let Some(VertexAttributeValues::Float32x3(pos)) = m.attribute_mut(Mesh::ATTRIBUTE_POSITION) else {
-        return;
-    };
-    let tiles = RIPPLE_TILES / 2;
-    for t in 0..tiles {
-        // Каждая вторая плитка кольца; при растворении ещё и через одну пропадают (сжаты в точку).
-        let s = t * 2;
-        let gone = thin && t % 2 == 1;
-        let a0 = s as f32 / RIPPLE_TILES as f32 * std::f32::consts::TAU;
-        let a1 = (s + 1) as f32 / RIPPLE_TILES as f32 * std::f32::consts::TAU;
-        let w = if gone { 0.0 } else { width };
-        let p = |a: f32, r: f32| {
-            let q = c + Vec2::from_angle(a) * r;
-            Vec3::new(q.x, terrain::surface_y(q.x, q.y) + 0.05, q.y).to_array()
+            _ if !slow => continue,
+            Part::Shadow => {
+                if let Some((t, f)) = falling
+                    && let Some(mut m) = meshes.get_mut(&mesh.0)
+                {
+                    let (scale, dark) = shadow_look(f);
+                    write_shadow(&mut m, &mut wake.ground, t.xz(), k::SHADOW_RADIUS * scale, dark);
+                }
+                vis.set_if_neq(if falling.is_some() { Visibility::Inherited } else { Visibility::Hidden });
+                continue;
+            }
+            Part::Mound => {
+                if let Some((c, yaw)) = at {
+                    mound_verts(c, yaw, &mut verts);
+                }
+                at.is_some()
+            }
+            Part::Trail => {
+                let on = wake.trail.len() > 2;
+                if on {
+                    trail_verts(&wake.trail, &mut verts);
+                }
+                on
+            }
+            Part::Wave(i) => {
+                let w = &wake.waves[i];
+                let on = w.age < w.life;
+                if on {
+                    wave_verts(w, &mut verts);
+                }
+                on
+            }
+            Part::Crater(i) => {
+                let c = &mut wake.craters[i];
+                let on = c.age < c.life;
+                if on {
+                    if c.redraw > 0.0 {
+                        continue;
+                    }
+                    // Сначала воронка раскрывается, потом заплывает медленно.
+                    c.redraw = if c.age < 0.4 { 0.0 } else { 0.25 };
+                    crater_verts(c, &mut verts);
+                }
+                on
+            }
         };
-        let (r0, r1) = (radius, radius + w);
-        let a1 = if gone { a0 } else { a1 };
-        pos[t * 4] = p(a0, r0);
-        pos[t * 4 + 1] = p(a1, r0);
-        pos[t * 4 + 2] = p(a1, r1);
-        pos[t * 4 + 3] = p(a0, r1);
+        if on_sand && let Some(mut m) = meshes.get_mut(&mesh.0) {
+            write_on_sand(&mut m, &mut wake.ground, &verts);
+        }
+        vis.set_if_neq(if on_sand { Visibility::Inherited } else { Visibility::Hidden });
     }
 }
 
@@ -685,16 +624,12 @@ mod tests {
     }
 
     #[test]
-    fn mound_grid_is_9_by_5() {
-        assert_eq!(k::MOUND_GRID.0 * k::MOUND_GRID.1, 45);
-    }
-
-    #[test]
-    fn crater_fades_to_nothing() {
-        assert!(crater_density(0.2, 0.0) > crater_density(0.9, 0.0));
-        assert_eq!(crater_density(1.1, 0.0), 0.0);
-        assert_eq!(crater_density(0.2, 1.0), 0.0);
-        assert!(crater_density(0.2, 0.5) < crater_density(0.2, 0.1));
+    fn crater_has_a_rim_and_fades_to_flat_sand() {
+        let (rim, _, _) = crater_shape(0.74, 1.0);
+        assert!(rim > 0.9 && crater_shape(0.0, 1.0).0 < 0.01 && crater_shape(1.12, 1.0).0 < 0.01);
+        // Яма темнее, стенка смотрит внутрь.
+        assert!(crater_shape(0.1, 1.0).2 < 0.7 && crater_shape(0.35, 1.0).1 > 0.9);
+        assert_eq!(crater_shape(0.3, 0.0), (0.0, 0.0, 1.0));
     }
 
     #[test]
@@ -705,10 +640,36 @@ mod tests {
         assert!(d1 > d0 && d1 <= 1.0);
     }
 
+    /// Число точек совпадает с сеткой, треугольники смотрят вверх, нет NaN.
     #[test]
-    fn eruption_fits_in_the_pool() {
-        let need = ((k::ERUPT_CHUNKS + k::ERUPT_PUFFS) as f32 * k::ERUPT_SLAM) as usize;
-        assert!(need < k::SAND_POOL, "{need}");
-        assert!((k::ERUPT_PUFFS as f32 * k::ERUPT_SLAM) as usize <= k::SAND_POOL / 4);
+    fn surfaces_fit_their_grids_and_face_up() {
+        let _seed = crate::world::terrain::lock_seed(12345);
+        let mut g = Ground::default();
+        let mut v = Vec::new();
+        let c = Vec2::new(50.0, 50.0);
+        let mut check = |mut m: Mesh, v: &[Vert], name: &str| {
+            assert_eq!(m.count_vertices(), v.len(), "{name}");
+            write_on_sand(&mut m, &mut g, v);
+            let Some(bevy::mesh::VertexAttributeValues::Float32x3(p)) = m.attribute(Mesh::ATTRIBUTE_POSITION) else { panic!() };
+            assert!(p.iter().flatten().all(|x| x.is_finite()), "{name}");
+            let Some(Indices::U32(idx)) = m.indices() else { panic!() };
+            let up: f32 = idx
+                .chunks(3)
+                .map(|t| {
+                    let q = |i: usize| Vec3::from(p[t[i] as usize]);
+                    (q(1) - q(0)).cross(q(2) - q(0)).y
+                })
+                .sum();
+            assert!(up > 0.0, "{name}: смотрит вниз");
+        };
+        mound_verts(c, 0.6, &mut v);
+        check(grid_mesh(k::MOUND_GRID.0, k::MOUND_GRID.1, false), &v, "бугор");
+        let trail: Vec<_> = (0..10).map(|i| TrailPoint { p: c + Vec2::Y * i as f32, side: Vec2::Y.perp(), age: 1.0, cut: false }).collect();
+        trail_verts(&trail, &mut v);
+        check(grid_mesh(TRAIL_ACROSS, k::TRAIL_POINTS, false), &v, "борозда");
+        wave_verts(&Wave { age: 0.4, life: 1.4, center: c, radius: 6.0, height: 0.2 }, &mut v);
+        check(grid_mesh(SEG, WAVE_RINGS, true), &v, "волна");
+        crater_verts(&Crater { age: 1.0, life: 20.0, radius: 5.0, center: c, redraw: 0.0 }, &mut v);
+        check(grid_mesh(SEG, CRATER_RINGS, true), &v, "воронка");
     }
 }

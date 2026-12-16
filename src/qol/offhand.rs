@@ -8,7 +8,10 @@ use crate::save::Settings;
 use bevy::camera::visibility::RenderLayers;
 use bevy::light::NotShadowCaster;
 use bevy::platform::collections::HashMap;
+use bevy::mesh::MeshVertexBufferLayoutRef;
+use bevy::pbr::{ExtendedMaterial, MaterialExtension, MaterialExtensionKey, MaterialExtensionPipeline, MaterialPlugin};
 use bevy::prelude::*;
+use bevy::render::render_resource::{AsBindGroup, ColorWrites, RenderPipelineDescriptor, SpecializedMeshPipelineError};
 
 /// Чем кончился обмен рук.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -38,9 +41,9 @@ pub fn key_letter(k: KeyCode) -> String {
     format!("{k:?}").trim_start_matches("Key").to_string()
 }
 
-/// Буквы, жёстко занятые другими действиями (ходьба, E, Q, H, M, B, G, V, T — чат, Y, L, C):
+/// Буквы, жёстко занятые другими действиями (ходьба, E, Q, H, M, B, G, V, T — чат, Y, L, C, Z — зум):
 /// обмен рук и вторую руку на них не назначить, иначе одно нажатие делало бы два дела.
-pub const RESERVED: [KeyCode; 15] = [
+pub const RESERVED: [KeyCode; 16] = [
     KeyCode::KeyW,
     KeyCode::KeyA,
     KeyCode::KeyS,
@@ -56,6 +59,7 @@ pub const RESERVED: [KeyCode; 15] = [
     KeyCode::KeyY,
     KeyCode::KeyL,
     KeyCode::KeyC,
+    KeyCode::KeyZ,
 ];
 
 /// Клавишу можно назначить на обмен рук или вторую руку.
@@ -117,8 +121,30 @@ struct OffView {
 /// Скорость подъёма и опускания: вся смена около 0,2 с.
 const RAISE: f32 = 9.0;
 
+/// Невидимая копия предмета второй руки: пишет только глубину. Прозрачный материал глубину не пишет,
+/// и сквозь переднюю стенку просвечивали задние — грани налезали друг на друга (правка 2026-12-16).
+/// Теперь видна только ближняя поверхность, а сквозь неё — мир.
+#[derive(Asset, AsBindGroup, TypePath, Clone, Default)]
+pub struct DepthOnly {}
+
+impl MaterialExtension for DepthOnly {
+    fn specialize(_: &MaterialExtensionPipeline, descriptor: &mut RenderPipelineDescriptor, _: &MeshVertexBufferLayoutRef, _: MaterialExtensionKey<Self>) -> Result<(), SpecializedMeshPipelineError> {
+        if let Some(f) = descriptor.fragment.as_mut() {
+            for t in f.targets.iter_mut().flatten() {
+                t.write_mask = ColorWrites::empty();
+            }
+        }
+        Ok(())
+    }
+}
+
+type DepthMaterial = ExtendedMaterial<StandardMaterial, DepthOnly>;
+
+#[derive(Component)]
+struct OffDepth;
+
 /// Непрозрачность предмета во второй руке.
-const OFF_ALPHA: f32 = 0.7;
+const OFF_ALPHA: f32 = 0.88;
 
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
 fn view(
@@ -133,19 +159,21 @@ fn view(
     player: Query<&Player>,
     mut root: Query<(&mut Transform, &mut Visibility), (With<OffRoot>, Without<OffModel>)>,
     mut model: Query<(&mut Transform, &mut Mesh3d), (With<OffModel>, Without<OffRoot>)>,
-    mut st: Local<OffView>,
+    (mut st, mut depth_mats, mut depth): (Local<OffView>, ResMut<Assets<DepthMaterial>>, Query<&mut Mesh3d, (With<OffDepth>, Without<OffModel>)>),
 ) {
     let (Some(assets), Ok(cam)) = (assets, cam.single()) else { return };
     let (Ok((mut root_tf, mut vis)), Ok((mut tf, mut mesh))) = (root.single_mut(), model.single_mut()) else {
         if let Ok(layer) = main.single() {
-            // Предмет во второй руке полупрозрачный (просьба пользователя): 70 % непрозрачности.
+            // Предмет во второй руке полупрозрачный (просьба пользователя). 0,7 без задних граней было слишком бледно.
             let mut m = mats.get(&assets.material()).cloned().unwrap_or_default();
             m.base_color = m.base_color.with_alpha(OFF_ALPHA);
             m.alpha_mode = AlphaMode::Blend;
             let mat = mats.add(m);
+            let solid = depth_mats.add(ExtendedMaterial { base: StandardMaterial::default(), extension: DepthOnly {} });
             commands.entity(cam).with_children(|c| {
                 c.spawn((OffRoot, Transform::IDENTITY, Visibility::Hidden)).with_children(|r| {
-                    r.spawn((OffModel, Mesh3d::default(), MeshMaterial3d(mat), Transform::IDENTITY, NotShadowCaster, layer.clone()));
+                    r.spawn((OffModel, Mesh3d::default(), MeshMaterial3d(mat), Transform::IDENTITY, NotShadowCaster, layer.clone()))
+                        .with_child((OffDepth, Mesh3d::default(), MeshMaterial3d(solid), Transform::IDENTITY, NotShadowCaster, layer.clone()));
                 });
             });
         }
@@ -169,6 +197,9 @@ fn view(
                     mesh_assets.add(mirrored(m))
                 })
                 .clone();
+            if let Ok(mut d) = depth.single_mut() {
+                d.0 = mesh.0.clone();
+            }
             *tf = offhand_pose(item, &assets, &lib, &cfg);
         }
     }
@@ -223,6 +254,7 @@ pub struct OffhandPlugin;
 
 impl Plugin for OffhandPlugin {
     fn build(&self, app: &mut App) {
+        app.add_plugins(MaterialPlugin::<DepthMaterial>::default());
         app.add_systems(Update, (swap_key.run_if(crate::menu::playing).run_if(inventory_closed), view, hint));
         #[cfg(debug_assertions)]
         app.add_systems(Update, debug_cmd);

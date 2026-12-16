@@ -22,7 +22,7 @@ pub const SEED: u32 = 0x9A7C_4F01;
 /// Из какого мира взяты куски (решение пользователя 2026-12-09).
 pub const SOURCE: u32 = 1;
 /// Номер сборки: поднять — мир пересоздастся у пользователя.
-pub const VERSION: u32 = 12;
+pub const VERSION: u32 = 15;
 /// Id папки сохранения.
 pub const SAVE_ID: &str = "patch";
 /// Высота платформы (как у тестового мира: море на 14,6 под ней).
@@ -260,7 +260,12 @@ fn chest() -> [Option<Stack>; CHEST_SLOTS] {
 }
 
 /// Первый кадр мира: станции и сундук. Один раз на мир (признак в `structures::Stocked`).
-fn furnish(mut stocked: ResMut<crate::structures::Stocked>, screen: Res<crate::menu::Screen>, mut place: MessageWriter<SpawnPlaced>) {
+fn furnish(
+    mut stocked: ResMut<crate::structures::Stocked>,
+    screen: Res<crate::menu::Screen>,
+    mut place: MessageWriter<SpawnPlaced>,
+    mut fires: ResMut<crate::qol::campfire::SavedFires>,
+) {
     const MARK: u32 = 0x9A7C_0000;
     if !active() || *screen != crate::menu::Screen::Playing || !stocked.0.insert(MARK) {
         return;
@@ -290,8 +295,56 @@ fn furnish(mut stocked: ResMut<crate::structures::Stocked>, screen: Res<crate::m
         let at = Vec3::new(IRRADIATOR_AT.x + 3.0 + k as f32 * 2.0, PLATFORM_Y - 0.06, IRRADIATOR_AT.y);
         place.write(SpawnPlaced { item: Item::Chest, at, yaw: std::f32::consts::PI, store: Some(store) });
     }
+    // v13 (Update 5): костёр горит, второй погас, печь, лампа у верстака и сундук для проверки.
+    for (k, (item, x)) in UPDATE5.into_iter().enumerate() {
+        let at = Vec3::new(x, PLATFORM_Y - 0.06, UPDATE5_Z);
+        if k == 0 {
+            let fuel = crate::qol::campfire::CAMPFIRE_MAX_BURN;
+            fires.0.push((at, crate::qol::campfire::Fire { fuel, ..default() }));
+        }
+        let store = (item == Item::Chest).then(update5_chest);
+        place.write(SpawnPlaced { item, at, yaw: std::f32::consts::PI, store });
+    }
     // Гладкие фонарь, дверь, люк и станции этапа B (v9).
     crate::building::placement::smooth_row(FURNITURE_CELL + IVec3::new(0, 0, 8));
+}
+
+/// Площадка Update 5: (предмет, x), все на `UPDATE5_Z`. Первый — горящий костёр.
+const UPDATE5: [(Item, f32); 6] =
+    [(Item::Campfire, 6.0), (Item::Campfire, 10.0), (Item::Furnace, 14.0), (Item::Lamp, 18.0), (Item::Workbench, 20.0), (Item::Chest, 24.0)];
+const UPDATE5_Z: f32 = 28.0;
+
+/// Чем проверять Update 5: дрова и уголь в огонь, вещи разного веса — бросать в пруд.
+fn update5_chest() -> [Option<Stack>; CHEST_SLOTS] {
+    let mut s = [None; CHEST_SLOTS];
+    use crate::building::blocks::Block;
+    let things: [(Item, u32); 20] = [
+        (Item::Wood, 64),
+        (Item::Charcoal, 16),
+        (Item::Potato, 8),
+        (Item::Campfire, 2),
+        (Item::Fiber, 16),
+        (Item::Stone, 32),
+        (Item::Workbench, 1),
+        (Item::Furnace, 1),
+        (Item::Anvil, 1),
+        // v14: камыш, оранжевая трава, коричневый краситель и что ими красить; картина для осмотра.
+        (Item::Scythe, 1),
+        (Item::Axe, 1),
+        (Item::Reed, 16),
+        (Item::AmberGrass, 16),
+        (Item::BrownDye, 4),
+        (Item::Block(Block::Locksmith), 1),
+        (Item::Block(Block::Pouf), 4),
+        (Item::Block(Block::Tumba), 2),
+        (Item::Block(Block::PoufBrown), 1),
+        (Item::Block(Block::TumbaBrown), 1),
+        (Item::Picture, 1),
+    ];
+    for (k, (item, n)) in things.into_iter().enumerate().take(CHEST_SLOTS) {
+        s[k] = Some(Stack::new(item, n));
+    }
+    s
 }
 
 /// Облучатель (x, z), сундуки с элементами — восточнее.
@@ -315,12 +368,13 @@ struct SignText {
     lines: &'static [&'static str],
 }
 
-const SIGNS: [SignText; 14] = [
+const SIGNS: [SignText; 22] = [
     SignText {
         at: Vec2::new(5.0, 10.0),
         title: "Мир патча",
         lines: &[
-            "Здесь собрано то, что исправил Prerelease Patch, и новое из Update Part 2.",
+            "Новое из Update 5 — площадка с кострами к югу отсюда, у пруда и у Дюн.",
+            "Ещё здесь то, что исправил Prerelease Patch, и новое из Update Part 2 и 3.",
             "Рядом станции и сундук с новыми вещами, к западу мебель, у беседки лифт в шахту, к северу хижины.",
             "К югу куски мира с ключом 1: Янтарный Лес, Дюны со штабом Velora и остров.",
         ],
@@ -384,7 +438,7 @@ const SIGNS: [SignText; 14] = [
         title: "Мебель (Update Part 2)",
         lines: &[
             "Стулья, столы, пуфики и круглые тумбы — гладкие, с пиксельным шейдером.",
-            "Дерево — пальма или клён, пуфики и тумбы в 6 цветах.",
+            "Дерево — пальма или клён, пуфики и тумбы в 10 цветах.",
             "Крафт на слесарном столе (он в сундуке): пуфик = 2 пшеницы + 2 доски, тумба = 4 камня.",
             "Покраска: белый пуфик или тумба + уголь, камень, ягоды, водоросли или морковь.",
         ],
@@ -444,6 +498,76 @@ const SIGNS: [SignText; 14] = [
             "Пчёлы летают между цветами и ульями на деревьях. Улей можно срубить топором.",
             "Цветы режутся косой или мечом, из них — красители для пуфиков и тумб.",
             "Здесь деревьев и травы нет: /bees — полянка с пчёлами, /bees hive — улей на ближайшее дерево.",
+        ],
+    },
+    SignText {
+        at: Vec2::new(8.0, 24.5),
+        title: "Огонь (Update 5)",
+        lines: &[
+            "Первый костёр горит: языки пламени вспыхивают вразнобой, сверху мягкий дым.",
+            "Второй погас: у него теперь есть тень. Зажечь — E с древесиной в руке.",
+            "Печь из острых камней, внутри живое пламя: положи топливо и что-нибудь на плавку.",
+        ],
+    },
+    SignText {
+        at: Vec2::new(21.0, 24.5),
+        title: "Картинка и свет (Update 5)",
+        lines: &[
+            "Пиксели вблизи и на руках крупнее, вдали мельче. Тени в углах и под предметами темнее.",
+            "Зум — держи Z, колесо меняет силу.",
+            "Звёзды не дрожат при повороте камеры. Комету вызывает /sky comet (ночью).",
+            "В сундуке дрова, уголь и вещи разного веса — их интересно бросать в пруд.",
+        ],
+    },
+    SignText {
+        at: Vec2::new(-9.0, 10.0),
+        title: "Меню и терминалы (Update 5)",
+        lines: &[
+            "Курсор гладкий и синий, на кнопках переливается в оранжево-фиолетовый. Виден и при командной строке.",
+            "В Esc-меню музыка стихает, потом продолжается с того же места.",
+            "Смерть: отчёт терминала слева внизу (/death drown). Луч маяка закрывают стены.",
+        ],
+    },
+    SignText {
+        at: Vec2::new(-56.0, 106.0),
+        title: "Вода (Update 5)",
+        lines: &[
+            "Вода поднимается и опускается, кромка ходит по берегу. Пена рваная, без белой обводки.",
+            "Прыгни с берега или брось вещь: капли, струйка и круги, чем тяжелее, тем сильнее.",
+        ],
+    },
+    SignText {
+        at: Vec2::new(80.0, 58.0),
+        title: "Марево (Update 5)",
+        lines: &[
+            "Днём в Дюнах воздух вдали дрожит, над песком бегут светлые волны. Ночью марева нет.",
+        ],
+    },
+    SignText {
+        at: Vec2::new(112.0, 58.0),
+        title: "Кевин (Update 5)",
+        lines: &[
+            "Песок бьёт струями, по земле катится вал пыли, с тела сыплются ручейки.",
+            "За бугром тянется борозда, от ударов по песку идут волны, остаётся воронка с валом.",
+            "Позвать: /kevin near — проплывёт рядом, /kevin god и /kevin attack front — бросок без урона.",
+        ],
+    },
+    SignText {
+        at: Vec2::new(31.0, 24.5),
+        title: "Трава и камыш (Update 5)",
+        lines: &[
+            "В Янтарном Лесу своя трава, с неё падает оранжевая: три пучка — верёвка. Траву косит и топор.",
+            "Камыш у воды срезается косой: три — верёвка, два — коричневый краситель (верстак).",
+            "Листва клёнов из мелких граней, крутые склоны холмов больше не лысые.",
+            "Всё для проверки — в сундуке у кострищ слева.",
+        ],
+    },
+    SignText {
+        at: Vec2::new(-18.0, 10.0),
+        title: "Кнопки и картина (Update 5)",
+        lines: &[
+            "Создание мира: кнопки в цвет режима — золотые, закатные, красные. Пиксели бегут по краю при наклоне.",
+            "Возьми картину из сундука и нажми I: она полетает перед лицом и сама вернётся.",
         ],
     },
 ];
@@ -588,7 +712,7 @@ pub struct PatchWorldPlugin;
 
 impl Plugin for PatchWorldPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, (furnish, signs, sign_panel));
+        app.add_systems(Update, (furnish.run_if(crate::save::world_ready), signs, sign_panel));
     }
 }
 
@@ -621,6 +745,27 @@ mod tests {
             }
         }
         sum / n
+    }
+
+    /// Карта воды у пруда: уровень воды и глубина по узлам сетки.
+    /// cargo test print_patch_water -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn print_patch_water() {
+        let _g = terrain::lock_seed(SEED);
+        for (what, deep) in [("уровень", false), ("глубина", true)] {
+            println!("{what}");
+            for z in 100..136 {
+                let row: String = (-90..-44)
+                    .map(|x| match brooks::level_at(x as f32, z as f32) {
+                        Some(l) if deep => format!("{:5.2}", l - terrain::node_height(x, z)),
+                        Some(l) => format!("{l:5.1}"),
+                        None => "    .".into(),
+                    })
+                    .collect();
+                println!("{z:4} {row}");
+            }
+        }
     }
 
     /// Пруды мира патча для снимков: cargo test print_patch_ponds -- --ignored --nocapture
@@ -680,6 +825,10 @@ mod tests {
             assert!((p.pos.y - terrain::surface_y(p.pos.x, p.pos.z)).abs() < 1.2, "{:?} {} ground {}", p.kind, p.pos, terrain::surface_y(p.pos.x, p.pos.z));
         }
         assert!(crate::nature::plan_area(crate::nature::Area { min: Vec2::new(40.0, -60.0), max: Vec2::new(72.0, -28.0) }).is_empty());
+        // Таблички стоят на сухом месте.
+        for s in &SIGNS {
+            assert!(brooks::level_at(s.at.x, s.at.y).is_none(), "{} в воде", s.title);
+        }
         // Хижины на платформе, штаб — в Дюнах.
         let hq = sites().into_iter().find(|s| s.kind == Kind::Hq).unwrap();
         assert_eq!(terrain::biome_at(hq.pos.x, hq.pos.y), terrain::Biome::Dunes);

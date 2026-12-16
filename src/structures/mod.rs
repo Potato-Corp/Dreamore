@@ -129,6 +129,7 @@ fn window_uniform(
         }
     }
     let (dir, k) = if state.sun_height > -0.05 { (state.sun_dir, 0.3 + 0.7 * state.day) } else { (state.moon_dir, 0.25 * state.stars) };
+    let k = k * state.light().1 * (1.0 - 0.6 * state.overcast);
     let u = WindowUniform { sun: dir.extend(k), sky: Vec4::new(state.day, start, end, 0.0), top: lin(state.top), horizon: lin(state.horizon), fog_color };
     for (_, m) in wmats.iter_mut() {
         m.uniform = u.clone();
@@ -158,7 +159,8 @@ impl Plugin for StructuresPlugin {
                 Update,
                 (
                     sync,
-                    stock.after(sync).run_if(crate::menu::playing),
+                    // До загрузки сохранения метки «уже выдано» пустые: вещи построек вставали бы второй раз.
+                    stock.after(sync).run_if(crate::menu::playing).run_if(crate::save::world_ready),
                     flicker,
                     veil,
                     aim_well.in_set(Aiming),

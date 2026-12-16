@@ -72,6 +72,7 @@ struct Curtain;
 struct WarningRoot;
 
 #[derive(Component)]
+#[require(crate::cursor::Clickable)]
 struct ProceedButton;
 
 #[derive(Component)]

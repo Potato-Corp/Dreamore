@@ -164,7 +164,8 @@ fn tick(
     alive: Query<(), crate::sound::Sounding>,
 ) {
     // Во время титров все звуки, кроме песни, заглушены (`ending::hush`): подписывать нечего.
-    if !settings.subtitles || crate::sector::ending::playing() {
+    // В терминале смерти и создания мира тоже тишина (правка 2026-12-16).
+    if !settings.subtitles || crate::sector::ending::playing() || crate::death_system::hushed() {
         captions.0.clear();
         return;
     }

@@ -179,6 +179,45 @@ pub fn gazebo_ceiling(p: Vec3) -> Option<f32> {
     (off.abs().max_element() < GAZEBO_HALF && p.y > mine::MINE_TOP).then(|| layout::get().level + roof_height(off))
 }
 
+/// Стол и пуфик беседки: середина, радиус, высота в кубиках над полом.
+const TABLE: (Vec2, f32) = (Vec2::new(0.0, 0.3), 8.6 * VOX);
+const POUF: (Vec2, f32) = (Vec2::new(-1.9, 0.3), 3.9 * VOX);
+const TABLE_CELLS: f32 = 4.0;
+
+fn table_top() -> f32 {
+    layout::get().level + layout::DECK + TABLE_CELLS * VOX
+}
+
+/// Верх стола или пуфика беседки под точкой.
+pub fn table_under(p: Vec3) -> Option<f32> {
+    if p.y < mine::MINE_TOP {
+        return None;
+    }
+    [TABLE, POUF].iter().any(|(at, r)| p.xz().distance(GAZEBO + *at) < *r).then(table_top)
+}
+
+/// Куда сдвинуть постройку радиуса `r`, чтобы она не торчала из края стола: середина над столом — внутрь,
+/// рядом — наружу. Верх стола, если она стоит на нём.
+pub fn table_fit(p: Vec3, r: f32) -> (Vec3, Option<f32>) {
+    if p.y < mine::MINE_TOP {
+        return (p, None);
+    }
+    for (at, tr) in [TABLE, POUF] {
+        let c = GAZEBO + at;
+        let d = p.xz() - c;
+        let (len, dir) = (d.length(), d.normalize_or(Vec2::X));
+        if len < tr {
+            let q = c + dir * len.min((tr - r * 0.75).max(0.0));
+            return (Vec3::new(q.x, p.y, q.y), Some(table_top()));
+        }
+        if len < tr + r * 0.75 {
+            let q = c + dir * (tr + r * 0.75);
+            return (Vec3::new(q.x, p.y, q.y), None);
+        }
+    }
+    (p, None)
+}
+
 /// Точка внутри пола беседки (для постройки мебели на нём).
 pub fn in_gazebo_deck(p: Vec3) -> bool {
     let level = layout::get().level;
@@ -393,14 +432,14 @@ pub fn build_camp(
         obstacles.add_circle(GAZEBO + Vec2::new(x, z), 0.25);
     }
     // Внутри круглый плоский стол без ножек и пуфик (просьба пользователя 2026-11-25).
-    let table = GAZEBO + Vec2::new(0.0, 0.3);
+    let table = GAZEBO + TABLE.0;
     spawn(&mut commands, &mut meshes, models::modern_table(), at(table, DECK), 0.0);
     // Верх столешницы и сиденья: на них можно встать и положить предмет.
     let top = |cells: f32| at(table, DECK).y + cells * VOX;
-    obstacles.add_furniture(table, 1.05, mine::MINE_TOP, top(4.0));
-    let chair = table + Vec2::new(-1.9, 0.0);
+    obstacles.add_furniture(table, TABLE.1, mine::MINE_TOP, top(TABLE_CELLS));
+    let chair = GAZEBO + POUF.0;
     spawn(&mut commands, &mut meshes, models::chair(), at(chair, DECK), 0.0);
-    obstacles.add_furniture(chair, 0.42, mine::MINE_TOP, top(4.0));
+    obstacles.add_furniture(chair, POUF.1, mine::MINE_TOP, top(TABLE_CELLS));
     // Фонарь под крышей.
     let (body, core, light) = models::lantern_hanging(LAMP_CHAIN);
     let lamp = lantern(&mut commands, &mut meshes, &smat, &glow, body, core, at(GAZEBO, roof_height(Vec2::ZERO)), light);
@@ -773,6 +812,7 @@ fn mow_hay(
             continue;
         };
         h.hp = h.hp.saturating_sub(1);
+        crate::sound::play_at(crate::sound::SfxId::HayBreak, c);
         gain.write(crate::inventory::Gain { item: Item::Wheat, count: 1, at: c, wear: 0, mods: None });
         let straw = vec![[0.92, 0.78, 0.40], [0.78, 0.60, 0.28]];
         debris.burst(

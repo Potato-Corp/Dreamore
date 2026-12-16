@@ -136,6 +136,14 @@ impl Fishing {
     fn water(&self) -> f32 {
         if self.level > 0.0 { self.level } else { WATER_Y }
     }
+
+    /// Насколько вода пруда сейчас выше спокойного уровня (накат); у моря поплавок качается сам.
+    fn lift(&self, s: &crate::water::WaterSettings, time: &Time) -> f32 {
+        if (self.water() - WATER_Y).abs() < 0.01 || matches!(self.phase, Phase::Flying | Phase::Caught) {
+            return 0.0;
+        }
+        crate::water::pond_lift(s, self.bobber.xz(), time.elapsed_secs_wrapped())
+    }
 }
 
 /// Пробная поклёвка ещё видна (поплавок дёргается).
@@ -882,6 +890,7 @@ fn draw_line(
     cfg: Res<FishingConfig>,
     rod: Res<RodTip>,
     line_mat: Res<LineMat>,
+    water: Res<crate::water::WaterSettings>,
     mut mats: ResMut<Assets<StandardMaterial>>,
     camera: Query<&GlobalTransform, With<PlayerCamera>>,
     mut bobber: Query<(&mut Transform, &mut Visibility), (With<Bobber>, Without<LineSeg>)>,
@@ -900,7 +909,7 @@ fn draw_line(
         return;
     }
     let t = time.elapsed_secs();
-    let mut p = f.bobber;
+    let mut p = f.bobber + Vec3::Y * f.lift(&water, &time);
     match f.phase {
         Phase::Waiting if f.nibble < NIBBLE_SECS => {
             p.y -= (f.nibble / NIBBLE_SECS * std::f32::consts::PI).sin() * 0.07;
@@ -962,6 +971,7 @@ fn draw_ring(
     time: Res<Time>,
     f: Res<Fishing>,
     mats: Res<RingMats>,
+    water: Res<crate::water::WaterSettings>,
     mut ring: Query<(&mut Transform, &mut Visibility, &mut MeshMaterial3d<StandardMaterial>), With<BobberRing>>,
 ) {
     let Ok((mut tf, mut vis, mut mat)) = ring.single_mut() else {
@@ -980,7 +990,7 @@ fn draw_ring(
     }
     let k = (t * if bite { 3.0 } else { 0.8 }).fract();
     let r = if bite { 0.25 + k * 0.6 } else { 0.2 + k * 0.35 };
-    *tf = Transform::from_translation(Vec3::new(f.bobber.x, f.water() + 0.02, f.bobber.z))
+    *tf = Transform::from_translation(Vec3::new(f.bobber.x, f.water() + f.lift(&water, &time) + 0.02, f.bobber.z))
         .with_rotation(Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2))
         .with_scale(Vec3::new(r, r, 1.0));
 }

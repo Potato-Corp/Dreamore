@@ -222,7 +222,7 @@ fn strike(
     mut commands: Commands,
     time: Res<Time>,
     mut strikes: MessageReader<Strike>,
-    camera: Query<&GlobalTransform, With<PlayerCamera>>,
+    (camera, reeds): (Query<&GlobalTransform, With<PlayerCamera>>, Query<&crate::world::brooks::Reeds>),
     player: Query<&Transform, (With<Player>, Without<Solid>)>,
     mut solids: Query<
         (Entity, &mut Solid, &mut Transform, Option<&mut Marked>, Option<&Mesh3d>, Option<&mut Pieces>, Has<crate::nature::OreOutcrop>, Has<crate::nature::BerryBush>),
@@ -304,16 +304,21 @@ fn strike(
         });
 
         // Коса косит траву только там, куда смотришь (луч взгляда упёрся в землю рядом),
-        // меч — так же, если не попал во что-то. Смотришь вверх — ничего не косится.
+        // меч и топор — так же, если не попали во что-то. Смотришь вверх — ничего не косится.
         // В шахте и в стволе лифта травы нет (там любая точка ниже рельефа).
         let underground = origin.y < crate::camp::mine::MINE_TOP
             || crate::camp::layout::in_shaft(origin.x, origin.z) && origin.y < terrain::surface_y(origin.x, origin.z);
         let mow = match s.tool {
             _ if underground => None,
-            Tool::Scythe => Some(1.2),
-            Tool::Sword if !matches!(hit, Some(Hit::Solid(..))) => Some(0.7),
+            Tool::Scythe => Some(crate::nature::SCYTHE_CUT),
+            Tool::Sword | Tool::Axe if !matches!(hit, Some(Hit::Solid(..))) => Some(0.7),
             _ => None,
         };
+        // Камыш стоит стеной над водой: коса достаёт его и взглядом в стебли, а не только под ноги.
+        let reed = (mow.is_some() && s.tool == Tool::Scythe)
+            .then(|| crate::world::brooks::reed_ray(reeds.iter().flat_map(|r| r.spots.iter().copied()), origin, dir, MOW_REACH))
+            .flatten();
+        let mow_at = reed.or_else(|| ground_point(origin, dir, MOW_REACH)).filter(|_| mow.is_some());
         // Что задели (для хитстопа модуля анимаций): камень, дерево, земля, трава.
         {
             use crate::viewmodel::viewmodel_anim::Material as M;
@@ -326,7 +331,7 @@ fn strike(
                 Some(Hit::Ground(_)) if mow.is_some() => Some(M::Grass),
                 Some(Hit::Ground(q)) if q.y < crate::camp::mine::MINE_TOP => Some(M::Rock),
                 Some(Hit::Ground(_)) => Some(M::Dirt),
-                None if mow.is_some() && ground_point(origin, dir, MOW_REACH).is_some() => Some(M::Grass),
+                None if mow_at.is_some() => Some(M::Grass),
                 None => None,
             };
             if let Some(m) = m {
@@ -335,7 +340,7 @@ fn strike(
         }
         let mut wear = false;
         if let Some(r) = mow
-            && let Some(at) = ground_point(origin, dir, MOW_REACH)
+            && let Some(at) = mow_at
             && at.xz().distance(ptf.translation.xz()) < MOW_REACH
         {
             cut.write(CutGrass {
@@ -344,7 +349,7 @@ fn strike(
                 from: at + Vec3::Y * 0.3,
                 extra,
             });
-            // Коса тупится только о траву, меч — нет.
+            // Коса тупится только о траву, меч и топор — нет.
             wear = s.tool == Tool::Scythe;
         }
         // Попали во что-то — толчок камеры (по воздуху не трясёт).

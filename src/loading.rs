@@ -7,16 +7,20 @@
 //! - экран держится, пока сохранение не применено и все чанки вокруг игрока (или камеры меню)
 //!   ближе `READY_DIST` не встали на место, но не меньше `MIN_SHOW`;
 //! - затемнение плавно уходит (`FADE_OUT`).
+//! Темнеет и светлеет экран пикселями, как при появлении в мире (`death_system::dissolve_alpha`), а поверх
+//! лежит экран терминала с тем же зерном, только синий (`term_fx`, правка 2026-12-16).
 //! Создание мира идёт через терминал (`death_system`), здесь его нет.
 //! Время — настоящее (`Time<Real>`): пауза и подвисания на него не влияют.
 
+use crate::death_system::{DISSOLVE, WAKE_BLACK, dissolve_alpha, pixel_image};
 use crate::player::Player;
 use crate::save::{Busy, Command, PendingLoad};
 use crate::style::Fonts;
 use bevy::prelude::*;
 
-const FADE_IN: f32 = 0.22;
-const FADE_OUT: f32 = 0.45;
+const FADE_IN: f32 = 0.55;
+/// Как у появления в мире.
+const FADE_OUT: f32 = WAKE_BLACK;
 /// Не короче (иначе мелькнёт).
 const MIN_SHOW: f32 = 0.5;
 /// Не дольше: если что-то не грузится, всё равно открыть мир.
@@ -24,6 +28,9 @@ const MAX_WAIT: f32 = 20.0;
 /// Сколько метров вокруг должно быть построено.
 const READY_DIST: f32 = 140.0;
 const BG: Color = Color::srgb(0.01, 0.03, 0.09);
+/// Свет синего экрана: им окрашены зерно и блик стекла.
+pub const GLOW: Color = Color::srgb(0.30, 0.55, 1.0);
+const INK: Color = Color::srgb(0.72, 0.85, 1.0);
 /// Над интерфейсом и паузой, под терминалом смерти (10 000).
 const Z: i32 = 9_000;
 
@@ -74,8 +81,8 @@ impl Loading {
         true
     }
 
-    /// Непрозрачность затемнения сейчас.
-    fn alpha(&self) -> f32 {
+    /// Насколько экран закрыт (0..1).
+    pub fn alpha(&self) -> f32 {
         let smooth = |x: f32| {
             let x = x.clamp(0.0, 1.0);
             x * x * (3.0 - 2.0 * x)
@@ -84,7 +91,8 @@ impl Loading {
             Phase::Off => 0.0,
             Phase::In => smooth(self.t / FADE_IN),
             Phase::Wait => 1.0,
-            Phase::Out => 1.0 - smooth(self.t / FADE_OUT),
+            // Та же кривая, что у пробуждения (`black_alpha`).
+            Phase::Out => (1.0 - (self.t / FADE_OUT).clamp(0.0, 1.0)).powi(2),
         }
     }
 
@@ -149,17 +157,23 @@ fn draw(
     mut commands: Commands,
     loading: Res<Loading>,
     fonts: Res<Fonts>,
-    mut root: Query<(Entity, &mut BackgroundColor), With<LoadingRoot>>,
+    mut images: ResMut<Assets<Image>>,
+    root: Query<(Entity, &ImageNode), With<LoadingRoot>>,
     mut text: Query<(&mut Text, &mut TextColor), With<LoadingText>>,
+    mut drawn: Local<f32>,
 ) {
-    let a = loading.alpha();
     if !loading.active() {
         for (e, _) in &root {
             commands.entity(e).despawn();
         }
         return;
     }
-    let Ok((_, mut bg)) = root.single_mut() else {
+    let k = loading.alpha();
+    let Ok((_, node)) = root.single() else {
+        let [r, g, b, _] = BG.to_srgba().to_u8_array();
+        let mut img = pixel_image(DISSOLVE.0, DISSOLVE.1, [r, g, b, 0].repeat((DISSOLVE.0 * DISSOLVE.1) as usize));
+        cover(&mut img, k);
+        *drawn = k;
         commands
             .spawn((
                 LoadingRoot,
@@ -171,20 +185,37 @@ fn draw(
                     align_items: AlignItems::Center,
                     ..default()
                 },
-                BackgroundColor(BG.with_alpha(a)),
+                ImageNode { image: images.add(img), image_mode: NodeImageMode::Stretch, ..default() },
                 GlobalZIndex(Z),
             ))
             .with_children(|r| {
-                r.spawn((LoadingText, Text::new(loading.label), fonts.text(44.0), TextColor(Color::WHITE.with_alpha(a))));
+                r.spawn((LoadingText, Text::new(loading.label), fonts.text(44.0), TextColor(INK.with_alpha(0.0))));
             });
         return;
     };
-    bg.set_if_neq(BackgroundColor(BG.with_alpha(a)));
+    if *drawn != k {
+        *drawn = k;
+        if let Some(mut img) = images.get_mut(&node.image) {
+            cover(&mut img, k);
+        }
+    }
+    // Надпись появляется, когда середина уже закрыта, и уходит первой: середина открывается раньше краёв.
+    let a = ((k - 0.75) / 0.25).clamp(0.0, 1.0);
     for (mut t, mut c) in &mut text {
         if t.0 != loading.label {
             t.0 = loading.label.into();
         }
-        c.set_if_neq(TextColor(Color::WHITE.with_alpha(a)));
+        c.set_if_neq(TextColor(INK.with_alpha(a)));
+    }
+}
+
+/// Прозрачность клеток экрана, закрытого на `k`.
+fn cover(img: &mut Image, k: f32) {
+    if let Some(data) = img.data.as_mut() {
+        for (i, c) in data.chunks_exact_mut(4).enumerate() {
+            let i = i as u32;
+            c[3] = (dissolve_alpha(i % DISSOLVE.0, i / DISSOLVE.0, k) * 255.0) as u8;
+        }
     }
 }
 

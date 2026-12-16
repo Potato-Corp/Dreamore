@@ -34,6 +34,14 @@ fn lum(c: vec3<f32>) -> f32 {
     return dot(c, vec3<f32>(0.299, 0.587, 0.114));
 }
 
+// Лёгкая цветокоррекция: тени холоднее, свет теплее. Яркость и насыщенность почти не меняются:
+// цвета зон и темнота шахт — решения пользователя.
+fn grade(c: vec3<f32>) -> vec3<f32> {
+    let l = lum(c);
+    let tone = mix(vec3<f32>(0.94, 0.98, 1.10), vec3<f32>(1.035, 1.005, 0.95), smoothstep(0.02, 0.55, l));
+    return c * tone * (0.97 + 0.06 * smoothstep(0.05, 0.6, l));
+}
+
 fn at(p: vec2<i32>, size: vec2<i32>) -> vec3<f32> {
     let q = clamp(p, vec2<i32>(0, 0), size - vec2<i32>(1, 1));
     return textureLoad(screen, q, 0).rgb;
@@ -49,7 +57,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     // Альфа 0.9..1 — дальняя листва (foliage.wesl): чем дальше, тем слабее фильтр.
     let k = select(params.x * clamp((raw.a - 0.9) * 10.0, 0.0, 1.0), 0.0, raw.a < 0.89);
     if (k <= 0.0) {
-        return vec4<f32>(dithered(c, p), 1.0);
+        return vec4<f32>(dithered(grade(c), p), 1.0);
     }
     // Яркость в «восприятии» (корень), чтобы тёмные места тоже давали контур.
     let l = sqrt(lum(c));
@@ -72,6 +80,6 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let levels = params.z;
     let g = pow(max(c, vec3<f32>(0.0)), vec3<f32>(1.0 / 2.2));
     let q = floor(g * levels + bayer(p)) / levels;
-    c = pow(mix(g, q, k), vec3<f32>(2.2));
+    c = grade(pow(mix(g, q, k), vec3<f32>(2.2)));
     return vec4<f32>(dithered(c, p), 1.0);
 }

@@ -165,6 +165,7 @@ struct Spark(u32);
 
 /// Кнопка закрытия окна.
 #[derive(Component)]
+#[require(crate::cursor::Clickable)]
 pub struct CloseButton;
 
 pub struct UiSkinPlugin;

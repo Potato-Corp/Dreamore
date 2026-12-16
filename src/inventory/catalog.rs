@@ -17,10 +17,12 @@ pub(crate) struct CatalogPanel;
 struct CatalogList;
 
 #[derive(Component)]
+#[require(crate::cursor::Clickable)]
 struct CatalogSlot(Stack);
 
 /// Вкладка каталога (номер в `TABS`).
 #[derive(Component)]
+#[require(crate::cursor::Clickable)]
 struct CatalogTab(usize);
 
 #[derive(Component)]
@@ -31,7 +33,7 @@ struct CatalogTitle;
 struct Tab(usize);
 
 /// Вкладки: название и предмет на иконке.
-const TABS: [(&str, Item); 10] = [
+const TABS: [(&str, Item); 11] = [
     ("Все предметы", Item::Chest),
     ("Инструменты", Item::Pickaxe),
     ("Блоки", Item::Brick),
@@ -42,7 +44,11 @@ const TABS: [(&str, Item); 10] = [
     ("Минералы", Item::IronIngot),
     ("Ресурсы", Item::Wood),
     ("Артефакты", Item::Noob),
+    ("Облучатель и заклятия", Item::Irradiator),
 ];
+
+/// Вкладка «Облучатель и заклятия»: всё, что выходит из Облучателя (сюда же потом заклятия).
+const RESULTS: usize = 10;
 
 /// Вкладка предмета (1..): по типу из карточки.
 fn tab_of(item: Item) -> usize {
@@ -60,6 +66,9 @@ fn tab_of(item: Item) -> usize {
     if matches!(item, Item::Record(_)) {
         return 9;
     }
+    if matches!(item, Item::Element(_) | Item::Slag) {
+        return RESULTS;
+    }
     match item.kind().0 {
         "Инструмент" => 1,
         "Блок" => 2,
@@ -69,6 +78,23 @@ fn tab_of(item: Item) -> usize {
         "Минерал" => 7,
         "Артефакт" => 9,
         _ => 8,
+    }
+}
+
+/// Минералы по виду иконки (правка 2026-12-16): руды, дальше слитки (1), кристаллы на камне, жеоды,
+/// гладкие камни, остальное. Внутри группы — порядок `Mineral::ALL`.
+fn mineral_group(item: Item) -> u8 {
+    use crate::camp::ore::Mineral as M;
+    match item {
+        Item::IronIngot | Item::GoldIngot => 1,
+        Item::Ore(m) => match m {
+            M::Coal | M::Iron | M::Gold | M::Silver | M::Lead => 0,
+            M::Amethyst | M::Crocoite | M::Dioptase | M::Celestite => 3,
+            M::Opal | M::BlackOpal | M::Labradorite | M::RainbowObsidian | M::Uvarovite | M::Charoite | M::Moldavite | M::TigersEye | M::Malachite => 4,
+            M::Torbernite | M::Scheelite | M::WatermelonTourmaline | M::Benitoite | M::Painite | M::OpticalCalcite | M::Bismuth | M::DesertRose | M::Amber => 5,
+            _ => 2,
+        },
+        _ => 6,
     }
 }
 
@@ -88,11 +114,13 @@ fn entries() -> Vec<Stack> {
             v.push(Stack::new(item, 1));
         }
     }
-    // Слитки — сразу после последней руды.
-    let ingots: Vec<Stack> = v.iter().filter(|s| matches!(s.item, Item::IronIngot | Item::GoldIngot)).copied().collect();
-    v.retain(|s| !matches!(s.item, Item::IronIngot | Item::GoldIngot));
-    let at = v.iter().rposition(|s| matches!(s.item, Item::Ore(_))).map_or(v.len(), |i| i + 1);
-    v.splice(at..at, ingots);
+    let at = v.iter().position(|s| matches!(s.item, Item::Ore(_))).unwrap_or(v.len());
+    let (mut minerals, rest): (Vec<Stack>, Vec<Stack>) = v[..].iter().partition(|s| mineral_group(s.item) < 6);
+    minerals.sort_by_key(|s| mineral_group(s.item));
+    // Слитки стояли раньше руд: место вставки — без них.
+    let at = at - v[..at].iter().filter(|s| mineral_group(s.item) < 6).count();
+    let mut v = rest;
+    v.splice(at..at, minerals);
     v
 }
 
@@ -413,6 +441,16 @@ mod tests {
         assert!(cur.is_none() && inv.slots.iter().flatten().any(|s| s.item == Item::Pickaxe));
         // Все предметы попадают в каталог, и у каждого есть иконка в общем списке.
         assert!(Item::all().len() > 100);
+    }
+
+    #[test]
+    fn minerals_go_ores_ingots_crystals_geodes() {
+        let groups: Vec<u8> = entries().iter().map(|s| mineral_group(s.item)).filter(|g| *g < 6).collect();
+        assert_eq!(groups.len(), crate::camp::ore::Mineral::ALL.len() + 2);
+        assert!(groups.is_sorted());
+        assert_eq!(tab_of(Item::Slag), RESULTS);
+        assert_eq!(tab_of(Item::Element(1)), RESULTS);
+        assert_eq!(TABS.len(), RESULTS + 1);
     }
 
     #[test]

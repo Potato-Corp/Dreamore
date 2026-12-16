@@ -23,7 +23,7 @@ use bevy::prelude::*;
 /// Зерно тестового мира (случайное зерно в него не попадёт: `random_seed` даёт другие).
 pub const TEST_SEED: u32 = 0x7E57_0B1D;
 /// Номер сборки тестового мира: поднять — мир пересоздастся у пользователя.
-pub const VERSION: u32 = 10;
+pub const VERSION: u32 = 12;
 /// Id папки сохранения.
 pub const SAVE_ID: &str = "test";
 /// Высота платформы (море на 14,6 — его нет нигде).
@@ -91,7 +91,10 @@ fn stations() -> Vec<(Item, f32, f32, f32)> {
         Item::Torch,
         Item::Support,
     ];
-    row.iter().enumerate().map(|(i, it)| (*it, 10.0 + i as f32 * 4.0, 14.0, std::f32::consts::PI)).collect()
+    row.iter().enumerate().map(|(i, it)| (*it, 10.0 + i as f32 * 4.0, 14.0, std::f32::consts::PI))
+        // v11 (Prerelease 5): верстаки у факела и костра — видна тень от огня.
+        .chain([(Item::Workbench, 47.5, 14.4, 0.0), (Item::Workbench, 27.6, 14.5, 0.6), (Item::Workbench, 24.6, 13.2, 1.9)])
+        .collect()
 }
 
 /// Что положить в сундук с новинками.
@@ -148,7 +151,7 @@ pub struct TestWorldPlugin;
 
 impl Plugin for TestWorldPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, (furnish, minerals));
+        app.add_systems(Update, (furnish, minerals).run_if(crate::save::world_ready));
     }
 }
 

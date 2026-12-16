@@ -206,7 +206,7 @@ impl Material for WaterMaterial {
 }
 
 #[derive(Component)]
-struct ReflectionCamera;
+pub struct ReflectionCamera;
 
 #[derive(Resource)]
 pub struct WaterHandle(Handle<WaterMaterial>);
@@ -420,6 +420,12 @@ fn surface_lift(s: &WaterSettings, p: Vec2, depth: f32, t: f32) -> f32 {
     let along = (p.x * 0.07 + p.y * 0.05).sin() * 1.5;
     let swash = s.swash_height * shore * (0.5 + 0.5 * (t * tau / s.swash_period - depth * 3.0 + along).sin());
     waves * s.wave_height * smoothstep(0.0, 1.5, depth) + (breathe + swash).max(-0.6 * depth)
+}
+
+/// Накат в пруду и речке: то же, что `pond_lift` в water.wesl (менять вместе).
+pub fn pond_lift(s: &WaterSettings, p: Vec2, t: f32) -> f32 {
+    let a = t * std::f32::consts::TAU / s.swash_period + p.x * 0.10 + p.y * 0.07;
+    0.085 * a.sin() + 0.03 * (a * 2.0 + 0.9).sin()
 }
 
 /// Уровень спокойной воды над точкой: море или воздушный карман в подводных туннелях.
@@ -734,6 +740,7 @@ fn update_material(
     } else {
         (state.moon_dir, 0.25 * state.stars)
     };
+    let intensity = intensity * state.light().1 * (1.0 - 0.6 * state.overcast);
     let mut list = [Vec4::ZERO; MAX_RIPPLES];
     for (slot, (at, age, strength)) in list.iter_mut().zip(&ripples.list) {
         *slot = Vec4::new(at.x, at.y, *age, *strength);

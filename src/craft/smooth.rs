@@ -5,7 +5,7 @@
 //! стойки клетки) совпадают со старыми кубиковыми моделями: столкновения и свет не меняются.
 //! Модели в руке и значки остаются из кубиков (`craft/models.rs`, `camp/models.rs`).
 
-use crate::structures::geo::{Geo, Rgb, shade};
+use crate::structures::geo::{Dice, Geo, Rgb, mix, shade};
 use bevy::prelude::*;
 use std::f32::consts::{PI, TAU};
 
@@ -230,6 +230,188 @@ pub fn cage() -> Mesh {
     g.blob(lever + Vec3::new(0.0, 0.80, 0.0), Vec3::splat(0.055), [0.85, 0.18, 0.14], 0.0, 0);
     g.blob(lever, Vec3::new(0.07, 0.03, 0.07), iron_l, 0.0, 0);
     g.build()
+}
+
+/// Отсекает от выпуклого тела (грани — многоугольники) всё за плоскостью `n·p = d`, срез закрывает.
+fn cut(faces: &mut Vec<Vec<Vec3>>, n: Vec3, d: f32) {
+    let mut cap: Vec<Vec3> = Vec::new();
+    for f in faces.iter_mut() {
+        let mut out = Vec::with_capacity(f.len() + 1);
+        for i in 0..f.len() {
+            let (a, b) = (f[i], f[(i + 1) % f.len()]);
+            let (da, db) = (n.dot(a) - d, n.dot(b) - d);
+            if da <= 0.0 {
+                out.push(a);
+            }
+            if (da < 0.0 && db > 0.0) || (da > 0.0 && db < 0.0) {
+                let p = a.lerp(b, da / (da - db));
+                out.push(p);
+                if !cap.iter().any(|q| q.distance_squared(p) < 1e-8) {
+                    cap.push(p);
+                }
+            }
+        }
+        *f = out;
+    }
+    faces.retain(|f| f.len() >= 3);
+    if cap.len() >= 3 {
+        let mid = cap.iter().copied().sum::<Vec3>() / cap.len() as f32;
+        let u = (cap[0] - mid).normalize_or(n.any_orthonormal_vector());
+        let v = n.cross(u);
+        let turn = |p: &Vec3| (*p - mid).dot(v).atan2((*p - mid).dot(u));
+        cap.sort_by(|a, b| turn(a).total_cmp(&turn(b)));
+        faces.push(cap);
+    }
+}
+
+/// Острый камень: брусок с полуразмерами `half`, у которого сколоты углы и рёбра. Грани плоские.
+fn stone(g: &mut Geo, d: &mut Dice, c: Vec3, half: Vec3, col: Rgb) {
+    let v = |x: f32, y: f32, z: f32| Vec3::new(x, y, z) * half;
+    let mut faces: Vec<Vec<Vec3>> = vec![
+        vec![v(1., -1., -1.), v(1., 1., -1.), v(1., 1., 1.), v(1., -1., 1.)],
+        vec![v(-1., -1., -1.), v(-1., -1., 1.), v(-1., 1., 1.), v(-1., 1., -1.)],
+        vec![v(-1., 1., -1.), v(-1., 1., 1.), v(1., 1., 1.), v(1., 1., -1.)],
+        vec![v(-1., -1., -1.), v(1., -1., -1.), v(1., -1., 1.), v(-1., -1., 1.)],
+        vec![v(-1., -1., 1.), v(1., -1., 1.), v(1., 1., 1.), v(-1., 1., 1.)],
+        vec![v(-1., -1., -1.), v(-1., 1., -1.), v(1., 1., -1.), v(1., -1., -1.)],
+    ];
+    let m = half.min_element();
+    let sign = |b: bool| if b { 1.0 } else { -1.0 };
+    // Углы сколоты по-разному: у одних чуть, у других на треть камня.
+    for i in 0..8 {
+        let s = Vec3::new(sign(i & 1 == 0), sign(i & 2 == 0), sign(i & 4 == 0));
+        let n = (s * Vec3::new(d.range(0.4, 1.0), d.range(0.4, 1.0), d.range(0.4, 1.0))).normalize();
+        cut(&mut faces, n, n.dot(s * half) - m * d.range(0.15, 0.7));
+    }
+    // Два скола по рёбрам и лёгкий перекос больших граней.
+    for _ in 0..2 {
+        let s = Vec3::new(sign(d.next() < 0.5), sign(d.next() < 0.5), 0.0);
+        let n = (s + Vec3::Z * d.range(-0.4, 0.4)).normalize();
+        cut(&mut faces, n, n.dot(s * half) - m * d.range(0.1, 0.45));
+    }
+    for s in [Vec3::Z, Vec3::NEG_Z, Vec3::Y] {
+        let n = (s + Vec3::new(d.range(-0.14, 0.14), d.range(-0.14, 0.14), d.range(-0.14, 0.14))).normalize();
+        cut(&mut faces, n, (s * half).dot(n) - m * 0.02);
+    }
+    for f in &faces {
+        let mid = f.iter().copied().sum::<Vec3>() / f.len() as f32;
+        let n: Vec3 = (0..f.len()).map(|i| (f[i] - mid).cross(f[(i + 1) % f.len()] - mid)).sum();
+        let n = if n.dot(mid) < 0.0 { -n } else { n }.normalize_or(Vec3::Y);
+        // Каждая грань своей светлоты: сколы видно и в тени.
+        let k = 0.90 + 0.16 * n.y + d.range(-0.06, 0.06);
+        let pts: Vec<Vec3> = f.iter().map(|p| *p + c).collect();
+        g.fan(&pts, n, shade(col, k));
+    }
+}
+
+/// Печь в мире: размеры и топка кубиковой (`models::furnace`), но сложена из острых камней рядами.
+pub fn furnace() -> Mesh {
+    use super::models::{CELL, FURNACE, MOUTH_DEPTH, MOUTH_X, MOUTH_Y};
+    let mut g = Geo::default();
+    g.kind = Some(0);
+    let mut d = Dice::new(1607);
+    let (hx, hz, top) = (FURNACE.x as f32 * CELL / 2.0, FURNACE.z as f32 * CELL / 2.0, FURNACE.y as f32 * CELL);
+    // Топка: окно по x (mx), по y (y0..y1), задняя стенка на zb.
+    let mx = (MOUTH_X.1 + 1 - MOUTH_X.0) as f32 * CELL / 2.0;
+    let (y0, y1) = (MOUTH_Y.0 as f32 * CELL, (MOUTH_Y.1 + 1) as f32 * CELL);
+    let zb = hz - MOUTH_DEPTH as f32 * CELL;
+    let color = |d: &mut Dice| -> Rgb {
+        let (b, w) = (d.range(0.50, 0.68), d.range(-0.03, 0.03));
+        [b + w, b, b - w + 0.02]
+    };
+    // Раствор между камнями: тёмное тело чуть глубже кладки, с вырезом под топку.
+    let (mortar, soot) = ([0.24, 0.23, 0.25], [0.15, 0.135, 0.13]);
+    let (ix, iz) = (hx - 0.07, hz - 0.07);
+    for (lo, hi, c) in [
+        (Vec3::new(-ix, 0.0, -iz), Vec3::new(ix, top - 0.06, zb - 0.03), mortar),
+        (Vec3::new(-ix, 0.0, zb - 0.04), Vec3::new(-mx, top - 0.06, iz), soot),
+        (Vec3::new(mx, 0.0, zb - 0.04), Vec3::new(ix, top - 0.06, iz), soot),
+        (Vec3::new(-mx - 0.01, 0.0, zb - 0.04), Vec3::new(mx + 0.01, y0, iz), soot),
+        (Vec3::new(-mx - 0.01, y1, zb - 0.04), Vec3::new(mx + 0.01, top - 0.06, iz), soot),
+        (Vec3::new(-mx - 0.01, y0 - 0.01, zb - 0.04), Vec3::new(mx + 0.01, y1 + 0.01, zb), soot),
+    ] {
+        g.rbox_ex((lo + hi) / 2.0, (hi - lo) / 2.0, 0.004, |_, _| c, 0.0, None);
+    }
+    // Угли на полу топки.
+    for k in 0..14 {
+        let p = Vec3::new(d.range(-mx + 0.04, mx - 0.04), y0 + 0.01, d.range(zb + 0.05, hz - 0.1));
+        let hot = mix([0.50, 0.11, 0.04], [1.0, 0.42, 0.10], d.next());
+        let h = Vec3::new(d.range(0.02, 0.04), 0.02, d.range(0.02, 0.04));
+        stone(&mut g, &mut d, p, h, if k % 4 == 0 { [0.16, 0.13, 0.12] } else { hot });
+    }
+    // Ряды: их границы совпадают с топкой, чтобы окно было ровным.
+    let rows = [0.0, y0 * 0.52, y0, (y0 + y1) / 2.0, y1, y1 + (top - y1) * 0.48, top];
+    for side in 0..4 {
+        let rot = Transform::from_rotation(Quat::from_rotation_y(side as f32 * std::f32::consts::FRAC_PI_2));
+        let (deep, wide) = if side % 2 == 0 { (hz, hx) } else { (hx, hz - 0.05) };
+        for r in 0..rows.len() - 1 {
+            let (lo, hi) = (rows[r], rows[r + 1]);
+            let window = side == 0 && (r == 2 || r == 3);
+            // Над топкой и под ней лежит один длинный камень.
+            let lintel = side == 0 && (r == 1 || r == 4);
+            let edges = if window {
+                [-wide, -mx, mx, wide]
+            } else if lintel {
+                [-wide, -mx - d.range(0.05, 0.10), mx + d.range(0.05, 0.10), wide]
+            } else {
+                let shift = if r % 2 == 0 { 0.16 } else { -0.16 };
+                [-wide, wide * (-0.33 + shift + d.range(-0.08, 0.08)), wide * (0.33 + shift + d.range(-0.08, 0.08)), wide]
+            };
+            for (i, w) in edges.windows(2).enumerate() {
+                if window && i == 1 {
+                    continue;
+                }
+                let t = d.range(0.09, 0.12);
+                let c = Vec3::new((w[0] + w[1]) / 2.0, (lo + hi) / 2.0, deep - t + d.range(-0.005, 0.035));
+                let half = Vec3::new((w[1] - w[0]) / 2.0 - 0.006, (hi - lo) / 2.0 - 0.006, t);
+                let col = color(&mut d);
+                g.at(rot, |g| stone(g, &mut d, c, half, col));
+            }
+        }
+    }
+    // Верх: плоские плиты вразнобой.
+    let step = Vec3::new(hx * 2.0 / 3.0, 0.0, hz * 2.0 / 3.0);
+    for k in 0..9 {
+        let c = Vec3::new(((k % 3) as f32 - 1.0) * step.x + d.range(-0.015, 0.015), top - 0.05 + d.range(-0.01, 0.025), ((k / 3) as f32 - 1.0) * step.z);
+        let col = color(&mut d);
+        stone(&mut g, &mut d, c, Vec3::new(step.x / 2.0 - 0.004, 0.06, step.z / 2.0 - 0.004), shade(col, 1.08));
+    }
+    g.build()
+}
+
+/// Живой огонь в топке, кадр из `FIRE_FRAMES`: языки вразнобой, выше топки не поднимаются.
+pub fn furnace_fire(frame: usize) -> Mesh {
+    use super::models::{CELL, FURNACE, MOUTH_DEPTH, MOUTH_Y};
+    let mut g = Geo::default();
+    let z = FURNACE.z as f32 * CELL / 2.0 - MOUTH_DEPTH as f32 * CELL * 0.6;
+    let y = MOUTH_Y.0 as f32 * CELL + 0.01;
+    for (x, dz, w, h, shift) in [(0.0, 0.0, 0.085, 0.30, 0), (-0.11, 0.03, 0.06, 0.20, 5), (0.115, 0.02, 0.055, 0.17, 10), (0.05, 0.07, 0.04, 0.12, 13)] {
+        crate::camp::smooth::fire_into(&mut g, frame + shift, Vec3::new(x, y, z + dz), w, h);
+    }
+    crate::camp::smooth::solid(g.build())
+}
+
+#[cfg(test)]
+mod furnace_tests {
+    use super::*;
+
+    #[test]
+    fn furnace_keeps_its_size_and_an_open_mouth() {
+        use crate::craft::models::{CELL, FURNACE, chamber_local};
+        let pts = |m: &Mesh| -> Vec<Vec3> {
+            let Some(bevy::mesh::VertexAttributeValues::Float32x3(p)) = m.attribute(Mesh::ATTRIBUTE_POSITION) else { panic!() };
+            p.iter().map(|p| Vec3::from_array(*p)).collect()
+        };
+        let p = pts(&furnace());
+        let half = FURNACE.as_vec3() * CELL / 2.0;
+        assert!(p.iter().all(|p| p.is_finite() && p.x.abs() < half.x + 0.05 && p.z.abs() < half.z + 0.05 && p.y < half.y * 2.0 + 0.05));
+        // В середине топки пусто, огонь внутри неё.
+        let c = chamber_local();
+        assert!(!p.iter().any(|p| (*p - c).abs().cmplt(Vec3::new(0.15, 0.08, 0.1)).all()));
+        for f in 0..crate::camp::smooth::FIRE_FRAMES {
+            assert!(pts(&furnace_fire(f)).iter().all(|p| p.is_finite() && p.x.abs() < 0.24 && p.y < 1.02), "{f}");
+        }
+    }
 }
 
 #[cfg(test)]

@@ -30,6 +30,7 @@ pub mod lamp_swing;
 pub mod light_sources;
 pub mod offhand;
 pub mod torch;
+pub mod zoom;
 
 use bevy::prelude::*;
 
@@ -37,6 +38,6 @@ pub struct QolPlugin;
 
 impl Plugin for QolPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((light_sources::LightSourcesPlugin, torch::TorchPlugin, campfire::CampfirePlugin, fuel::FuelPlugin, offhand::OffhandPlugin, auto_replace::AutoReplacePlugin, chest_buttons::ChestButtonsPlugin, birds::BirdsPlugin, held_light::HeldLightPlugin, lamp_swing::LampSwingPlugin));
+        app.add_plugins((light_sources::LightSourcesPlugin, torch::TorchPlugin, campfire::CampfirePlugin, fuel::FuelPlugin, offhand::OffhandPlugin, auto_replace::AutoReplacePlugin, chest_buttons::ChestButtonsPlugin, birds::BirdsPlugin, held_light::HeldLightPlugin, lamp_swing::LampSwingPlugin, zoom::ZoomPlugin));
     }
 }

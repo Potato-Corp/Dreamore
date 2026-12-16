@@ -133,7 +133,10 @@ pub const RUG: (Rgb, Rgb) = ([0.62, 0.17, 0.16], [0.93, 0.78, 0.50]);
 pub const WHITE_FABRIC: Rgb = [0.98, 0.90, 0.76];
 pub const WHITE_QUARTZ: Rgb = [0.99, 0.92, 0.80];
 
-/// Цвет по номеру: белый, чёрный, серый, красный, зелёный, оранжевый, жёлтый, синий, розовый.
+/// Коричневый краситель из камыша.
+pub const BROWN: Rgb = [0.45, 0.27, 0.14];
+
+/// Цвет по номеру: белый, чёрный, серый, красный, зелёный, оранжевый, жёлтый, синий, розовый, коричневый.
 fn color(k: usize, white: Rgb) -> Rgb {
     [
         white,
@@ -145,12 +148,13 @@ fn color(k: usize, white: Rgb) -> Rgb {
         [0.95, 0.78, 0.22],
         [0.27, 0.42, 0.84],
         [0.92, 0.56, 0.72],
+        BROWN,
     ][k]
 }
 
 pub fn look(block: Block) -> Option<Look> {
     use super::blocks::{MAPLE_PLANKS, PALM_PLANKS};
-    const POUFS: [Block; 9] = [
+    const POUFS: [Block; 10] = [
         Block::Pouf,
         Block::PoufBlack,
         Block::PoufGrey,
@@ -160,8 +164,9 @@ pub fn look(block: Block) -> Option<Look> {
         Block::PoufYellow,
         Block::PoufBlue,
         Block::PoufPink,
+        Block::PoufBrown,
     ];
-    const TUMBAS: [Block; 9] = [
+    const TUMBAS: [Block; 10] = [
         Block::Tumba,
         Block::TumbaBlack,
         Block::TumbaGrey,
@@ -171,6 +176,7 @@ pub fn look(block: Block) -> Option<Look> {
         Block::TumbaYellow,
         Block::TumbaBlue,
         Block::TumbaPink,
+        Block::TumbaBrown,
     ];
     if let Some(k) = POUFS.iter().position(|b| *b == block) {
         return Some(Look::Pouf(color(k, WHITE_FABRIC)));

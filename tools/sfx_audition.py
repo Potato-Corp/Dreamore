@@ -287,8 +287,45 @@ def round3():
     page(meta, list(NEW3))
 
 
+# Четвёртый круг (Update 5, группа D, 2026-12-16): «звуки Кевина, сундука и т. д. ужасны» и новые звуки.
+NEW4 = {
+    "kevin_burrow": ("Кевин зарывается в песок", ["sand slide", "digging sand fast", "sand pouring heavy", "gravel slide", "burrowing earth", "sand whoosh"], 0.5, 12.0, 2.0, ("glass",), True),
+    "chest_open": ("Открыть сундук", ["wooden chest open", "treasure chest", "wooden box open", "old wooden lid", "chest latch"], 0.2, 5.0, 1.1, ("drawer plastic",), False),
+    "craft": ("Крафт на верстаке", ["hammer wood", "wood tap", "woodworking hammer", "wood knock", "craft item"], 0.05, 4.0, 0.5, ("door",), False),
+    "door_open": ("Открыть дверь", ["wooden door open", "door creak open short", "cabin door open", "old door open"], 0.2, 4.0, 1.0, ("car",), False),
+    "door_close": ("Закрыть дверь", ["wooden door close", "door shut wood", "cabin door close"], 0.2, 3.0, 0.8, ("car",), False),
+    "trapdoor": ("Люк", ["wooden hatch", "trapdoor", "wooden lid close", "heavy wood plank drop"], 0.2, 4.0, 1.0, ("car",), False),
+    "lamp_push": ("Качнулся фонарь", ["lantern", "small chain rattle", "chain swing", "metal squeak swing", "bucket handle"], 0.1, 4.0, 0.8, ("wd-40", "flashlight", "clic", "door"), False),
+    "snail_squish": ("Улитка", ["squish", "slime", "wet squelch", "mud squish"], 0.05, 2.0, 0.5, (), False),
+    "anvil_work": ("НОВЫЙ: работа на наковальне", ["anvil hit", "blacksmith hammer", "anvil hammer", "hammer on metal", "forge hammer"], 0.1, 8.0, 1.2, ("church", "bell"), False),
+    "anvil_place": ("НОВЫЙ: поставить наковальню", ["heavy metal drop", "heavy metal thud", "anvil drop", "iron weight drop", "metal object ground"], 0.1, 4.0, 1.2, ("car",), False),
+    "hay_break": ("НОВЫЙ: разобрать сено", ["hay bale", "dry grass rustle", "dry leaves rustle", "grass cut", "rustling straw", "brushing dry grass"], 0.2, 8.0, 0.9, ("drink", "slurp", "cup", "bubbl", "suck", "heyy", "salto", "golpe", "iron"), False),
+    "barrel_open": ("НОВЫЙ: открыть или разбить бочку", ["wooden barrel", "barrel lid", "wooden lid open", "wood box lid", "wooden crate open", "cork barrel"], 0.1, 5.0, 1.1, ("gun", "spaceship", "knife", "piano", "destory"), False),
+}
+
+
+def round4(only=()):
+    """Собрать страницу и поставить новым звукам первые два варианта, пока пользователь не выбрал."""
+    meta_path = os.path.join(DIR, "meta.json")
+    meta = json.load(open(meta_path, encoding="utf-8"))
+    os.makedirs(os.path.join(DIR, "old"), exist_ok=True)
+    have = sorted(f for f in os.listdir(OUT) if f.endswith(".ogg"))
+    for f in have:
+        shutil.copy(os.path.join(OUT, f), os.path.join(DIR, "old", f))
+    for name, (title, queries, lo, hi, cut, skip, loops) in ((k, v) for k, v in NEW4.items() if not only or k in only):
+        base = tuple(w for w in SKIP if w not in ("loop", "ambience")) if loops else SKIP
+        old = [f"old/{f}" for f in have if f.startswith(name + "_") and f[len(name) + 1:-4].isdigit()]
+        meta[name] = {"title": title, "old": old, "rows": search_rows(name, queries, lo, hi, cut, 12, skip, base)}
+        print(name, len(meta[name]["rows"]), "|", "; ".join(r["name"][:34] for r in meta[name]["rows"]))
+    json.dump(meta, open(meta_path, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    page(meta, list(NEW4))
+
+
 if __name__ == "__main__":
     args = sys.argv[1:]
+    if args[:1] == ["--round4"]:
+        round4(args[1:])
+        sys.exit()
     if args == ["--round3"]:
         round3()
     elif args == ["--round2"]:

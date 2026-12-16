@@ -18,7 +18,7 @@ use bevy::mesh::MeshVertexBufferLayoutRef;
 use bevy::pbr::{MaterialPipeline, MaterialPipelineKey};
 use bevy::prelude::*;
 use bevy::render::render_resource::{
-    AsBindGroup, CompareFunction, Extent3d, RenderPipelineDescriptor, SpecializedMeshPipelineError, TextureDimension, TextureFormat,
+    AsBindGroup, Extent3d, RenderPipelineDescriptor, SpecializedMeshPipelineError, TextureDimension, TextureFormat,
 };
 use bevy::shader::ShaderRef;
 use bevy::ui::RelativeCursorPosition;
@@ -34,6 +34,11 @@ const BLACK_SECS: f32 = 0.6;
 const BOOT: f32 = 0.4;
 /// Голод и удушье: экран гаснет столько, потом всё как обычно (время идёт от минуса к нулю).
 const FADE: f32 = 0.8;
+/// Утонул: тело ещё несёт вверх, экран гаснет дольше (Update 5, этап 5).
+const FLOAT_FADE: f32 = 2.4;
+/// Камера утонувшего: куда запрокидывается и кренится к концу, рад.
+const FLOAT_PITCH: f32 = 0.5;
+const FLOAT_ROLL: f32 = 0.16;
 /// За сколько опускается рука, пока экран гаснет.
 const LOWER: f32 = 0.3;
 /// Одна строка терминала.
@@ -42,7 +47,7 @@ const LINE: f32 = 1.6;
 const HOLD: f32 = 0.6;
 const FLASH: f32 = 0.12;
 const WAKE: f32 = 1.6;
-const WAKE_BLACK: f32 = 1.2;
+pub(crate) const WAKE_BLACK: f32 = 1.2;
 // Появление в мире (Prerelease Part 2, этап 5): камера поднимается снизу за `WAKE`, потом
 // выезжает хотбар, потом поднимается рука. Время — от вспышки (возрождение, новый мир)
 // или от конца экрана загрузки (вход в сохранённый мир, `arrive_from_load`).
@@ -70,7 +75,7 @@ const WAKE_DROP: f32 = -0.35;
 const HUNGER_MIN: f32 = 0.5;
 
 // Цвета.
-const BRIGHT: Color = Color::srgb(0.2, 1.0, 0.4); // #33FF66: вспышка и маяк
+pub(crate) const BRIGHT: Color = Color::srgb(0.2, 1.0, 0.4); // #33FF66: вспышка и маяк
 pub(crate) const GREEN: Color = Color::srgb(41.0 / 255.0, 204.0 / 255.0, 82.0 / 255.0); // #29CC52: терминал
 const BLACK: Color = Color::srgb(5.0 / 255.0, 8.0 / 255.0, 5.0 / 255.0); // #050805
 
@@ -93,9 +98,6 @@ const CELL_H: f32 = 0.75;
 const CELL_GAP: f32 = 0.05;
 const CELLS: usize = 10;
 const CELL_EMPTY_ALPHA: f32 = 0.18;
-const SCAN_ALPHA: f32 = 0.06;
-/// Цвет полосы развёртки (чёрная на почти чёрном не видна).
-const SCAN_RGB: [u8; 3] = [60, 110, 75];
 /// Мерцание текста: ± доля прозрачности и период смены.
 /// Мерцание текста как у старого монитора: дрожь яркости на FLICKER, шаг FLICKER_SECS,
 /// иногда короткий провал до FLICKER_DIP (с шансом FLICKER_DIP_CHANCE на шаг).
@@ -103,24 +105,7 @@ const FLICKER: f32 = 0.12;
 const FLICKER_SECS: f32 = 0.045;
 const FLICKER_DIP: f32 = 0.45;
 const FLICKER_DIP_CHANCE: f32 = 0.05;
-
-// Зерно («снег» как в тёмной комнате).
-const GRAIN_FRAMES: usize = 6;
-const GRAIN_W: u32 = 320;
-const GRAIN_H: u32 = 180;
-const GRAIN_ALPHA: f32 = 0.05;
-const GRAIN_ALPHA_MAX: f32 = 0.08;
-const GRAIN_SWAP: f32 = 0.07;
-const GRAIN_BREATH: f32 = 0.25;
-const GRAIN_BREATH_SECS: f32 = 5.0;
-/// Сдвиг картинки при смене, до стольких точек.
-const GRAIN_SHIFT: u64 = 12;
-/// Доли светлых и тёмных крупинок, остальное прозрачно.
-const GRAIN_LIGHT: f32 = 0.35;
-const GRAIN_DARK: f32 = 0.2;
-/// Яркость светлых крупинок: от и разброс (0..255). Ярче — заметнее.
-const GRAIN_LIGHT_MIN: u8 = 45;
-const GRAIN_LIGHT_SPREAD: u8 = 55;
+// Зерно, полосы развёртки, размытие и свечение экрана — в `term_fx` (шейдер term_screen.wesl).
 
 // Вопрос REVIVE?... (Y/N).
 const PROMPT_FADE: f32 = 0.25;
@@ -133,6 +118,9 @@ const HOVER_SCALE: f32 = 1.35;
 const HOVER_SECS: f32 = 0.12;
 /// Поля для клика вокруг буквы, в долях высоты строки.
 const HIT_PAD: f32 = 0.6;
+/// Пробел по бокам букв, `( Y / N )`, в долях размера текста: поле узла, а не знак — пробел в конце
+/// строки разметка отбрасывает.
+const LETTER_GAP: f32 = 0.8;
 
 // Удар камеры при падении с уроном.
 const IMPACT_GAIN: f32 = 3.0;
@@ -181,6 +169,7 @@ pub enum DeathPhase {
 
 /// Ответ на REVIVE?
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+#[require(crate::cursor::Clickable)]
 enum Answer {
     Yes,
     No,
@@ -296,13 +285,13 @@ fn flash_alpha(t: f32) -> f32 {
     if x > FLASH * 6.0 { 0.0 } else { (-x / FLASH).exp() * (1.0 - x / (FLASH * 6.0)) }
 }
 
-/// Импакт-кадр смерти от обвала: чёрное → на миг белое → снова чёрное (задание Prerelease Patch).
+/// Импакт-кадр смерти от обвала и падения: чёрное → на миг белое → снова чёрное (задание Prerelease Patch).
 const IMPACT_AT: f32 = 0.08;
 const IMPACT_WHITE: f32 = 0.09;
 
-/// Белый кадр поверх чёрного: только обвал, только настоящая смерть (не создание мира).
+/// Белый кадр поверх чёрного: только обвал и падение, только настоящая смерть (не создание мира).
 fn impact_white(t: f32, cause: DeathCause, boot: bool) -> bool {
-    cause == DeathCause::Rockfall && !boot && (IMPACT_AT..IMPACT_AT + IMPACT_WHITE).contains(&t)
+    matches!(cause, DeathCause::Rockfall | DeathCause::Fall) && !boot && (IMPACT_AT..IMPACT_AT + IMPACT_WHITE).contains(&t)
 }
 
 /// Рука: 1 — на месте, 0 — внизу и спрятана.
@@ -316,12 +305,6 @@ fn raise_at(t: f32) -> f32 {
 /// Подъём камеры при входе в сохранённый мир — та же кривая, что у пробуждения.
 fn arrive_offset(since: f32) -> (f32, f32) {
     camera_offset(FLASH_AT + since)
-}
-
-/// Прозрачность зерна: `u` — секунды с начала терминала.
-fn grain_alpha(u: f32) -> f32 {
-    let breath = 1.0 + GRAIN_BREATH * (u / GRAIN_BREATH_SECS * std::f32::consts::TAU).sin();
-    (GRAIN_ALPHA * breath).min(GRAIN_ALPHA_MAX) * (u / BOOT).clamp(0.0, 1.0)
 }
 
 /// Неровная загрузка строки: сглаженный ход и ступеньки разной длины; только растёт, 0..1.
@@ -377,6 +360,12 @@ pub struct DeathState {
     arrive: Option<f32>,
     /// Камеру поднимает само появление (вход в сохранённый мир), а не пробуждение.
     arrive_cam: bool,
+    /// Точная причина и место для подписи в углу терминала (`death_info`).
+    pub hit: Option<DamageCause>,
+    /// За сколько гаснет экран при постепенной смерти.
+    fade: f32,
+    /// Утонул: где были глаза, где они сейчас (тело всплывает), скорость.
+    afloat: Option<(Vec3, Vec3, Vec3)>,
 }
 
 impl DeathState {
@@ -447,6 +436,11 @@ impl DeathState {
         self.hide_hud()
     }
 
+    /// Секунды с начала терминала, пока он на экране (`term_fx`).
+    pub fn terminal_secs(&self) -> Option<f32> {
+        matches!(self.phase, DeathPhase::Terminal | DeathPhase::Prompt).then(|| self.t - TERMINAL_AT + self.prompt)
+    }
+
     /// Мышь свободна: ждём ответа.
     fn asking(&self) -> bool {
         self.phase == DeathPhase::Prompt
@@ -454,7 +448,14 @@ impl DeathState {
 
     /// Время для картинки: пока ждём ответа, вспышка ещё не началась.
     fn view_t(&self) -> f32 {
-        if self.asking() { FLASH_AT - 1e-3 } else { self.t }
+        if self.asking() {
+            FLASH_AT - 1e-3
+        } else if self.t < 0.0 {
+            // Гаснет за `fade`, а не за `FADE`: картинка та же, только медленнее.
+            self.t / self.fade.max(FADE) * FADE
+        } else {
+            self.t
+        }
     }
 
     /// Рука: 1 — на месте, 0 — спрятана (`hands::animate`).
@@ -475,6 +476,8 @@ impl DeathState {
         self.arrive = None;
         self.arrive_cam = false;
         self.t = if cause.gradual() { -FADE } else { 0.0 };
+        self.fade = FADE;
+        self.afloat = None;
         self.ticked = false;
         self.boot = false;
         self.edge = 0.0;
@@ -484,6 +487,25 @@ impl DeathState {
         self.cause = cause;
         self.death_pos = self.last_valid;
         true
+    }
+
+    /// Умер под водой: тело всплывает, экран гаснет дольше. `eye` — где глаза.
+    fn float(&mut self, eye: Vec3) {
+        if self.phase == DeathPhase::Black && self.t < 0.0 {
+            self.fade = FLOAT_FADE;
+            self.t = -FLOAT_FADE;
+            self.afloat = Some((eye, eye, Vec3::ZERO));
+        }
+    }
+
+    /// Добавка камеры утонувшего: (подъём, тангаж, крен). Дальше экран чёрный.
+    fn float_offset(&self) -> (f32, f32, f32) {
+        let Some((from, at, _)) = self.afloat.filter(|_| self.t < 0.0) else {
+            return (0.0, 0.0, 0.0);
+        };
+        let x = (1.0 + self.t / self.fade.max(FADE)).clamp(0.0, 1.0);
+        let k = x * x * (3.0 - 2.0 * x);
+        (at.y - from.y, FLOAT_PITCH * k, FLOAT_ROLL * k)
     }
 
     /// Шаг времени. На вопросе останавливается, пока не выбран ответ.
@@ -623,7 +645,7 @@ impl Plugin for DeathPlugin {
                 (
                     (abort, commands_in, trigger, on_died, drive, hush_sync).chain().after(SurvivalSystems),
                     (impact, camera).chain().in_set(CameraOffsets).after(PlayerSystems::Camera),
-                    (layers, terminal, edge_flash, letters, free_cursor).chain(),
+                    (layers, dissolve, terminal, edge_flash, letters, free_cursor).chain(),
                     (waypoint_sync, waypoint_beam, waypoint_mark, temp_beams).chain(),
                 )
                     .chain(),
@@ -668,6 +690,11 @@ fn trigger(
     }
     let cause = last.0.map_or(DeathCause::Entity, DeathCause::from_damage);
     if st.begin(cause) {
+        let eye = p + Vec3::Y * crate::player::EYE;
+        if cause == DeathCause::Drowning && crate::water::depth_at(eye) > 0.3 {
+            st.float(eye);
+        }
+        st.hit = last.0;
         info!("смерть: {cause:?} в {:.1?}", st.death_pos);
         spots.0 = Some(DeathWaypoint { pos: st.death_pos, color: vibrant(time_seed()) });
         died.write(PlayerDied { position: st.death_pos, cause });
@@ -813,7 +840,15 @@ fn drive(
             spots.clear();
             cmd.0 = Some(crate::save::Command::ToTitle);
         }
-        None => st.advance(time.delta_secs().min(0.1)),
+        None => {
+            let dt = time.delta_secs().min(0.1);
+            if st.t < 0.0
+                && let Some((_, at, vel)) = st.afloat.as_mut()
+            {
+                crate::item_physics::body_rises(at, vel, 0.25, dt);
+            }
+            st.advance(dt);
+        }
     }
 }
 
@@ -974,13 +1009,14 @@ fn impact(
         (true, _) => (0.0, 0.0),
         (false, _) => camera_offset(st.view_t()),
     };
+    let (float_y, float_pitch, float_roll) = st.float_offset();
     let (pos, rot) = fx.offset();
     // Настройка тряски гасит и толчок падения.
     let (pos, rot) = (pos * scale, rot * scale);
     // Общая тряска (гул Кевина и удары) складывается с толчком падения.
     let (spos, srot) = shake.offset();
     let (pos, rot) = (pos + spos, rot + srot);
-    offset.set_if_neq(DeathCameraOffset { pos: pos + Vec3::Y * (wake_y + extra.y), pitch: rot.x + wake_pitch + extra.pitch, yaw: rot.y, roll: rot.z });
+    offset.set_if_neq(DeathCameraOffset { pos: pos + Vec3::Y * (wake_y + float_y + extra.y), pitch: rot.x + wake_pitch + float_pitch + extra.pitch, yaw: rot.y, roll: rot.z + float_roll });
 }
 
 /// `camera_feel` каждый кадр пишет камеру целиком, поэтому добавка не копится.
@@ -1092,8 +1128,16 @@ fn full() -> Node {
 
 fn spawn_layers(mut commands: Commands, mut images: ResMut<Assets<Image>>, mut fonts: ResMut<Assets<Font>>) {
     commands.insert_resource(TermFont(fonts.add(Font::from_bytes(FONT.to_vec()))));
-    commands.insert_resource(GrainImages((0..GRAIN_FRAMES).map(|i| images.add(grain_image(i as u64 + 1))).collect()));
     commands.spawn((EdgeFlash, full(), ImageNode { image: images.add(edge_image()), color: Color::NONE, image_mode: NodeImageMode::Stretch, ..default() }, GlobalZIndex(Z_TOP + 3), Pickable::IGNORE, Visibility::Hidden));
+    let dark = [5u8, 8, 5, 0].repeat((DISSOLVE.0 * DISSOLVE.1) as usize);
+    commands.spawn((
+        Dissolve,
+        full(),
+        ImageNode { image: images.add(pixel_image(DISSOLVE.0, DISSOLVE.1, dark)), image_mode: NodeImageMode::Stretch, ..default() },
+        GlobalZIndex(Layer::Black.z(false)),
+        Pickable::IGNORE,
+        Visibility::Hidden,
+    ));
     for l in [Layer::Black, Layer::Flash] {
         commands.spawn((
             l,
@@ -1157,36 +1201,14 @@ fn xorshift(s: &mut u64) -> u64 {
     *s
 }
 
-/// Картинки зерна: готовятся один раз при запуске.
-#[derive(Resource)]
-struct GrainImages(Vec<Handle<Image>>);
-
 #[derive(Resource)]
 pub(crate) struct TermFont(pub Handle<Font>);
 
-fn pixel_image(w: u32, h: u32, data: Vec<u8>) -> Image {
+pub(crate) fn pixel_image(w: u32, h: u32, data: Vec<u8>) -> Image {
     let size = Extent3d { width: w, height: h, depth_or_array_layers: 1 };
     let mut img = Image::new(size, TextureDimension::D2, data, TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::default());
     img.sampler = bevy::image::ImageSampler::nearest();
     img
-}
-
-/// Шум по одному пикселю: светлые серо-зелёные и тёмные крупинки.
-fn grain_image(seed: u64) -> Image {
-    let mut s = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
-    let mut data = Vec::with_capacity((GRAIN_W * GRAIN_H * 4) as usize);
-    for _ in 0..GRAIN_W * GRAIN_H {
-        let r = (xorshift(&mut s) >> 40) as f32 / (1u64 << 24) as f32;
-        let v = GRAIN_LIGHT_MIN + (xorshift(&mut s) >> 40) as u8 % GRAIN_LIGHT_SPREAD;
-        data.extend_from_slice(&if r < GRAIN_LIGHT {
-            [v, v + 20, v + 4, 255]
-        } else if r < GRAIN_LIGHT + GRAIN_DARK {
-            [0, 2, 0, 255]
-        } else {
-            [0; 4]
-        });
-    }
-    pixel_image(GRAIN_W, GRAIN_H, data)
 }
 
 fn layers(
@@ -1202,6 +1224,8 @@ fn layers(
             *z = want_z;
         }
         let (color, a) = match l {
+            // Постепенная смерть и пробуждение: экран закрывает `dissolve`.
+            Layer::Black if pixelated(st.view_t()) => (BLACK, 0.0),
             Layer::Black => (BLACK, black_alpha(st.view_t())),
             // В самом начале почти белая, гаснет в зелёный.
             Layer::Flash if impact_white(st.view_t(), st.cause, st.boot) => (Color::WHITE, 1.0),
@@ -1213,6 +1237,57 @@ fn layers(
         };
         vis.set_if_neq(if on && a > 0.0 { Visibility::Inherited } else { Visibility::Hidden });
         bg.set_if_neq(BackgroundColor(color.with_alpha(a)));
+    }
+}
+
+/// Чёрное уходит или приходит пикселями, а не ровно: постепенная смерть и пробуждение.
+fn pixelated(t: f32) -> bool {
+    t < 0.0 || t >= FLASH_AT
+}
+
+/// Экран постепенной смерти (голод, удушье): гаснет крупными квадратными пикселями от краёв к середине.
+/// Пробуждение — то же наоборот: мир собирается из пикселей от середины (Update 5, этап 7).
+#[derive(Component)]
+struct Dissolve;
+
+pub(crate) const DISSOLVE: (u32, u32) = (96, 54);
+
+/// Прозрачность клетки, когда экран погас на `k` (0..1).
+pub(crate) fn dissolve_alpha(x: u32, y: u32, k: f32) -> f32 {
+    let (w, h) = DISSOLVE;
+    let u = (x as f32 + 0.5) / w as f32 * 2.0 - 1.0;
+    let v = (y as f32 + 0.5) / h as f32 * 2.0 - 1.0;
+    let mut s = ((x as u64) << 32 | y as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+    xorshift(&mut s);
+    let noise = (xorshift(&mut s) >> 40) as f32 / (1u64 << 24) as f32;
+    // Когда клетке гаснуть: край раньше, середина позже, у каждой свой сдвиг.
+    let at = 0.62 * (1.0 - (u * u + v * v).sqrt().min(1.3) / 1.3) + 0.2 * noise;
+    let a = ((k - at) / 0.18).clamp(0.0, 1.0);
+    (a * 4.0).round() / 4.0
+}
+
+fn dissolve(
+    st: Res<DeathState>,
+    screen: Res<Screen>,
+    mut images: ResMut<Assets<Image>>,
+    mut q: Query<(&ImageNode, &mut Visibility, &mut GlobalZIndex), With<Dissolve>>,
+) {
+    let on = !st.alive() && pixelated(st.view_t()) && black_alpha(st.view_t()) > 0.0;
+    for (node, mut vis, mut z) in &mut q {
+        vis.set_if_neq(if on { Visibility::Inherited } else { Visibility::Hidden });
+        z.set_if_neq(GlobalZIndex(Layer::Black.z(*screen != Screen::Playing)));
+        if !on {
+            continue;
+        }
+        let k = black_alpha(st.view_t());
+        if let Some(mut img) = images.get_mut(&node.image)
+            && let Some(data) = img.data.as_mut()
+        {
+            for (i, c) in data.chunks_exact_mut(4).enumerate() {
+                let i = i as u32;
+                c[3] = (dissolve_alpha(i % DISSOLVE.0, i / DISSOLVE.0, k) * 255.0) as u8;
+            }
+        }
     }
 }
 
@@ -1249,11 +1324,9 @@ struct TermTail(u32);
 #[derive(Component)]
 struct TermBorder;
 
+/// Строка отчёта о смерти (`death_info`) в левом нижнем углу.
 #[derive(Component)]
-struct TermScan;
-
-#[derive(Component)]
-struct TermGrain;
+struct DeathInfo(usize);
 
 /// Строка вопроса: обычный текст вокруг букв.
 #[derive(Component)]
@@ -1289,15 +1362,9 @@ fn terminal_font(window_width: f32) -> f32 {
     FONT_SIZE.min((room / (LONGEST * GLYPH)).floor()).max(8.0)
 }
 
-fn spawn_terminal(commands: &mut Commands, images: &mut Assets<Image>, grain: &GrainImages, face: Handle<Font>, size: f32, labels: [&str; 3]) {
-    // Полосы развёртки: плитка 1x4, одна строка светлее фона.
-    let mut data = vec![0u8; 16];
-    data[12..15].copy_from_slice(&SCAN_RGB);
-    data[15] = 255;
-    let scan = images.add(pixel_image(1, 4, data));
-    let tf = TextFont { font: face.into(), font_size: size.into(), ..default() };
+fn spawn_terminal(commands: &mut Commands, face: Handle<Font>, size: f32, labels: [&str; 3], info: Option<Handle<Font>>) {
+    let tf = TextFont { font: face.clone().into(), font_size: size.into(), ..default() };
     let text = |s: String| (TermText, Text::new(s), tf.clone(), TextColor(GREEN));
-    let gap = -(GRAIN_SHIFT as f32);
     commands
         .spawn((Layer::Terminal, full(), BackgroundColor(BLACK), GlobalZIndex(Layer::Terminal.z(false)), Pickable::IGNORE, Visibility::Inherited))
         .with_children(|t| {
@@ -1352,7 +1419,7 @@ fn spawn_terminal(commands: &mut Commands, images: &mut Assets<Image>, grain: &G
                             LetterAnim::default(),
                             RelativeCursorPosition::default(),
                             UiTransform::default(),
-                            Node { padding: UiRect::all(Val::Px(pad)), margin: UiRect::all(Val::Px(-pad)), ..default() },
+                            Node { padding: UiRect::all(Val::Px(pad)), margin: UiRect::axes(Val::Px(LETTER_GAP * size - pad), Val::Px(-pad)), ..default() },
                         ))
                         .with_children(|l| {
                             l.spawn((Text::new(letter), tf.clone(), TextColor(GREEN.with_alpha(0.0))));
@@ -1361,22 +1428,9 @@ fn spawn_terminal(commands: &mut Commands, images: &mut Assets<Image>, grain: &G
                     }
                 });
             });
-            t.spawn((
-                TermScan,
-                full(),
-                ImageNode {
-                    image: scan,
-                    color: Color::NONE,
-                    image_mode: NodeImageMode::Tiled { tile_x: true, tile_y: true, stretch_value: 1.0 },
-                    ..default()
-                },
-            ));
-            // Зерно выходит за края, чтобы сдвиг не открывал их.
-            t.spawn((
-                TermGrain,
-                Node { position_type: PositionType::Absolute, left: Val::Px(gap), right: Val::Px(gap), top: Val::Px(gap), bottom: Val::Px(gap), ..default() },
-                ImageNode { image: grain.0[0].clone(), color: Color::NONE, image_mode: NodeImageMode::Stretch, ..default() },
-            ));
+            if let Some(font) = info {
+                spawn_info(t, font, size);
+            }
         });
 }
 
@@ -1385,17 +1439,16 @@ fn terminal(
     mut commands: Commands,
     st: Res<DeathState>,
     window: Query<&Window, With<PrimaryWindow>>,
-    mut images: ResMut<Assets<Image>>,
-    (grain, font): (Res<GrainImages>, Res<TermFont>),
+    font: Res<TermFont>,
+    mut fonts: ResMut<Assets<Font>>,
+    mut info_face: Local<Option<Handle<Font>>>,
     roots: Query<(Entity, &Layer)>,
     mut lines: Query<(&TermLine, &mut Visibility)>,
     mut borders: Query<&mut BorderColor, With<TermBorder>>,
-    mut scans: Query<&mut ImageNode, (With<TermScan>, Without<TermGrain>)>,
-    mut grains: Query<(&mut ImageNode, &mut UiTransform), With<TermGrain>>,
+    mut infos: Query<(&DeathInfo, &mut Text), Without<TermTail>>,
     mut cells: Query<(&TermCell, &mut BackgroundColor)>,
     mut tails: Query<(&TermTail, &mut Text)>,
     mut colors: Query<&mut TextColor, With<TermText>>,
-    mut swap: Local<(i64, u64)>,
 ) {
     let root = roots.iter().find(|(_, l)| **l == Layer::Terminal).map(|(e, _)| e);
     if !matches!(st.phase, DeathPhase::Terminal | DeathPhase::Prompt) {
@@ -1406,7 +1459,8 @@ fn terminal(
     }
     if root.is_none() {
         let width = window.single().map_or(1280.0, |w| w.width());
-        spawn_terminal(&mut commands, &mut images, &grain, font.0.clone(), terminal_font(width), labels(st.cause, st.boot));
+        let info = (!st.boot).then(|| info_face.get_or_insert_with(|| fonts.add(Font::from_bytes(INFO_FONT.to_vec()))).clone());
+        spawn_terminal(&mut commands, font.0.clone(), terminal_font(width), labels(st.cause, st.boot), info);
         return;
     }
     let u = st.t - TERMINAL_AT + st.prompt;
@@ -1414,26 +1468,14 @@ fn terminal(
     for mut b in &mut borders {
         b.set_if_neq(BorderColor::all(GREEN.with_alpha(BORDER_ALPHA * boot)));
     }
-    for mut s in &mut scans {
-        s.color = Color::WHITE.with_alpha(SCAN_ALPHA * boot);
-    }
-    // Зерно: раз в GRAIN_SWAP другая картинка и небольшой сдвиг.
-    let tick = (u / GRAIN_SWAP) as i64;
-    let next = swap.0 != tick;
-    for (mut img, mut tf) in &mut grains {
-        img.color = Color::WHITE.with_alpha(grain_alpha(u));
-        if next {
-            let (_, seed) = &mut *swap;
-            *seed |= 1;
-            let now = grain.0.iter().position(|h| *h == img.image).unwrap_or(0);
-            let step = 1 + (xorshift(seed) >> 20) as usize % (GRAIN_FRAMES - 1);
-            img.image = grain.0[(now + step) % GRAIN_FRAMES].clone();
-            let mut off = || ((xorshift(seed) >> 20) % (2 * GRAIN_SHIFT)) as f32 - GRAIN_SHIFT as f32;
-            tf.translation = Val2::px(off(), off());
+    let tint = GREEN.with_alpha(flicker(u));
+    let report = death_info(st.hit);
+    for (i, mut text) in &mut infos {
+        let want = typed(&report, i.0, u - INFO_AT);
+        if text.0 != want {
+            text.0 = want;
         }
     }
-    swap.0 = tick;
-    let tint = GREEN.with_alpha(flicker(u));
     for mut c in &mut colors {
         c.set_if_neq(TextColor(tint));
     }
@@ -1453,6 +1495,76 @@ fn terminal(
             text.0 = want;
         }
     }
+}
+
+/// Отчёт о смерти в левом нижнем углу: печатается по буквам после первой строки терминала.
+const INFO_AT: f32 = BOOT + 0.5;
+const INFO_CHARS_PER_SEC: f32 = 42.0;
+/// Размер в долях размера строк терминала.
+const INFO_SIZE: f32 = 0.34;
+const INFO_MIN_PX: f32 = 13.0;
+/// Свой шрифт отчёта — Monocraft (OFL, assets/fonts): уже и мельче, чем строки терминала.
+const INFO_FONT: &[u8] = include_bytes!("../assets/fonts/Monocraft.ttf");
+
+/// Причина смерти по последнему урону, сухо и технически (в чате — свои сообщения, `net::deaths`). Терминал TWILIGHT всегда пишет по-английски.
+fn cause_text(hit: Option<DamageCause>) -> &'static str {
+    match hit {
+        Some(DamageCause::Fall) => "fatal fall",
+        Some(DamageCause::CaveIn | DamageCause::RamFish | DamageCause::Kevin | DamageCause::Player) => "impact trauma",
+        Some(DamageCause::Suffocation | DamageCause::Sulfur) => "suffocation",
+        // Этой строки в списке пользователя нет: «unknown» при голоде путало бы.
+        Some(DamageCause::Starvation) => "starvation",
+        Some(DamageCause::Hamster | DamageCause::Bee | DamageCause::OneShot | DamageCause::Other) | None => "unknown",
+    }
+}
+
+fn death_info(hit: Option<DamageCause>) -> [String; 3] {
+    [
+        r"C:\Users\Brett\Twilight\audit".into(),
+        format!("death reason - {}", cause_text(hit)),
+        "initiating emergency protocol...".into(),
+    ]
+}
+
+/// Что уже напечатано в строке `i` через `t` секунд; у последней — мигающий курсор.
+fn typed(lines: &[String; 3], i: usize, t: f32) -> String {
+    let before: usize = lines[..i].iter().map(|l| l.len() + 10).sum();
+    let n = (t * INFO_CHARS_PER_SEC - before as f32).max(0.0) as usize;
+    let line = &lines[i];
+    let mut out = line[..n.min(line.len())].to_string();
+    let typing = n > 0 && n < line.len();
+    if typing || (i == 2 && n > 0 && (t * 1.8).fract() < 0.5) {
+        out.push('_');
+    }
+    out
+}
+
+fn spawn_info(t: &mut ChildSpawnerCommands, face: Handle<Font>, size: f32) {
+    let px = (size * INFO_SIZE).max(INFO_MIN_PX).round();
+    t.spawn((
+        Node {
+            position_type: PositionType::Absolute,
+            left: Val::Px(BORDER_INSET + BORDER_WIDTH + PADDING),
+            bottom: Val::Px(BORDER_INSET + BORDER_WIDTH + PADDING * 0.5),
+            flex_direction: FlexDirection::Column,
+            row_gap: Val::Px(px * 0.3),
+            ..default()
+        },
+        Pickable::IGNORE,
+    ))
+    .with_children(|b| {
+        for i in 0..3 {
+            b.spawn((
+                DeathInfo(i),
+                crate::lang::Verbatim,
+                Text::new(""),
+                TextFont { font: face.clone().into(), font_size: px.into(), ..default() },
+                TextColor(GREEN.with_alpha([0.55, 0.95, 0.7][i])),
+                // Высота строки не зависит от текста: соседи не прыгают при печати.
+                Node { height: Val::Px(px * 1.25), ..default() },
+            ));
+        }
+    });
 }
 
 /// Мерцание текста терминала (`u` — секунды с его начала): дрожь яркости каждый шаг,
@@ -1738,7 +1850,7 @@ impl Material for BeaconMaterial {
     fn enable_shadows() -> bool {
         false
     }
-    /// Без проверки глубины: виден сквозь всё.
+    /// Глубина проверяется как обычно: стены и земля луч закрывают (правка 2026-12-15).
     fn specialize(
         _pipeline: &MaterialPipeline,
         descriptor: &mut RenderPipelineDescriptor,
@@ -1746,10 +1858,6 @@ impl Material for BeaconMaterial {
         _key: MaterialPipelineKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
         descriptor.primitive.cull_mode = None;
-        if let Some(d) = descriptor.depth_stencil.as_mut() {
-            d.depth_compare = Some(CompareFunction::Always);
-            d.depth_write_enabled = Some(false);
-        }
         Ok(())
     }
 }
@@ -1974,7 +2082,8 @@ mod tests {
         assert!(impact_white(IMPACT_AT + 0.01, r, false), "потом белое");
         assert!(!impact_white(IMPACT_AT + IMPACT_WHITE + 0.01, r, false), "и снова чёрное");
         assert!(IMPACT_AT + IMPACT_WHITE < TERMINAL_AT, "до терминала");
-        assert!(!impact_white(IMPACT_AT + 0.01, DeathCause::Fall, false), "другие смерти без кадра");
+        assert!(impact_white(IMPACT_AT + 0.01, DeathCause::Fall, false), "падение — так же");
+        assert!(!impact_white(IMPACT_AT + 0.01, DeathCause::Hunger, false), "другие смерти без кадра");
         assert!(!impact_white(IMPACT_AT + 0.01, r, true), "не при создании мира");
     }
 
@@ -2109,6 +2218,39 @@ mod tests {
         assert!(last > 0.9);
         assert_eq!(black_alpha(0.0), 1.0);
         assert_eq!(black_alpha(died().view_t()), 1.0, "остальные — мгновенно");
+    }
+
+    #[test]
+    fn drowned_body_rises_while_the_screen_fades() {
+        let mut st = DeathState::default();
+        assert!(st.begin(DeathCause::Drowning));
+        st.float(Vec3::ZERO);
+        assert_eq!((st.t, st.phase), (-FLOAT_FADE, DeathPhase::Black));
+        assert_eq!(black_alpha(st.view_t()), 0.0);
+        assert_eq!(st.float_offset(), (0.0, 0.0, 0.0));
+        st.afloat.as_mut().unwrap().1.y = 1.0;
+        st.t = -0.1;
+        let (y, pitch, roll) = st.float_offset();
+        assert!(y == 1.0 && pitch > 0.4 && roll > 0.1);
+        assert!(black_alpha(st.view_t()) > 0.9);
+        // Экран чёрный — камера на месте, терминал идёт как обычно.
+        st.t = 0.0;
+        assert_eq!(st.float_offset(), (0.0, 0.0, 0.0));
+        // Мгновенная смерть не всплывает.
+        let mut st = DeathState::default();
+        st.begin(DeathCause::Kevin);
+        st.float(Vec3::ZERO);
+        assert!(st.afloat.is_none() && st.t == 0.0);
+    }
+
+    #[test]
+    fn screen_dissolves_from_the_edges() {
+        let (w, h) = DISSOLVE;
+        let sum = |k: f32| (0..w * h).map(|i| dissolve_alpha(i % w, i / w, k)).sum::<f32>() / (w * h) as f32;
+        assert_eq!(sum(0.0), 0.0);
+        assert_eq!(sum(1.0), 1.0, "к концу чёрное целиком");
+        assert!((1..10).all(|i| sum(i as f32 / 10.0) >= sum((i - 1) as f32 / 10.0)));
+        assert!(dissolve_alpha(0, 0, 0.45) == 1.0 && dissolve_alpha(w / 2, h / 2, 0.45) == 0.0);
     }
 
     #[test]
@@ -2297,12 +2439,6 @@ mod tests {
         let (bar, hand) = (seen.0.unwrap(), seen.1.unwrap());
         assert!(bar >= WAKE && hand > bar);
         assert_eq!((st.hotbar_raise(), st.viewmodel_raise()), (1.0, 1.0));
-    }
-
-    #[test]
-    fn grain_stays_barely_visible() {
-        assert_eq!(grain_alpha(0.0), 0.0);
-        assert!((0..600).all(|i| grain_alpha(i as f32 * 0.01) <= GRAIN_ALPHA_MAX));
     }
 
     #[test]

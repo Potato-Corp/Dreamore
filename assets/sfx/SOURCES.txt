@@ -1,3 +1,10 @@
+anvil_place_1.ogg	Heavy Metal Thud on Ground	7of9Designs	https://freesound.org/people/7of9Designs/sounds/640204/	CC0
+anvil_work_1.ogg	Blacksmith1.wav	EvilOldScratch	https://freesound.org/people/EvilOldScratch/sounds/667712/	CC0
+anvil_work_2.ogg	Anvil Hit 1	michorvath	https://freesound.org/people/michorvath/sounds/270589/	CC0
+anvil_work_3.ogg	Anvil Hit 2	michorvath	https://freesound.org/people/michorvath/sounds/270588/	CC0
+barrel_open_1.ogg	Crate Break 4.wav	kevinkace	https://freesound.org/people/kevinkace/sounds/66780/	CC0
+barrel_open_2.ogg	Crate Break 3.wav	kevinkace	https://freesound.org/people/kevinkace/sounds/66779/	CC0
+barrel_open_3.ogg	Crate Break 2.wav	kevinkace	https://freesound.org/people/kevinkace/sounds/66778/	CC0
 bee_buzz_1.ogg	bee beat.wav	zedkah	https://freesound.org/people/zedkah/sounds/134813/	CC0
 bee_buzz_2.ogg	Insects - Bee; Honeybee, Buzz, Close Perspective	TheKingOfGeeks360	https://freesound.org/people/TheKingOfGeeks360/sounds/846433/	CC0
 bee_sting_1.ogg	Sewing Stitching Fixing Quick	qubodup	https://freesound.org/people/qubodup/sounds/807958/	CC0
@@ -5,11 +12,10 @@ bee_sting_2.ogg	Sew Stitch Fix	qubodup	https://freesound.org/people/qubodup/soun
 birds_1.ogg	Bird 02.wav	LilMati	https://freesound.org/people/LilMati/sounds/519105/	CC0
 birds_2.ogg	seagull1.mp3	Joker313	https://freesound.org/people/Joker313/sounds/683400/	CC0
 cave_in_1.ogg	Explosion and Rubble/Debris	deleted_user_1887925	https://freesound.org/people/deleted_user_1887925/sounds/132929/	CC0
-chest_open_1.ogg	Wooden Creak	Mafon2	https://freesound.org/people/Mafon2/sounds/377552/	CC0
-chest_open_2.ogg	Wooden Chest Open.wav	The_Frisbee_of_Peace	https://freesound.org/people/The_Frisbee_of_Peace/sounds/573654/	CC0
-craft_1.ogg	Hit Wood	Abacagi	https://freesound.org/people/Abacagi/sounds/494476/	CC0
-craft_2.ogg	Hitting nails with Hammer.wav	aidansamuel	https://freesound.org/people/aidansamuel/sounds/540139/	CC0
-craft_3.ogg	wood hammer, gavel, knock, pound, jury, court.mp3	JohnsonBrandEditing	https://freesound.org/people/JohnsonBrandEditing/sounds/173941/	CC0
+chest_open_1.ogg	Open Chest	leongameryt	https://freesound.org/people/leongameryt/sounds/676426/	CC0
+craft_1.ogg	Hitting nails with Hammer.wav	aidansamuel	https://freesound.org/people/aidansamuel/sounds/540139/	CC0
+craft_2.ogg	wood hammer, gavel, knock, pound, jury, court.mp3	JohnsonBrandEditing	https://freesound.org/people/JohnsonBrandEditing/sounds/173941/	CC0
+craft_3.ogg	Wood Pat 05	chaosportal	https://freesound.org/people/chaosportal/sounds/137086/	CC0
 crystal_heavy_1.ogg	★ твой выбор, ниже: Glass Hit	Ryanz-Official	https://freesound.org/people/Ryanz-Official/sounds/639745/	CC0
 crystal_heavy_2.ogg	★ твой выбор, ниже: Glass Bottle Clink	twohoursago	https://freesound.org/people/twohoursago/sounds/135039/	CC0
 crystal_heavy_3.ogg	★ твой выбор как есть: Glass Hit	Ryanz-Official	https://freesound.org/people/Ryanz-Official/sounds/639745/	CC0
@@ -22,8 +28,8 @@ crystal_light_6.ogg	★ твой выбор как есть: Glass Bottle Clink	
 crystal_medium_1.ogg	★ твой выбор: Glass Clink1.m4a	RoyalRose	https://freesound.org/people/RoyalRose/sounds/560298/	CC0
 crystal_medium_2.ogg	★ твой выбор: Glass Bottle Clink	twohoursago	https://freesound.org/people/twohoursago/sounds/135039/	CC0
 door_close_1.ogg	door_close	wjtaylor	https://freesound.org/people/wjtaylor/sounds/266682/	CC0
-door_open_1.ogg	Door - Creak.wav	JarredGibb	https://freesound.org/people/JarredGibb/sounds/219499/	CC0
-door_open_2.ogg	Wooden Creak	Mafon2	https://freesound.org/people/Mafon2/sounds/377552/	CC0
+door_open_1.ogg	Wooden Creak	Mafon2	https://freesound.org/people/Mafon2/sounds/377552/	CC0
+door_open_2.ogg	Door Opening	Foxfire-	https://freesound.org/people/Foxfire-/sounds/702171/	CC0
 drop_1.ogg	splat03.wav	moshang	https://freesound.org/people/moshang/sounds/460867/	CC0
 eerie_1.ogg	Eerie distant rumbling sound from C64 TAP file	PrankheitenEberex	https://freesound.org/people/PrankheitenEberex/sounds/685294/	CC0
 eerie_2.ogg	MetalScrape4.wav	warrenXG	https://freesound.org/people/warrenXG/sounds/278132/	CC0
@@ -50,6 +56,8 @@ grass_4.ogg	bushmovement.wav	j1987	https://freesound.org/people/j1987/sounds/106
 gust_1.ogg	Whistling Wind.wav	Motion_S	https://freesound.org/people/Motion_S/sounds/218386/	CC0
 gust_2.ogg	wind_gust_short_sqeeeek.wav	sqeeeek	https://freesound.org/people/sqeeeek/sounds/381853/	CC0
 hatch_smoke_1.ogg	Steam/hiss	wubitog	https://freesound.org/people/wubitog/sounds/234782/	CC0
+hay_break_1.ogg	Harvest Sounds.wav	wobesound	https://freesound.org/people/wobesound/sounds/488378/	CC0
+hay_break_2.ogg	Crumple Dry Leaf 2	elliotlp	https://freesound.org/people/elliotlp/sounds/235754/	CC0
 hunger_1.ogg	stomach rumble_1	DieUntergang	https://freesound.org/people/DieUntergang/sounds/811612/	CC0
 hunger_2.ogg	stomach rumble_2	DieUntergang	https://freesound.org/people/DieUntergang/sounds/811613/	CC0
 hurt_1.ogg	Hit_Impact	gulfstreamav	https://freesound.org/people/gulfstreamav/sounds/842508/	CC0
@@ -60,8 +68,8 @@ jump_1.ogg	Human Impact on Ground	alegemaate	https://freesound.org/people/alegem
 jump_2.ogg	Jumping Human	elynch0901	https://freesound.org/people/elynch0901/sounds/464488/	CC0
 jump_3.ogg	Jacket/Cloth Rustle 5	brandondelehoy	https://freesound.org/people/brandondelehoy/sounds/494795/	CC0
 jump_4.ogg	Jacket/Cloth Rustle 1	brandondelehoy	https://freesound.org/people/brandondelehoy/sounds/494791/	CC0
-kevin_burrow_1.ogg	Digging in wet course sand (2)	f3bbbo	https://freesound.org/people/f3bbbo/sounds/651293/	CC0
-kevin_burrow_2.ogg	Dig wet sand-04.wav	RUncELL	https://freesound.org/people/RUncELL/sounds/349459/	CC0
+kevin_burrow_1.ogg	Human jumping down to gravel w/ impact	DeqstersLab	https://freesound.org/people/DeqstersLab/sounds/819656/	CC0
+kevin_burrow_2.ogg	Gravel.ogg	egomassive	https://freesound.org/people/egomassive/sounds/536760/	CC0
 lamp_push_1.ogg	Chains Rattling	evantheblonde	https://freesound.org/people/evantheblonde/sounds/368995/	CC0
 lamp_push_2.ogg	Chain rattling	georgesavic	https://freesound.org/people/georgesavic/sounds/593458/	CC0
 land_1.ogg	Human Impact on Ground	alegemaate	https://freesound.org/people/alegemaate/sounds/364690/	CC0
@@ -95,10 +103,11 @@ pickup_4.ogg	Item or Material Pickup Pop 2 of 3	el_boss	https://freesound.org/pe
 ram_thud_1.ogg	Body Hitting StageProcessed.wav	genel	https://freesound.org/people/genel/sounds/395025/	CC0
 ram_thud_2.ogg	PUNCH-BOXING-02.wav	newagesoup	https://freesound.org/people/newagesoup/sounds/348243/	CC0
 ram_thud_3.ogg	PUNCH-BOXING-03.wav	newagesoup	https://freesound.org/people/newagesoup/sounds/348242/	CC0
-record_start_1.ogg	NeedleDrop02.wav	transitking	https://freesound.org/people/transitking/sounds/59286/	CC0
-record_start_2.ogg	Record Player Needle is dropped & Vinyl crackling	Breviceps	https://freesound.org/people/Breviceps/sounds/556722/	CC0
-snail_squish_1.ogg	Soft plop	Dreamore	synthesized (Part 4.3)	CC0
-snail_squish_2.ogg	Soft plop	Dreamore	synthesized (Part 4.3)	CC0
+record_start_1.ogg	NeedleDrop02.wav + шорох tools/needle_gen.py	transitking	https://freesound.org/people/transitking/sounds/59286/	CC0
+record_start_2.ogg	Record Player Needle is dropped & Vinyl crackling + шорох tools/needle_gen.py	Breviceps	https://freesound.org/people/Breviceps/sounds/556722/	CC0
+snail_squish_1.ogg	Squelch_2.wav	deleted_user_2104797	https://freesound.org/people/deleted_user_2104797/sounds/148974/	CC0
+snail_squish_2.ogg	Gore Impact - "LOT OF HEART"	magnuswaker	https://freesound.org/people/magnuswaker/sounds/641046/	CC0
+snail_squish_3.ogg	Muddy Boots	Breviceps	https://freesound.org/people/Breviceps/sounds/447928/	CC0
 splash_1.ogg	Big Water Splash	qubodup	https://freesound.org/people/qubodup/sounds/442773/	CC0
 splash_2.ogg	Splash	swordofkings128	https://freesound.org/people/swordofkings128/sounds/398032/	CC0
 splash_3.ogg	Watersplash	Sheyvan	https://freesound.org/people/Sheyvan/sounds/469608/	CC0
@@ -107,7 +116,7 @@ splash_small_1.ogg	Splash	swordofkings128	https://freesound.org/people/swordofki
 splash_small_2.ogg	Object Drops In Water.wav	danhelbling	https://freesound.org/people/danhelbling/sounds/272392/	CC0
 splash_small_3.ogg	Water drop (splash)	bolkmar	https://freesound.org/people/bolkmar/sounds/451126/	CC0
 trapdoor_1.ogg	trap door open .wav	BehanSean	https://freesound.org/people/BehanSean/sounds/422434/	CC0
-trapdoor_2.ogg	The Big Squeak (4) Old Wooden Door	Fantozzi	https://freesound.org/people/Fantozzi/sounds/214870/	CC0
+trapdoor_2.ogg	Wooden Chest Lid Close.wav	The_Frisbee_of_Peace	https://freesound.org/people/The_Frisbee_of_Peace/sounds/573648/	CC0
 underwater_1.ogg	Underwater Ambience	Fission9	https://freesound.org/people/Fission9/sounds/504641/	CC0
 waves_1.ogg	Gentle Waves - Quiet Beach 2	amholma	https://freesound.org/people/amholma/sounds/376796/	CC0
 waves_2.ogg	Gentle Sea Birds Dawn.wav	jordir	https://freesound.org/people/jordir/sounds/360562/	CC0

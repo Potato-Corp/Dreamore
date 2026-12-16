@@ -510,7 +510,7 @@ fn area<'a>(nodes: impl Iterator<Item = Seen<'a>>) -> Option<Rect2> {
 fn draw(
     time: Res<Time>,
     tour: Res<Tour>,
-    ui: Res<InventoryUi>,
+    (ui, place): (Res<InventoryUi>, Res<crate::menu::Screen>),
     gauges: Query<Seen, With<crate::hud::HudGauge>>,
     money: Query<Seen, With<crate::shop::MoneyHud>>,
     minimap: Query<Seen, With<crate::map::MiniFrame>>,
@@ -527,7 +527,9 @@ fn draw(
 ) {
     let now = time.elapsed_secs();
     let Ok((screen, mut ov)) = overlay.single_mut() else { return };
-    ov.set_if_neq(if tour.on() { Visibility::Inherited } else { Visibility::Hidden });
+    // В главном меню карточка ждёт: тур продолжится в мире.
+    let menu = !in_game(&place) && *place != crate::menu::Screen::Pause;
+    ov.set_if_neq(if tour.on() && !menu { Visibility::Inherited } else { Visibility::Hidden });
     let screen = screen.size() * screen.inverse_scale_factor();
     let step = tour.step.map(|i| &STEPS[i]);
     let need_inv = step.is_some_and(|s| s.target.in_inventory() && !ui.open);

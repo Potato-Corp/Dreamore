@@ -114,7 +114,7 @@ impl DebrisAssets {
             for c in [[1.0, 0.96, 0.86], [1.0, 0.82, 0.52], [1.0, 0.62, 0.30]] {
                 self.sparks.push(mats.add(StandardMaterial {
                     base_color: Color::srgb(c[0], c[1], c[2]),
-                    unlit: true,
+                    unlit: true, alpha_mode: AlphaMode::Blend,
                     ..default()
                 }));
             }

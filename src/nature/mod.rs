@@ -542,7 +542,7 @@ impl Plugin for NaturePlugin {
             .add_message::<RegrowGrass>()
             .add_systems(Startup, spawn_nature)
             .init_resource::<RockModels>()
-            .add_systems(Update, (update_foliage, rebuild_grass, sync_pieces))
+            .add_systems(Update, (update_foliage, (rebuild_grass, crate::world::brooks::mow_reeds).chain(), sync_pieces))
             .add_plugins(flowers::FlowersPlugin);
     }
 }
@@ -1315,6 +1315,15 @@ pub(crate) struct GrassMeshes {
 #[derive(Resource, Default)]
 pub(crate) struct GrassCuts(pub(crate) HashMap<IVec2, Vec<Vec3>>);
 
+/// Радиус покоса косой. По нему же узнаётся, что круг сделала коса: только она срезает камыш
+/// (по сети идут те же круги, поэтому камыш пропадает у всех).
+pub const SCYTHE_CUT: f32 = 1.2;
+
+/// Срезает ли круг покоса камыш в точке `p`.
+pub(crate) fn cuts_reed(c: &Vec3, p: Vec2) -> bool {
+    (c.z - SCYTHE_CUT).abs() < 1e-3 && p.distance(c.xy()) < c.z
+}
+
 /// Скосить траву в круге. За срезанное приходит `Gain` с травой.
 #[derive(Message, Clone, Copy)]
 pub struct CutGrass {
@@ -1404,7 +1413,8 @@ pub(crate) fn grass_chunk(chunk: IVec2, cuts: &[Vec3]) -> GrassMeshes {
                 }
                 continue;
             }
-            if ground != Ground::Grass {
+            // Крутые склоны тоже зелёные (были лысыми); в обновлении шахт здесь будут скальные выступы.
+            if ground != Ground::Grass && !(ground == Ground::Cliff && terrain::natural_ground(nx, nz) == Ground::Grass) {
                 continue;
             }
             // Густой ковёр, местами реже; к песку трава редеет и у самой кромки почти пропадает.
@@ -1415,7 +1425,13 @@ pub(crate) fn grass_chunk(chunk: IVec2, cuts: &[Vec3]) -> GrassMeshes {
                 continue;
             }
             let color = terrain::grass_color(nx, nz);
-            models::grass_tuft(&mut b, Vec3::new(x, y, z) - center, &mut rng, color, 1.0);
+            // Янтарный Лес: свой вид травы; у края леса виды перемешаны.
+            let at = Vec3::new(x, y, z) - center;
+            if terrain::amber_weight(x, z) > 0.15 + 0.7 * cell_rng(cx * 64 + gx, cz * 64 + gz, 57).next() {
+                models::amber_tuft(&mut b, at, &mut rng, color);
+            } else {
+                models::grass_tuft(&mut b, at, &mut rng, color, 1.0);
+            }
             tufts += 1;
         }
     }
@@ -1520,7 +1536,8 @@ fn rebuild_grass(
     if cut_total > 0 {
         // Одна трава за три пучка, но хотя бы одна.
         gain.write(crate::inventory::Gain {
-            item: crate::inventory::Item::Fiber,
+            // В Янтарном Лесу трава своя.
+            item: if terrain::amber_weight(from.x, from.z) > 0.5 { crate::inventory::Item::AmberGrass } else { crate::inventory::Item::Fiber },
             count: cut_total.div_ceil(3) as u32 + extra,
             at: from,
             wear: 0,

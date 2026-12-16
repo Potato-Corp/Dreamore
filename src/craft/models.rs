@@ -18,9 +18,9 @@ pub const BENCH: IVec3 = IVec3::new(18, 12, 11);
 pub const ANVIL: IVec3 = IVec3::new(14, 11, 8);
 
 /// Топка: окно спереди (x, y) и глубина.
-const MOUTH_X: (i32, i32) = (5, 10);
-const MOUTH_Y: (i32, i32) = (7, 13);
-const MOUTH_DEPTH: i32 = 6;
+pub const MOUTH_X: (i32, i32) = (5, 10);
+pub const MOUTH_Y: (i32, i32) = (7, 13);
+pub const MOUTH_DEPTH: i32 = 6;
 
 fn hash(a: i32, b: i32, c: i32) -> u32 {
     let mut h = (a as u32).wrapping_mul(0x8da6_b343) ^ (b as u32).wrapping_mul(0xd816_3841) ^ (c as u32).wrapping_mul(0xcb1a_b31f);
@@ -311,33 +311,12 @@ pub fn placed(item: crate::inventory::Item) -> Mesh {
         _ => {}
     }
     // В мире — гладкие модели (п. 12 Prerelease Patch), кубики остаются для руки и значков.
-    // Печь — снова кубиковая (правки 2026-12-11: «верни предыдущую, где она была из кубиков»).
+    // Печь — те же размеры и вид, но из острых камней (правка 2026-12-15).
     match item {
-        crate::inventory::Item::Furnace => {
-            let mut m = Vox::default();
-            furnace(&mut m, IVec3::new(-FURNACE.x / 2, 0, -FURNACE.z / 2));
-            plain(build(&m, CELL, 0.06))
-        }
+        crate::inventory::Item::Furnace => super::smooth::furnace(),
         crate::inventory::Item::Anvil => super::smooth::anvil(),
         _ => super::smooth::workbench(),
     }
-}
-
-/// Огонь печи в мире, кадр `frame`.
-pub fn placed_fire(frame: u32) -> Mesh {
-    let mut m = Vox::default();
-    fire(&mut m, frame, IVec3::new(-FURNACE.x / 2, 0, -FURNACE.z / 2));
-    build(&m, CELL, 0.0)
-}
-
-/// Кубиковый меш под шейдером построек: вид материала 0 (без узора), цвет кубиков как есть.
-fn plain(mut mesh: Mesh) -> Mesh {
-    if let Some(bevy::mesh::VertexAttributeValues::Float32x4(c)) = mesh.attribute_mut(Mesh::ATTRIBUTE_COLOR) {
-        for v in c.iter_mut() {
-            v[3] = 0.0;
-        }
-    }
-    mesh
 }
 
 /// Точка в глубине топки (там свет: он освещает топку изнутри, а не переднюю стену).

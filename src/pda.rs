@@ -401,14 +401,17 @@ const TYPE_SPEED: f32 = 90.0;
 #[require(crate::ui_flicker::Terminal)]
 struct PdaRoot;
 #[derive(Component)]
+#[require(crate::cursor::Clickable)]
 struct PdaClose;
 #[derive(Component)]
+#[require(crate::cursor::Clickable)]
 struct PdaTab(Kind);
 #[derive(Component)]
 struct PdaTabText(Kind);
 #[derive(Component)]
 struct PdaList;
 #[derive(Component)]
+#[require(crate::cursor::Clickable)]
 struct PdaRow(String);
 #[derive(Component)]
 struct PdaFrom;
@@ -682,7 +685,7 @@ fn spawn_ui(
                     min_height: Val::Px(0.0),
                     ..default()
                 },
-                BackgroundColor(BLACK),
+                BackgroundColor(BLACK), crate::term_fx::CrtScreen::default(),
                 BorderColor::all(Color::srgb_u8(0x3a, 0x35, 0x28)),
             ))
             .with_children(|s| {

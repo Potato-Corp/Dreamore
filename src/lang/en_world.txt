@@ -178,6 +178,22 @@
 = Black stone of the Amber Forest. Works instead of stone; at the carpentry table — blackstone blocks and bricks.
 Пучок травы: из него плетут верёвки.
 = A bunch of grass: rope is woven from it.
+Камыш
+= Reeds
+Стебли рогоза с берега прудов и речек Янтарного Леса. Срезается косой. Три — верёвка, два — коричневый краситель.
+= Cattail stalks from the ponds and streams of the Amber Forest. Cut them with a scythe. Three make a rope, two make brown dye.
+Оранжевая трава
+= Amber Grass
+Трава Янтарного Леса. Из трёх пучков плетут верёвку.
+= Grass of the Amber Forest. Three bunches make a rope.
+Коричневый краситель
+= Brown Dye
+Краситель из камыша. На слесарном столе вместе с пуфиком или тумбой перекрашивает их в коричневый.
+= Dye made from reeds. At the carpentry table it recolors a pouf or nightstand brown.
+Коричневый пуфик
+= Brown Pouf
+Коричневая тумба
+= Brown Nightstand
 Земля из ям. Пригодится для терраформинга.
 = Dirt from holes. Handy for terraforming.
 Песок с пляжа и дна. Из него выйдет стекло.

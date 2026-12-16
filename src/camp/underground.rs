@@ -794,7 +794,9 @@ pub fn build(
     mine::set_zones(plan.sulfur.clone());
     mine::set_entries(plan.entries.clone());
     mine::set_volume(mine::generate(&plan));
-    let (wood, glow) = super::camp_materials(&mut materials);
+    let (wood, _) = super::camp_materials(&mut materials);
+    // Пламя не пишет глубину (см. `qol::campfire`).
+    let fire = materials.add(StandardMaterial { base_color: Color::WHITE, emissive: LinearRgba::rgb(3.0, 1.9, 0.7), unlit: true, alpha_mode: AlphaMode::Blend, ..default() });
     // Гладкие факелы, рама лифта, настил и люк (этап B правок 2026-12-10) — шейдер построек.
     let smat = crate::structures::new_material(&mut smats);
     // Стены: тёмный сплошной камень (зазоры между плитами) и светлые плиты поверх.
@@ -970,7 +972,7 @@ pub fn build(
                         Transform::from_xyz(x, TORCH_Y, 0.0).with_rotation(Quat::from_rotation_z(sgn * 0.35) * Quat::from_rotation_y(-sgn * std::f32::consts::FRAC_PI_2)),
                     ))
                     .with_children(|t| {
-                        t.spawn((MineFlame(s.at.x * 3.1 + s.at.z), Mesh3d(flame.clone()), MeshMaterial3d(glow.clone()), NotShadowCaster));
+                        t.spawn((MineFlame(s.at.x * 3.1 + s.at.z), Mesh3d(flame.clone()), MeshMaterial3d(fire.clone()), NotShadowCaster));
                         t.spawn((
                             TorchLight { phase: s.at.x * 3.1 + s.at.z },
                             MineLight { base: TORCH[mine::level_of(s.at.y + 0.5).min(mine::FLOORS - 1)] },
@@ -1151,7 +1153,7 @@ pub fn build(
         commands
             .spawn((WallTorch { into: d, held: false }, Mesh3d(torch.clone()), MeshMaterial3d(smat.clone()), Transform::from_translation(at).with_rotation(rot).with_scale(Vec3::splat(1.5)), ChildOf(roots[f.min(mine::FLOORS - 1)])))
             .with_children(|t| {
-                t.spawn((MineFlame(at.x * 3.1 + at.z), Mesh3d(flame.clone()), MeshMaterial3d(glow.clone()), NotShadowCaster));
+                t.spawn((MineFlame(at.x * 3.1 + at.z), Mesh3d(flame.clone()), MeshMaterial3d(fire.clone()), NotShadowCaster));
                 t.spawn((
                     TorchLight { phase: at.x * 3.1 + at.z },
                     MineLight { base: power },
@@ -2362,6 +2364,7 @@ pub(crate) fn spawn_nugget(commands: &mut Commands, a: &NuggetAssets, m: Mineral
         .spawn((
             Nugget { mineral: m, size },
             ItemBody::new(vel, NUGGET_R * GEM_SIZE, 0.18),
+            crate::item_physics::Tumble::lying(Vec3::splat(NUGGET_R * GEM_SIZE), true, Quat::from_rotation_y(phase)),
             GemLook { mineral: m, layer: None, scale: 1.0 },
             Transform::from_translation(at).with_scale(Vec3::splat(0.8 + 0.45 * size)),
             Visibility::Visible,
@@ -2423,16 +2426,13 @@ fn ore_drops(
     }
 }
 
-/// Самородок лежит кристаллами вверх (это друза, а не шар) и чуть поворачивается, когда скользит.
+/// Самородок лежит на той стороне, на которую упал (только не вершинами вниз).
 /// Движение — в `item_physics`.
-fn nugget_turn(time: Res<Time>, mut q: Query<(&ItemBody, &mut crate::item_physics::Tumble, &mut Transform), With<Nugget>>) {
-    let dt = time.delta_secs().min(1.0 / 30.0);
-    for (b, mut t, mut tf) in &mut q {
-        if !b.resting && !b.held {
-            t.yaw += b.vel.xz().length() * dt * 2.0;
+fn nugget_turn(mut q: Query<(&crate::item_physics::Tumble, &mut Transform), With<Nugget>>) {
+    for (t, mut tf) in &mut q {
+        if tf.rotation != t.rot {
+            tf.rotation = t.rot;
         }
-        // Наклон и кувырок — `item_physics::Tumble`.
-        tf.rotation = t.rot * Quat::from_rotation_y(t.yaw);
     }
 }
 

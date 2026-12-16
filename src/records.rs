@@ -6,6 +6,8 @@
 //!
 //! E с пластинкой в руке — поставить её и играть (старая возвращается в инвентарь).
 //! E без пластинки в руке — играть или остановить. Shift+E — достать пластинку.
+//! Песня начинается не сразу (правка 2026-12-16): тонарм переезжает на диск, игла касается и шуршит по
+//! дорожке, и только потом музыка (`Cue`).
 //! Пока играет пластинка и игрок её слышит, музыка биома затихает (`RecordOn`, `music.rs`);
 //! после конца или остановки через пару секунд снова начинается обычная музыка.
 //!
@@ -129,6 +131,18 @@ enum Part {
 #[derive(Component)]
 struct RecordSound(Entity);
 
+/// Песня ещё не началась: сколько секунд с пуска, коснулась ли игла. `None` — снимок без звука.
+#[derive(Component)]
+struct Cue {
+    path: Option<String>,
+    t: f32,
+    down: bool,
+}
+
+/// Когда игла касается диска и когда начинается песня, с от пуска.
+const NEEDLE_AT: f32 = 0.7;
+const SONG_AT: f32 = 2.4;
+
 /// Пластинку сейчас слышно: музыка биома молчит.
 #[derive(Resource, Default)]
 pub struct RecordOn(pub bool);
@@ -151,7 +165,7 @@ impl Plugin for RecordsPlugin {
         app.init_resource::<RecordOn>()
             .add_message::<UseTurntable>()
             .add_systems(Startup, setup)
-            .add_systems(Update, (furnish, command, use_turntable, sounds, animate, unstack).chain());
+            .add_systems(Update, (furnish, command, use_turntable, cues, sounds, animate, unstack).chain());
     }
 }
 
@@ -246,7 +260,6 @@ fn use_turntable(
     mut tables: Query<(&mut Turntable, &Transform)>,
     mut gain: MessageWriter<Gain>,
     mut notice: ResMut<crate::inventory::Notice>,
-    assets: Res<AssetServer>,
 ) {
     let shift = keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
     for m in msgs.read() {
@@ -273,16 +286,12 @@ fn use_turntable(
             if let Some(old) = t.disc.replace(n) {
                 gain.write(Gain { item: Item::Record(old), count: 1, at, wear: 0, mods: None });
             }
-            t.sound = start(&mut commands, &assets, m.0, n);
-            crate::sound::play_at(crate::sound::SfxId::RecordStart, at);
+            t.sound = start(&mut commands, m.0, n);
             continue;
         }
         match t.disc {
             Some(_) if t.playing() => stop(&mut t, &mut commands),
-            Some(n) => {
-                t.sound = start(&mut commands, &assets, m.0, n);
-                crate::sound::play_at(crate::sound::SfxId::RecordStart, at);
-            }
+            Some(n) => t.sound = start(&mut commands, m.0, n),
             None => notice.0 = Some("Возьми пластинку в руку: их находят в сундуках построек".into()),
         }
     }
@@ -307,38 +316,64 @@ pub fn remote_state(world: &mut World, e: Entity, disc: Option<u8>, play: bool) 
     let Some(path) = track(n) else {
         return;
     };
-    let sound = if crate::music::muted() {
-        world.spawn(RecordSound(e)).id()
-    } else {
-        let clip = world.resource::<AssetServer>().load::<AudioSource>(path);
-        world
-            .spawn((RecordSound(e), AudioPlayer::new(clip), PlaybackSettings { mode: PlaybackMode::Despawn, volume: Volume::Linear(0.0), ..default() }))
-            .id()
-    };
+    let sound = world.spawn(cue(e, path)).id();
     if let Some(mut t) = world.get_mut::<Turntable>(e) {
         t.sound = Some(sound);
     }
-    if let Some(at) = world.get::<Transform>(e).map(|tf| tf.translation + Vec3::Y * 0.8) {
-        crate::sound::play_at(crate::sound::SfxId::RecordStart, at);
-    }
 }
 
-fn start(commands: &mut Commands, assets: &AssetServer, table: Entity, n: u8) -> Option<Entity> {
+/// Снимки без звука: всё равно «играет», чтобы крутился диск.
+fn cue(table: Entity, path: String) -> (RecordSound, Cue) {
+    (RecordSound(table), Cue { path: (!crate::music::muted()).then_some(path), t: 0.0, down: false })
+}
+
+fn start(commands: &mut Commands, table: Entity, n: u8) -> Option<Entity> {
     let path = track(n)?;
     info!("пластинка: {path}");
-    if crate::music::muted() {
-        // Снимки без звука: всё равно «играет», чтобы крутился диск.
-        return Some(commands.spawn(RecordSound(table)).id());
+    Some(commands.spawn(cue(table, path)).id())
+}
+
+/// Пауза перед песней: игла опускается, шуршит, потом музыка. Файл грузится заранее.
+fn cues(
+    mut commands: Commands,
+    time: Res<Time>,
+    screen: Res<Screen>,
+    assets: Res<AssetServer>,
+    tables: Query<&Transform, With<Turntable>>,
+    mut q: Query<(Entity, &RecordSound, &mut Cue)>,
+    mut early: Local<Vec<Handle<AudioSource>>>,
+) {
+    if *screen != Screen::Playing {
+        return;
     }
-    Some(
-        commands
-            .spawn((
-                RecordSound(table),
-                AudioPlayer::new(assets.load::<AudioSource>(path)),
+    for (e, s, mut c) in &mut q {
+        if c.t == 0.0
+            && let Some(p) = &c.path
+        {
+            early.push(assets.load::<AudioSource>(p.clone()));
+        }
+        c.t += time.delta_secs();
+        if !c.down && c.t >= NEEDLE_AT {
+            c.down = true;
+            if let Ok(tf) = tables.get(s.0) {
+                crate::sound::play_at(crate::sound::SfxId::RecordStart, tf.translation + Vec3::Y * 0.8);
+            }
+        }
+        if c.t < SONG_AT {
+            continue;
+        }
+        let mut song = commands.entity(e);
+        song.remove::<Cue>();
+        if let Some(p) = c.path.take() {
+            song.insert((
+                AudioPlayer::new(assets.load::<AudioSource>(p)),
                 PlaybackSettings { mode: PlaybackMode::Despawn, volume: Volume::Linear(0.0), ..default() },
-            ))
-            .id(),
-    )
+            ));
+        }
+    }
+    if q.is_empty() {
+        early.clear();
+    }
 }
 
 /// Громкость по расстоянию; звук без проигрывателя (мир выгружен, станцию сломали) — убрать.
@@ -357,7 +392,7 @@ fn sounds(
         // Терминал смерти или создания мира: пластинка не слышна.
         _ if crate::death_system::hushed() => 0.0,
         Screen::Playing => 1.0,
-        Screen::Pause | Screen::Settings => 0.5,
+        // Esc-меню: там своя песня (`music::pause_music`).
         _ => 0.0,
     };
     let mut heard = false;

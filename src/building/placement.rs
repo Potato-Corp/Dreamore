@@ -675,13 +675,13 @@ fn command(
 pub(crate) fn furniture_rows(at: IVec3) {
     let all: Vec<Block> = Block::ALL.into_iter().filter(|b| super::furniture::look(*b).is_some()).collect();
     grid::with_mut(|g| {
-        for x in -1..12 {
-            for z in -1..6 {
+        for x in -1..14 {
+            for z in -1..7 {
                 g.add(at + IVec3::new(x, -1, z), Part { block: Block::Stone, mask: shapes::FULL, orient: 1 });
             }
         }
         for (k, block) in all.into_iter().enumerate() {
-            let cell = at + IVec3::new((k % 6) as i32 * 2, 0, (k / 6) as i32 * 2);
+            let cell = at + IVec3::new((k % 7) as i32 * 2, 0, (k / 7) as i32 * 2);
             g.add(cell, Part { block, mask: shapes::FULL, orient: 0 });
         }
     });

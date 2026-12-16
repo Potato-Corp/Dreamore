@@ -63,6 +63,12 @@ pub enum Item {
     Flower(Bloom),
     /// Краситель из цветов (верстак): перекрашивает пуфики и тумбы на слесарном столе.
     Dye(Bloom),
+    /// Камыш с берега прудов и речек Янтарного Леса (`world::brooks`): срезается косой.
+    Reed,
+    /// Трава Янтарного Леса: косится там вместо обычной.
+    AmberGrass,
+    /// Краситель из камыша (остальные — из цветов, `Dye`).
+    BrownDye,
     /// Старая монетка из сундуков построек. Её можно бросить в колодец.
     Coin,
     /// Нуб из ящика на крыше главного корпуса Velora: игрушка, его можно бросать.
@@ -165,6 +171,8 @@ impl Item {
             Item::MapleWood,
             Item::Blackstone,
             Item::Fiber,
+            Item::AmberGrass,
+            Item::Reed,
             Item::Dirt,
             Item::Sand,
             Item::Rope,
@@ -219,6 +227,7 @@ impl Item {
         v.extend(crate::larbador::table().elements.iter().map(|e| Item::Element(e.n)));
         v.extend(Bloom::ALL.into_iter().map(Item::Flower));
         v.extend(Bloom::ALL.into_iter().map(Item::Dye));
+        v.push(Item::BrownDye);
         v
     }
 
@@ -238,6 +247,9 @@ impl Item {
             Item::MapleWood => "Кленовая древесина",
             Item::Blackstone => "Чернит",
             Item::Fiber => "Трава",
+            Item::Reed => "Камыш",
+            Item::AmberGrass => "Оранжевая трава",
+            Item::BrownDye => "Коричневый краситель",
             Item::Dirt => "Земля",
             Item::Sand => "Песок",
             Item::Fish(s) => s.info().name,
@@ -314,6 +326,9 @@ impl Item {
             Item::MapleWood => "maplewood",
             Item::Blackstone => "blackstone",
             Item::Fiber => "fiber",
+            Item::Reed => "reed",
+            Item::AmberGrass => "amber_grass",
+            Item::BrownDye => "dye_brown",
             Item::Dirt => "dirt",
             Item::Sand => "sand",
             Item::Fish(s) => s.info().id,
@@ -502,9 +517,9 @@ impl Item {
                 let (a, b) = s.info().mass;
                 a + (b - a) * 0.3
             }
-            Item::Fiber | Item::Wheat | Item::Kelp | Item::Berries | Item::Pearl | Item::Rope | Item::Acorn | Item::RoastedAcorn | Item::SnailShell => 0.1,
+            Item::Fiber | Item::AmberGrass | Item::Reed | Item::Wheat | Item::Kelp | Item::Berries | Item::Pearl | Item::Rope | Item::Acorn | Item::RoastedAcorn | Item::SnailShell => 0.1,
             Item::Flower(_) => 0.03,
-            Item::Dye(_) => 0.2,
+            Item::Dye(_) | Item::BrownDye => 0.2,
             Item::Carrot | Item::Apple | Item::Potato | Item::BakedPotato | Item::Bread | Item::BerryPie | Item::CookedFish | Item::Bottle | Item::Charcoal | Item::Flint => 0.3,
             Item::WaterBottle | Item::Glass | Item::Sand | Item::Dirt | Item::Wood | Item::MapleWood | Item::IronHook | Item::GoldHook => 0.8,
             Item::Ore(_) | Item::Stone | Item::Blackstone | Item::Brick | Item::Block(_) => 2.0,
@@ -559,7 +574,7 @@ impl Item {
             Item::Element(n) => ("Элемент таблицы", crate::larbador::color(n)),
             Item::SilicaScale => ("Трофей", [1.0, 0.35, 0.21]),
             Item::Record(_) => ("Пластинка", [0.95, 0.55, 0.85]),
-            Item::Dye(_) => ("Краситель", [1.0, 0.70, 0.85]),
+            Item::Dye(_) | Item::BrownDye => ("Краситель", [1.0, 0.70, 0.85]),
             Item::Flower(_) => ("Цветок", [1.0, 0.80, 0.90]),
             Item::Bottle | Item::Rope | Item::Glass | Item::Brick | Item::Charcoal | Item::IronIngot | Item::GoldIngot | Item::IronHook | Item::GoldHook | Item::SnailShell => ("Материал", [0.80, 0.80, 1.0]),
             _ => ("Ресурс", [0.62, 0.95, 0.55]),
@@ -582,7 +597,7 @@ impl Item {
             Item::Irradiator => 5,
             Item::TradingMachine => 4,
             Item::RecordPlayer | Item::Record(_) => 3,
-            Item::Wood | Item::Stone | Item::Fiber | Item::Dirt | Item::Sand | Item::MapleWood | Item::Blackstone => 1,
+            Item::Wood | Item::Stone | Item::Fiber | Item::AmberGrass | Item::Reed | Item::Dirt | Item::Sand | Item::MapleWood | Item::Blackstone => 1,
             Item::Workbench | Item::Furnace | Item::Glass | Item::Charcoal | Item::IronIngot | Item::IronHook | Item::SilicaScale | Item::SnailShell => 3,
             Item::GoldIngot | Item::GoldHook | Item::Anvil | Item::Pearl => 4,
             _ => 2,
@@ -615,6 +630,9 @@ impl Item {
             Item::MapleWood => "Древесина клёна из Янтарного Леса. Годится везде вместо обычной, на слесарном столе — кленовые бревно и доски.".into(),
             Item::Blackstone => "Чёрный камень Янтарного Леса. Годится вместо камня, на слесарном столе — чернитовые блоки и кирпич.".into(),
             Item::Fiber => "Пучок травы: из него плетут верёвки.".into(),
+            Item::Reed => "Стебли рогоза с берега прудов и речек Янтарного Леса. Срезается косой. Три — верёвка, два — коричневый краситель.".into(),
+            Item::AmberGrass => "Трава Янтарного Леса. Из трёх пучков плетут верёвку.".into(),
+            Item::BrownDye => "Краситель из камыша. На слесарном столе вместе с пуфиком или тумбой перекрашивает их в коричневый.".into(),
             Item::Dirt => "Земля из ям. Пригодится для терраформинга.".into(),
             Item::Sand => "Песок с пляжа и дна. Из него выйдет стекло.".into(),
             Item::Rope => "Сплетена из травы. Нужна для верстака, удочек и корзин.".into(),

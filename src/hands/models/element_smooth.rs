@@ -23,10 +23,33 @@ pub fn mesh(item: Item) -> Option<Mesh> {
             let shell = crate::critters::snail::shell_geo(a, b, c).build();
             return Some(opaque(fit_shell(shell)));
         }
+        Item::Reed => g.at(Transform::from_scale(Vec3::splat(VS * 0.78)), reeds),
         Item::Flower(s) => return Some(opaque(crate::nature::flowers::held_geo(s).build())),
         _ => return None,
     }
     Some(opaque(g.build()))
+}
+
+/// Сноп рогоза: пять стеблей веером, у трёх початки, посередине перевязка.
+fn reeds(g: &mut Geo) {
+    let (dark, light): (Rgb, Rgb) = ([0.26, 0.44, 0.16], [0.66, 0.76, 0.34]);
+    for k in 0..5 {
+        let a = (k as f32 - 2.0) * 0.5;
+        let z = [0.3, -0.5, 0.4, -0.3, 0.5][k];
+        let h = [10.5, 13.0, 14.5, 12.0, 9.5][k];
+        let at = |t: f32| Vec3::new(a * (0.5 + 1.5 * t * t), -4.0 + (h + 4.0) * t, z);
+        for i in 0..6 {
+            let (t0, t1) = (i as f32 / 6.0, (i + 1) as f32 / 6.0);
+            let (p0, p1) = (at(t0), at(t1));
+            let r = |t: f32| 0.34 * (1.0 - t * 0.7);
+            g.tube(p0, p1, r(t0), r(t1), 7, mix(dark, light, t0), None);
+        }
+        if k % 2 == 0 {
+            let (lo, hi) = (at(0.74), at(0.90));
+            ball(g, (lo + hi) * 0.5, Vec3::new(0.75, (hi.y - lo.y) * 0.5, 0.75), 0.02, k as f32, |_| [0.44, 0.25, 0.11]);
+        }
+    }
+    ball(g, Vec3::new(0.0, 0.5, 0.0), Vec3::new(1.1, 0.6, 0.95), 0.03, 2.0, |_| [0.80, 0.66, 0.40]);
 }
 
 /// Альфа цвета — 1: у предметов в руке и на земле она не вид материала.
@@ -266,6 +289,7 @@ mod tests {
     fn smooth_items_have_no_nan_and_are_sized() {
         let mut items: Vec<Item> = (1..=26).map(Item::Element).collect();
         items.push(Item::SnailShell);
+        items.push(Item::Reed);
         for it in items {
             let m = mesh(it).expect("гладкая модель");
             let Some(VertexAttributeValues::Float32x3(p)) = m.attribute(Mesh::ATTRIBUTE_POSITION) else { panic!() };

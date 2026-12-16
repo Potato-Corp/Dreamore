@@ -18,7 +18,7 @@ use bevy::render::view::Msaa;
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow, WindowFocused};
 
 pub const FOV_DEGREES: f32 = 75.0;
-const EYE: f32 = 1.62;
+pub const EYE: f32 = 1.62;
 const BODY_RADIUS: f32 = 0.3;
 /// На какую высоту можно просто шагнуть без прыжка.
 /// Сколько от ступней до макушки: выше в шахте не подпрыгнуть.
@@ -158,10 +158,10 @@ impl Plugin for PlayerPlugin {
                 Update,
                 (
                     (
+                        // Сама смотрит, открыт ли чат: при командной строке мышь свободна и видна.
                         cursor_capture.in_set(MouseCapture).run_if(crate::death_system::cursor_locked),
-                        look.run_if(inventory_closed).run_if(crate::camp::lift_panel::closed).run_if(crate::menu::playing),
+                        look.run_if(chat_closed).run_if(inventory_closed).run_if(crate::camp::lift_panel::closed).run_if(crate::menu::playing),
                     )
-                        .run_if(chat_closed)
                         .run_if(crate::menu::in_world),
                     movement.run_if(crate::menu::playing).in_set(PlayerSystems::Move),
                     camera_feel.in_set(PlayerSystems::Camera),
@@ -238,7 +238,7 @@ fn spawn_player(mut commands: Commands, target: Res<PixelTarget>) {
                         .into(),
                     ..default()
                 },
-                crate::pixel_near::NearPixels,
+                (crate::pixel_near::NearPixels, crate::light_fx::DepthLight::default()),
                 bevy::camera::RenderTarget::Image(target.0.clone().into()),
                 Projection::Perspective(PerspectiveProjection {
                     fov: FOV_DEGREES.to_radians(),
@@ -378,6 +378,7 @@ fn look(
     motion: Res<AccumulatedMouseMotion>,
     captured: Res<MouseCaptured>,
     settings: Res<crate::save::Settings>,
+    zoom: Res<crate::qol::zoom::Zoom>,
     mut player: Query<(&mut Player, &mut Transform), Without<PlayerCamera>>,
     mut camera: Query<&mut Transform, With<PlayerCamera>>,
 ) {
@@ -387,7 +388,7 @@ fn look(
     let (Ok((mut p, mut ptf)), Ok(mut ctf)) = (player.single_mut(), camera.single_mut()) else {
         return;
     };
-    let k = SENSITIVITY * settings.sensitivity;
+    let k = SENSITIVITY * settings.sensitivity * zoom.slow();
     p.yaw -= motion.delta.x * k;
     let dy = if settings.invert_y { -motion.delta.y } else { motion.delta.y };
     p.pitch = (p.pitch - dy * k).clamp(-1.54, 1.54);

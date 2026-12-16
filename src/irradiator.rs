@@ -155,8 +155,10 @@ struct Glow;
 #[require(crate::ui_flicker::Terminal)]
 struct IrrRoot;
 #[derive(Component)]
+#[require(crate::cursor::Clickable)]
 struct IrrClose;
 #[derive(Component, Clone, Copy, PartialEq)]
+#[require(crate::cursor::Clickable)]
 enum IrrButton {
     Run,
     Back,
@@ -172,6 +174,7 @@ enum IrrButton {
 struct CellBox(usize);
 /// Нажатие по ячейке A или B открывает выбор предмета.
 #[derive(Component)]
+#[require(crate::cursor::Clickable)]
 struct CellButton(usize);
 #[derive(Component)]
 struct CellIcon(usize);
@@ -191,6 +194,7 @@ struct PickerTitle;
 struct PickerGrid;
 /// Плитка выбора: номер клетки инвентаря.
 #[derive(Component)]
+#[require(crate::cursor::Clickable)]
 struct PickItem(usize);
 #[derive(Component)]
 struct StatusText;
@@ -201,6 +205,7 @@ struct Journal;
 
 /// Строка журнала с открытым рецептом (номер клетки): ПКМ — закрепить.
 #[derive(Component)]
+#[require(crate::cursor::Clickable)]
 struct JournalEntry(u8);
 
 pub struct IrradiatorPlugin;
@@ -727,7 +732,7 @@ fn spawn_ui(mut commands: Commands, root: Query<Entity, With<PanelRoot>>, done: 
                     overflow: Overflow::clip(),
                     ..default()
                 },
-                BackgroundColor(BLACK),
+                BackgroundColor(BLACK), crate::term_fx::CrtScreen::default(),
                 BorderColor::all(Color::srgb_u8(0x3a, 0x35, 0x28)),
             ))
             .with_children(|s| {

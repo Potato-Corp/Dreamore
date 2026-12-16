@@ -131,6 +131,13 @@ fn tide_lift(depth: f32, p: vec2<f32>, t: f32) -> f32 {
     return breathe + swash;
 }
 
+// Накат в пруду и речке (то же — `pond_lift` в water.rs, менять вместе). Поверхность остаётся почти
+// ровной (перепад сантиметр на метр), а кромка на берегу заметно наступает и отступает.
+fn pond_lift(p: vec2<f32>, t: f32) -> f32 {
+    let a = t * water.tide.w + p.x * 0.10 + p.y * 0.07;
+    return 0.085 * sin(a) + 0.03 * sin(a * 2.0 + 0.9);
+}
+
 // Каустики: мягкая светлая сетка по границам ячеек.
 fn caustics(p: vec2<f32>, t: f32) -> f32 {
     let q = p / water.caustics.x;
@@ -178,8 +185,9 @@ fn vertex(vertex_in: Vertex) -> VertexOutput {
     let world_from_local = mesh_functions::get_world_from_local(vertex_in.instance_index);
     var world = mesh_functions::mesh_position_local_to_world(world_from_local, vec4<f32>(v.position, 1.0));
     if (water.look.w > 0.0) {
-        // Пруд: поверхность строго ровная (правки 2026-12-12: «вода НЕ РОВНАЯ, как пластилин»).
-        // Подъём вершин двигал кромку по берегу, волны теперь только в нормалях, как рябь у моря.
+        // Пруд: поверхность ровная (правки 2026-12-12: «вода НЕ РОВНАЯ, как пластилин»), вся вода
+        // вместе чуть поднимается и опускается — накат у берега (правка 2026-12-15).
+        world.y += pond_lift(world.xz, globals.time);
     } else {
         // Вода не опускается ниже 60% местной глубины: иначе мелкая лужа на отливе целиком уходит под землю.
         let lift = max(tide_lift(v.color.r, world.xz, globals.time), -0.6 * v.color.r);
@@ -218,7 +226,9 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let pr = player_ripples(p);
     // Рябь слабее (просьба 2026-12-04: «вода вырвиглазная»): на маленькой картинке частая рябь
     // ломала дно в пиксельную кашу и вблизи.
-    let slope = big.yz + ripple_slope(p, t) * mix(0.25, 0.55, near_shore) * far_fade + pr.xy;
+    // В пруду крупных волн нет, и без ряби он был матовым, как пластилин (правка 2026-12-15).
+    let ripple_k = select(mix(0.25, 0.55, near_shore), 0.85, pond);
+    let slope = big.yz + ripple_slope(p, t) * ripple_k * far_fade + pr.xy;
     let n = normalize(vec3<f32>(-slope.x, 1.0, -slope.y));
     let L = normalize(water.sun.xyz);
     let screen_size = view.viewport.zw;
@@ -261,7 +271,8 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         // Вдали дно размыто (3x3 выборки через ~3 пикселя): камни и водоросли сквозь воду
         // мельче пикселя и давали пёструю кашу.
         // Вблизи тоже чуть размыто (≈1,5 пикселя): дно гладкое, а не пиксельное.
-        let blur = max(1.0 - far_fade, 0.5);
+        // В пруду вблизи дно видно чётко: размытое делало воду мутной.
+        let blur = max(1.0 - far_fade, select(0.5, 0.15, pond));
         if (blur > 0.01) {
             let px = 3.0 * blur / screen_size;
             var sum = vec3<f32>(0.0);
@@ -280,7 +291,8 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         // Каустики на дне: днём, на мелководье.
         let ck = (1.0 - smoothstep(0.0, water.caustics.w, depth)) * day * far_fade;
         let bottom_p = p - v.xz / max(v.y, 0.05) * depth;
-        bottom *= 1.0 + caustics(bottom_p, t) * water.caustics.z * ck;
+        // В пруду сетка слабее: яркая паутина, нарисованная по дну, прилипала к рельефу.
+        bottom *= 1.0 + caustics(bottom_p, t) * water.caustics.z * ck * select(1.0, 0.4, pond);
 
         // Поглощение (Бер—Ламберт): красный гаснет первым, вода зеленеет и синеет с глубиной.
         let trans = exp(-ray * water.absorb.rgb * water.absorb.a);
@@ -296,7 +308,8 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
             // видны берег и деревья, а бледное небо на всю воду делало её молочной.
             let up = clamp(reflect(-v, n).y, 0.0, 1.0);
             // У самого горизонта в пруду отразился бы тёмный берег с деревьями.
-            refl = mix(water.fog_color.rgb * vec3<f32>(0.42, 0.45, 0.40), vec3<f32>(0.28, 0.50, 0.85) * light, smoothstep(0.03, 0.45, up));
+            let sky_up = mix(vec3<f32>(0.28, 0.50, 0.85) * light, water.fog_color.rgb, 0.3);
+            refl = mix(water.fog_color.rgb * vec3<f32>(0.42, 0.45, 0.40), sky_up, smoothstep(0.03, 0.45, up));
             // Правки 2026-12-12c, этап D: при 0,5 вода читалась как плёнка на дне, а не как гладь.
             refl_k = 0.85;
         }
@@ -310,16 +323,31 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         let spec = pow(nh, 900.0) * 6.0 + pow(nh, 120.0) * 0.25;
         col += vec3<f32>(1.0, 0.97, 0.9) * spec * water.look.y * water.sun.w * step(0.0, L.y);
 
+        // Блики на ряби: тонкие бегущие линии, по ним видно, что поверхность движется.
+        let drift = p * select(0.55, 0.9, pond) + n.xz * 0.6 + vec2<f32>(t * 0.12, t * 0.07);
+        let glint = caustics(drift, t * 0.8) * smoothstep(0.45, 0.75, value_noise(p * 0.35 - vec2<f32>(t * 0.1, 0.0)));
+        let glint_col = mix(water.fog_color.rgb, vec3<f32>(0.85, 0.97, 1.0) * light, 0.5);
+        col = mix(col, glint_col, glint * far_fade * select(0.07, 0.11, pond) * smoothstep(0.05, 0.4, depth));
+
         // Пена: мягкая, рваная, дышит у берега и у всего, что торчит из воды.
         let fp = p * 1.3 + vec2<f32>(t * 0.15, -t * 0.1);
         let noise = value_noise(fp) * 0.6 + value_noise(fp * 2.7) * 0.4;
         let breathe = 0.75 + 0.25 * sin(t * water.look.z + p.x * 0.3 + p.y * 0.2);
         // У пруда берег пологий: та же ширина по глубине давала толстую белую ленту, поэтому
         // пена втрое уже и сильнее рвётся шумом, как тонкая кромка у моря.
-        let foam_edge = water.foam.a * breathe * select(1.0, 0.35, pond);
-        let foam = (1.0 - smoothstep(foam_edge * 0.4, foam_edge, depth)) * smoothstep(0.35, 0.6, noise + select(0.3, 0.05, pond));
+        // Правка 2026-12-15: и такая лента читалась обводкой. Пена стала кружевом: клочья шума
+        // с дырками, полупрозрачная; гуще, когда вода набегает, и редеет, когда отступает.
+        let lace = value_noise(p * 5.0 + vec2<f32>(t * 0.25, t * 0.18)) * 0.55 + value_noise(p * 11.0 - vec2<f32>(t * 0.3, 0.0)) * 0.45;
+        let run = 0.5 + 0.5 * cos(t * water.tide.w + p.x * 0.10 + p.y * 0.07);
+        let foam_edge = water.foam.a * breathe * select(1.0, 0.45 + 0.75 * run, pond) * (0.35 + 1.1 * lace);
+        let holes = smoothstep(0.56, 0.76, lace + noise * 0.25);
+        let foam = (1.0 - smoothstep(foam_edge * 0.4, foam_edge, depth)) * holes * select(0.85, 0.35 + 0.25 * run, pond);
         // Круги от игрока немного белеют на гребне.
         let foam_all = max(foam, pr.z * 0.5);
+        // Самая кромка: вода сходит на нет неровно и прозрачно, а не обрывается ломаной линией
+        // по граням рельефа.
+        let thin = smoothstep(0.0, 0.05 + 0.07 * lace, depth);
+        col = mix(bottom * 0.82, col, thin);
         col = mix(col, water.foam.rgb * light, clamp(foam_all, 0.0, 1.0));
     }
 

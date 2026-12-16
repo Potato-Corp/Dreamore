@@ -64,8 +64,8 @@ impl Launch {
                 seed: env_seed,
             };
         }
-        // Меню: фон — океан последнего мира, чтобы «Продолжить» не ждало новой генерации.
-        let seed = env_seed.or_else(|| last_id().and_then(|id| read_meta(&id)).map(|m| m.seed));
+        // Фон меню — всегда мир `MENU_SEED`; свой мир строится при входе (около секунды).
+        let seed = env_seed.or(Some(crate::menu::MENU_SEED));
         Self {
             start: Start::Menu,
             seed,
@@ -223,15 +223,18 @@ pub fn list() -> Vec<Meta> {
     out
 }
 
-/// Что найдено в мире (строки `seen`): для прогресса в меню.
-pub fn seen_items(id: &str) -> Vec<Item> {
+/// Что найдено в мире (строки `seen`) и открытые клетки таблицы Ларбадора: для прогресса в меню.
+pub fn found_in(id: &str) -> (Vec<Item>, Vec<u8>) {
     let text = fs::read_to_string(world_file(id)).unwrap_or_default();
-    pairs(&text).filter(|(k, _)| *k == "seen").flat_map(|(_, v)| v.split_whitespace().filter_map(Item::from_id).collect::<Vec<_>>()).collect()
-}
-
-/// Последний мир: тот, что сохраняли позже всех.
-pub fn last_id() -> Option<String> {
-    list().into_iter().next().map(|m| m.id)
+    let (mut items, mut cells) = (Vec::new(), Vec::new());
+    for (k, v) in pairs(&text) {
+        match k {
+            "seen" => items.extend(v.split_whitespace().filter_map(Item::from_id)),
+            "larbador" => cells.extend(v.parse::<u8>().ok()),
+            _ => {}
+        }
+    }
+    (items, cells)
 }
 
 pub fn delete(id: &str) {
@@ -239,6 +242,79 @@ pub fn delete(id: &str) {
         return;
     }
     let _ = fs::remove_dir_all(saves_dir().join(id));
+}
+
+/// Текст сохранения с другим названием (и датой создания, если дана): остальное не трогается.
+fn renamed(text: &str, name: &str, created: Option<u64>) -> String {
+    let mut named = false;
+    let mut out: Vec<String> = text
+        .lines()
+        .map(|l| match l.split_once(' ').map_or(l, |p| p.0) {
+            "name" if !named => {
+                named = true;
+                format!("name {name}")
+            }
+            "created" => created.map_or(l.to_string(), |c| format!("created {c}")),
+            _ => l.to_string(),
+        })
+        .collect();
+    if !named {
+        out.push(format!("name {name}"));
+    }
+    out.join("\n") + "\n"
+}
+
+fn safe_id(id: &str) -> bool {
+    !id.is_empty() && !id.contains(['/', '\\', '.'])
+}
+
+/// Переименовать мир. Пустое название — оставить старое.
+pub fn rename(id: &str, name: &str) {
+    let name: String = name.trim().chars().filter(|c| !c.is_control()).take(32).collect();
+    if !safe_id(id) || name.is_empty() {
+        return;
+    }
+    if let Ok(text) = fs::read_to_string(world_file(id))
+        && let Err(e) = write_file(id, &renamed(&text, &name, None))
+    {
+        error!("мир {id} не переименован: {e}");
+    }
+}
+
+/// Название копии: «Мир 1 (2)», «Мир 1 (3)»…; копия копии считается от того же мира.
+fn copy_name(name: &str, taken: &[String]) -> String {
+    let base = name
+        .strip_suffix(')')
+        .and_then(|s| s.rsplit_once(" ("))
+        .filter(|(b, n)| !b.is_empty() && !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
+        .map_or(name, |p| p.0);
+    (2u32..)
+        .map(|n| {
+            let tail = format!(" ({n})");
+            let head: String = base.chars().take(32 - tail.chars().count()).collect();
+            format!("{}{tail}", head.trim_end())
+        })
+        .find(|n| !taken.contains(n))
+        .unwrap_or_default()
+}
+
+/// Скопировать мир целиком под новым номером.
+pub fn duplicate(id: &str) {
+    if !safe_id(id) {
+        return;
+    }
+    let (Ok(text), Some(meta)) = (fs::read_to_string(world_file(id)), read_meta(id)) else {
+        return;
+    };
+    let taken: Vec<String> = list().into_iter().map(|m| m.name).collect();
+    let now = now_secs();
+    // Две копии за одну секунду не должны попасть в одну папку.
+    let Some(new) = (now..).map(|n| format!("w{n}")).find(|n| !saves_dir().join(n).exists()) else {
+        return;
+    };
+    if let Err(e) = write_file(&new, &renamed(&text, &copy_name(&meta.name, &taken), Some(now))) {
+        error!("мир {id} не скопирован: {e}");
+    }
 }
 
 /// Версия стартовых вещей лагеря (см. `SaveData::camp`).
@@ -778,6 +854,10 @@ pub struct Settings {
     pub prompt_screen: bool,
     /// Язык интерфейса (`lang`). По умолчанию зависит от сборки.
     pub lang: crate::lang::Lang,
+    /// Живой интерфейс: наклоны кнопок и бегущие градиенты (`ui_fx`). По умолчанию — как в Windows.
+    pub ui_motion: bool,
+    /// Свет и тени (`light_fx`).
+    pub light: crate::light_fx::Quality,
 }
 
 impl Default for Settings {
@@ -807,6 +887,8 @@ impl Default for Settings {
             subtitles: false,
             prompt_screen: true,
             lang: crate::lang::Lang::default_for_build(),
+            ui_motion: crate::ui_fx::system_motion(),
+            light: crate::light_fx::Quality::High,
         }
     }
 }
@@ -850,6 +932,8 @@ impl Settings {
                     "invert_y" => s.invert_y = v == "1",
                     "subtitles" => s.subtitles = v == "1",
                     "prompt_screen" => s.prompt_screen = v != "0",
+                    "ui_motion" => s.ui_motion = v != "0",
+                    "light" => s.light = crate::light_fx::Quality::from_word(v).unwrap_or(s.light),
                     "lang" => s.lang = crate::lang::Lang::from_word(v).unwrap_or(s.lang),
                     "key_offuse" => s.key_offuse = crate::qol::offhand::key_from(v).filter(|k| crate::qol::offhand::bindable(*k)).unwrap_or(s.key_offuse),
                     _ => {}
@@ -863,7 +947,7 @@ impl Settings {
     pub fn store(&self) {
         let _ = fs::create_dir_all(root());
         let text = format!(
-            "sensitivity {}\nautosave {}\npixel {}\narm {}\ndeath_esc {}\nminimap {}\nminimap_round {}\nminimap_rotate {}\nminimap_zoom {}\nminimap_scale {}\nauto_replace {}\nkey_swap {}\nkey_offuse {}\ncamera_shake {}\nwindow {}\ndiscord {}\nsound {}\nmaster {}\nmusic {}\nvsync {}\ninvert_y {}\nsubtitles {}\nprompt_screen {}\nlang {}\n",
+            "sensitivity {}\nautosave {}\npixel {}\narm {}\ndeath_esc {}\nminimap {}\nminimap_round {}\nminimap_rotate {}\nminimap_zoom {}\nminimap_scale {}\nauto_replace {}\nkey_swap {}\nkey_offuse {}\ncamera_shake {}\nwindow {}\ndiscord {}\nsound {}\nmaster {}\nmusic {}\nvsync {}\ninvert_y {}\nsubtitles {}\nprompt_screen {}\nlang {}\nui_motion {}\nlight {}\n",
             self.sensitivity,
             u8::from(self.autosave),
             self.pixel,
@@ -887,7 +971,9 @@ impl Settings {
             u8::from(self.invert_y),
             u8::from(self.subtitles),
             u8::from(self.prompt_screen),
-            self.lang.word()
+            self.lang.word(),
+            u8::from(self.ui_motion),
+            self.light.word()
         );
         let _ = fs::write(root().join("settings.txt"), text);
     }
@@ -1368,7 +1454,30 @@ fn load_system(world: &mut World) {
     apply(world, data);
 }
 
+/// Номера построек, которые стоят ровно в другой такой же: до 2026-12-15 станции мира патча и
+/// тестового мира при каждом входе ставились заново (19 костров в одной точке). Руками так не
+/// поставить. Сундук с другим содержимым — не двойник, его не трогаем.
+fn twins(d: &SaveData) -> std::collections::HashSet<usize> {
+    let inside = |k: usize| d.chests.iter().filter(move |c| c.0 == k).map(|c| (c.1, c.2));
+    let mut seen: std::collections::HashMap<(String, [i32; 3]), Vec<usize>> = default();
+    let mut out = std::collections::HashSet::new();
+    for (k, (item, at, _)) in d.placed.iter().enumerate() {
+        let key = (item.id().to_string(), (*at * 100.0).round().as_ivec3().to_array());
+        let same = seen.entry(key).or_default();
+        if same.iter().any(|&j| inside(j).eq(inside(k))) {
+            out.insert(k);
+        } else {
+            same.push(k);
+        }
+    }
+    out
+}
+
 fn apply(world: &mut World, d: SaveData) {
+    let twins = twins(&d);
+    if !twins.is_empty() {
+        info!("убрано двойников: {}", twins.len());
+    }
     world.resource_mut::<DayCycle>().time = d.time;
     // Игрок.
     let (pos, yaw, pitch) = d.player;
@@ -1457,9 +1566,13 @@ fn apply(world: &mut World, d: SaveData) {
     world.resource_mut::<crate::qol::campfire::SavedFires>().0 = d
         .fires
         .iter()
+        .filter(|f| !twins.contains(&f.0))
         .filter_map(|(k, end, f)| Some((d.placed.get(*k)?.1, f.clone().restored(*end, d.time, d.time))))
         .collect();
     for (k, (item, at, yaw)) in d.placed.into_iter().enumerate() {
+        if twins.contains(&k) {
+            continue;
+        }
         // Старые стартовые вещи из беседки убираем: теперь их надо сделать самому.
         // Что лежало в сундуке, высыпается на пол.
         let old_kit = d.camp == 1
@@ -1689,9 +1802,10 @@ fn apply_cmd(world: &mut World) {
             world.resource_mut::<MenuDirty>().0 = true;
         }
         Command::ToTitle => {
-            // В меню без перезапуска: фоном остаётся этот мир, следующий строится заново.
+            // В меню без перезапуска: мир сохранён и закрыт, фоном строится мир меню.
             save_now(world, false);
             world.resource_mut::<Slot>().0 = None;
+            crate::regen::regenerate(world, crate::menu::MENU_SEED);
             *world.resource_mut::<Screen>() = Screen::Main;
             world.resource_mut::<MenuDirty>().0 = true;
         }
@@ -1799,6 +1913,38 @@ fn enter_play(world: &mut World) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn renamed_world_keeps_everything_else() {
+        let text = "dreamore-save 1\nname Мир 1\nseed 7\ncreated 5\nsaved 9\nseen rope\nwaypoint (name: \"дом\")\n";
+        let new = renamed(text, "Мой остров", Some(42));
+        assert_eq!(new, text.replace("name Мир 1", "name Мой остров").replace("created 5", "created 42"));
+        assert_eq!(meta_from(&new, "w1").unwrap().name, "Мой остров");
+        assert!(renamed(text, "А", None).contains("created 5"));
+    }
+
+    #[test]
+    fn copies_get_free_names() {
+        let taken = ["Мир 1".to_string(), "Мир 1 (2)".to_string()];
+        assert_eq!(copy_name("Мир 1", &taken), "Мир 1 (3)");
+        assert_eq!(copy_name("Мир 1 (2)", &taken), "Мир 1 (3)");
+        assert_eq!(copy_name("Дом (мой)", &taken), "Дом (мой) (2)");
+        assert!(copy_name(&"я".repeat(32), &taken).chars().count() <= 32);
+    }
+
+    #[test]
+    fn stacked_twins_are_dropped_but_different_chests_stay() {
+        let at = Vec3::new(26.0, 17.94, 14.0);
+        let coin = Stack::new(Item::Coin, 3);
+        let d = SaveData {
+            placed: vec![(Item::Campfire, at, 0.0), (Item::Campfire, at, 0.0), (Item::Campfire, at + Vec3::X, 0.0), (Item::Chest, at, 0.0), (Item::Chest, at, 0.0), (Item::Chest, at, 0.0)],
+            chests: vec![(3, 0, coin), (4, 0, coin), (5, 1, coin)],
+            ..default()
+        };
+        let mut t: Vec<usize> = twins(&d).into_iter().collect();
+        t.sort();
+        assert_eq!(t, [1, 4]);
+    }
 
     #[test]
     fn bonus_loot_is_varied_and_sane() {

@@ -141,6 +141,7 @@ impl Books {
 }
 
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
+#[require(crate::cursor::Clickable)]
 enum BookButton {
     Fish,
     Ore,
@@ -188,10 +189,12 @@ struct LeftPage;
 struct RightPage;
 
 #[derive(Component)]
+#[require(crate::cursor::Clickable)]
 struct BookClose;
 
 /// Загнутый уголок страницы: сколько листов вперёд (−1 — назад).
 #[derive(Component)]
+#[require(crate::cursor::Clickable)]
 struct Turn(isize);
 
 /// Переворачиваемый лист (поверх страниц на время анимации).
@@ -207,10 +210,12 @@ const FLIP_SECS: f32 = 0.38;
 
 /// Вкладка биома в бестиарии рыб.
 #[derive(Component)]
+#[require(crate::cursor::Clickable)]
 struct HomeTab(usize);
 
 /// Клетка книги номер N.
 #[derive(Component)]
+#[require(crate::cursor::Clickable)]
 struct Entry(usize);
 
 /// Картинки книги.

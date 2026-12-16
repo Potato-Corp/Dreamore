@@ -19,6 +19,8 @@
 //! Реакции (Prerelease 4.2, этап 7): сменился `Pose::hurt` — фигура вздрагивает (`body`) и на миг
 //! светится красным (`FLASH`); `Pose::dead` — падает на колени, заваливается назад, светлеет и
 //! уменьшается до нуля (растворяется, без крови и ран), после возрождения появляется заново.
+//! Умер под водой — тело всплывает (`item_physics::body_rises`), качается на поверхности и тает там.
+//! По сети идёт только «мёртв» и место: вода у всех одна, поэтому и путь тела одинаковый.
 
 use super::avatar_mesh::{self as shape, FOREARM_LEN, FOREARM_R};
 use super::body::{self, Body, Motion, Seen, SIDES};
@@ -36,7 +38,7 @@ pub struct AvatarPlugin;
 
 impl Plugin for AvatarPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(MaterialPlugin::<BodyMat>::default()).add_systems(Startup, setup).add_systems(Update, sync.after(super::tick));
+        app.add_plugins(MaterialPlugin::<BodyMat>::default()).add_systems(Startup, setup).add_systems(Update, (sync.after(super::tick), super::rebuild::play).chain());
     }
 }
 
@@ -63,7 +65,38 @@ struct Acts {
     dead_t: Option<f32>,
     dead_at: Vec3,
     dead_yaw: f32,
+    drown: Option<Drown>,
+    /// Собирается из пикселей (`rebuild`): сколько секунд.
+    born: Option<f32>,
     face: Option<super::face::FaceAnim>,
+}
+
+/// Тело в воде: скорость, сколько секунд всего и сколько уже у поверхности.
+#[derive(Clone, Copy, Default)]
+struct Drown {
+    vel: Vec3,
+    age: f32,
+    top: f32,
+}
+
+/// Сколько тело качается у поверхности до того, как растает, и предел на всё всплытие, с.
+const AFLOAT: f32 = 3.0;
+const DROWN_MAX: f32 = 16.0;
+/// Первые секунды в сети фигуры появляются без сборки: эти игроки уже были в мире.
+const JOIN_QUIET: f64 = 3.0;
+/// Насколько ниже поверхности плавает тело.
+const DRAFT: f32 = 0.2;
+
+impl Drown {
+    /// Всплыть на шаг. Истина — пора таять.
+    fn step(&mut self, at: &mut Vec3, dt: f32) -> bool {
+        self.age += dt;
+        crate::item_physics::body_rises(at, &mut self.vel, DRAFT, dt);
+        if crate::water::depth_at(*at) < DRAFT + 0.3 {
+            self.top += dt;
+        }
+        self.top > AFLOAT || self.age > DROWN_MAX
+    }
 }
 
 /// Вспышка удара, с, и её цвет (свечение материала).
@@ -360,7 +393,13 @@ fn sync(
     time: Res<Time<Real>>,
     mut bodies: Query<(Entity, &mut Avatar, &mut Transform)>,
     mut joints: Query<&mut Transform, Without<Avatar>>,
+    // Кого уже видели и когда появились первые игроки: сменил скин — сборки нет, вошёл новый — есть.
+    (mut known, mut since): (Local<std::collections::HashSet<u32>>, Local<Option<f64>>),
 ) {
+    known.retain(|id| peers.others().any(|(i, _)| i == *id));
+    if peers.others().next().is_none() {
+        *since = None;
+    }
     let now = time.elapsed_secs_f64();
     let dt = time.delta_secs();
     let mut have: HashMap<u32, Entity> = HashMap::new();
@@ -381,10 +420,21 @@ fn sync(
                 a.acts.dead_t = Some(0.0);
                 a.acts.dead_at = tf.translation;
                 a.acts.dead_yaw = a.motion.body_yaw;
+                a.acts.drown = (crate::water::depth_at(tf.translation + Vec3::Y * 0.9) > 0.0).then(Drown::default);
             }
-            (true, Some(t)) => a.acts.dead_t = Some(t + dt),
+            (true, Some(t)) => {
+                let acts = &mut a.acts;
+                let melt = acts.drown.as_mut().is_none_or(|d| d.step(&mut acts.dead_at, dt.min(0.1)));
+                // Пока тело всплывает, таять рано.
+                acts.dead_t = Some(if melt { t + dt } else { (t + dt).min(FADE_FROM) });
+            }
             (false, Some(_)) => {
                 a.acts.dead_t = None;
+                a.acts.drown = None;
+                a.acts.born = Some(0.0);
+                if let Some((_, mesh, _)) = assets.looks.get(&a.nick) {
+                    super::rebuild::start(&mut commands, &mut meshes, &assets.item_mat, e, mesh);
+                }
                 a.motion = Motion::new(&seen(&pose, None));
                 tf.scale = Vec3::ONE;
                 if let Some(mut m) = body_mats.get_mut(&a.mat) {
@@ -394,7 +444,10 @@ fn sync(
             (false, None) => {}
         }
         let mut s = seen(&pose, vel);
-        let dying = a.acts.dead_t.map(death_pose);
+        let dying = a.acts.dead_t.map(death_pose).map(|(crouch, back, size, glow)| {
+            // В воде на колени не падают: тело сразу ложится на спину.
+            (if a.acts.drown.is_some() { crouch * 0.25 } else { crouch }, back, size, glow)
+        });
         if let Some((crouch, ..)) = dying {
             s = Seen { pos: a.acts.dead_at.into(), yaw: a.acts.dead_yaw, pitch: -0.6 * crouch, crouch, vel: Some([0.0; 3]), ..s };
         }
@@ -404,12 +457,25 @@ fn sync(
         if let Some((_, back, size, glow)) = dying {
             // Заваливается назад вокруг ступней, потом светлеет и тает.
             tf.rotation *= Quat::from_rotation_x(back);
+            if let Some(d) = a.acts.drown {
+                // Вода покачивает.
+                let sway = (d.age * 1.5).min(1.0) * 0.12;
+                tf.rotation *= Quat::from_rotation_z((d.age * 1.3).sin() * sway) * Quat::from_rotation_x((d.age * 0.9).cos() * sway * 0.6);
+            }
             tf.scale = Vec3::splat(size.max(0.001));
             if let Some(m) = body_mats.get(&a.mat)
                 && m.base.emissive != LinearRgba::gray(0.55 * glow)
                 && let Some(mut m) = body_mats.get_mut(&a.mat)
             {
                 m.base.emissive = LinearRgba::gray(0.55 * glow);
+            }
+        }
+        // Собирается из пикселей: самой фигуры сначала не видно.
+        if let Some(t) = a.acts.born {
+            let t = t + dt.min(0.1);
+            a.acts.born = (dying.is_none() && !super::rebuild::done(t)).then_some(t);
+            if dying.is_none() {
+                tf.scale = Vec3::splat(if super::rebuild::hidden(t) { 0.001 } else { 1.0 });
             }
         }
         // Удар: короткая красная вспышка (материал трогается только пока она идёт).
@@ -506,6 +572,13 @@ fn sync(
             ))
             .id();
         let rig = spawn_rig(&mut commands, root, &assets, &mesh, &mat, face, None);
+        // Новый игрок собирается из пикселей. Кто уже был в мире, когда вошёл я, — просто стоит.
+        let from = *since.get_or_insert(now);
+        let mut acts = acts;
+        if known.insert(id) && now - from > JOIN_QUIET && !pose.dead {
+            acts.born = Some(0.0);
+            super::rebuild::start(&mut commands, &mut meshes, &assets.item_mat, root, &mesh);
+        }
         commands.entity(root).insert(Avatar { id, nick: p.nick.clone(), look, motion, rig, acts, mat });
     }
 }
@@ -526,6 +599,26 @@ mod tests {
         assert!(sm < 0.9 && sm > 0.1 && gm > 0.5, "{sm} {gm}");
         let (_, _, s2, g2) = death_pose(GONE + 1.0);
         assert!(s2 == 0.0 && g2 == 0.0);
+    }
+
+    #[test]
+    fn drowned_body_floats_up_and_then_melts() {
+        let _seed = crate::world::terrain::lock_seed(0);
+        // Глубокое место моря.
+        let (x, z) = (0..400)
+            .map(|i| (0.0, i as f32 * 2.0))
+            .find(|(x, z)| crate::world::terrain::surface_y(*x, *z) < crate::water::WATER_Y - 4.0 && crate::water::is_sea(*x, *z) && !crate::seacave::inside(Vec3::new(*x, crate::water::WATER_Y - 3.0, *z)))
+            .expect("море");
+        let mut at = Vec3::new(x, crate::water::WATER_Y - 3.0, z);
+        let (mut d, mut t, mut last) = (Drown::default(), 0.0, at.y);
+        while !d.step(&mut at, 1.0 / 60.0) {
+            t += 1.0 / 60.0;
+            assert!((at.y - last).abs() < 1.4 / 60.0, "без рывков");
+            last = at.y;
+        }
+        assert!((at.y - (crate::water::WATER_Y - DRAFT)).abs() < 0.1, "{}", at.y);
+        assert!(t > AFLOAT + 1.5 && t < 9.0, "{t}");
+        assert!((at.xz() - Vec2::new(x, z)).length() < 1e-3);
     }
 
     #[test]

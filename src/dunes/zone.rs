@@ -120,7 +120,7 @@ impl Specks {
 
 fn spawn_specks(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mats: ResMut<Assets<StandardMaterial>>) {
     let mesh = meshes.add(Cuboid::from_length(k::SPECK_SIZE));
-    let mat = mats.add(StandardMaterial { base_color: Color::srgb(0.90, 0.80, 0.60), unlit: true, ..default() });
+    let mat = mats.add(StandardMaterial { base_color: Color::srgb(0.90, 0.80, 0.60), unlit: true, alpha_mode: AlphaMode::Blend, ..default() });
     let mut s = Specks { rng: 0x9e37_79b9, shown: false };
     for _ in 0..k::SPECKS {
         let lift = k::SPECK_HEIGHT.0 + s.next().powf(2.0) * (k::SPECK_HEIGHT.1 - k::SPECK_HEIGHT.0);

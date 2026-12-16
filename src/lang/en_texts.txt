@@ -106,14 +106,14 @@
 = > CODE AND GRAPHICS
 > МУЗЫКА
 = > MUSIC
-Треки биомов — Pixel Potato (Suno)
-= Biome tracks — Pixel Potato (Suno)
+Треки биомов — Pixel Potato
+= Biome tracks — Pixel Potato
 Пластинки — Pixel Potato
 = Records — Pixel Potato
 Титры — Pixel Potato
 = Credits — Pixel Potato
-Меню: Creo — Marine Snow
-= Menu: Creo — Marine Snow
+Меню — Pixel Potato
+= Menu — Pixel Potato
 > ТАБЛИЦА ЛАРБАДОРА
 = > LARBADOR TABLE
 только настоящие минералы
@@ -276,6 +276,14 @@ TWILIGHT продолжает работу.
 = Chest opens
 Стук молотка
 = Hammer taps
+Звон наковальни
+= Anvil rings
+Наковальня встала
+= Anvil set down
+Шуршит сено
+= Hay rustles
+Бочка открылась
+= Barrel opens
 Качнулся фонарь
 = Lantern sways
 Плюх

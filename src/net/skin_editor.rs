@@ -162,6 +162,7 @@ impl Editor {
 struct EditorPart;
 
 #[derive(Component)]
+#[require(crate::cursor::Clickable)]
 struct Track(usize);
 
 #[derive(Component)]
@@ -171,6 +172,7 @@ struct Knob(usize);
 struct PreviewImage;
 
 #[derive(Component, Clone, Copy, PartialEq)]
+#[require(crate::cursor::Clickable)]
 enum EdButton {
     Reset,
     Done,
@@ -180,6 +182,7 @@ enum EdButton {
 
 /// Кнопка-лицо в режиме «Лицо».
 #[derive(Component, Clone, Copy)]
+#[require(crate::cursor::Clickable)]
 struct FaceChoice(u8);
 
 /// Подписи ползунков.

@@ -21,6 +21,7 @@ pub mod ai;
 pub mod attack;
 pub mod body;
 pub mod model;
+mod sand_fx;
 pub mod surface_fx;
 pub mod tuning;
 

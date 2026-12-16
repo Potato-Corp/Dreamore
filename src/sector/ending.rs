@@ -98,7 +98,7 @@ const BLOCKS: &[Block] = &[
     Block { head: "> КОД И ГРАФИКА", lines: &["Pixel Potato", "Claude (Anthropic)"], art: art::PICKAXE, right: true },
     Block {
         head: "> МУЗЫКА",
-        lines: &["Треки биомов — Pixel Potato (Suno)", "Пластинки — Pixel Potato", "Титры — Pixel Potato", "Меню: Creo — Marine Snow", "It's Raining Tacos — Parry Gripp"],
+        lines: &["Треки биомов — Pixel Potato", "Пластинки — Pixel Potato", "Титры — Pixel Potato", "Меню — Pixel Potato", "It's Raining Tacos — Parry Gripp"],
         art: art::RECORD,
         right: false,
     },

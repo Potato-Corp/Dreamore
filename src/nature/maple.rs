@@ -158,10 +158,37 @@ fn limb(b: &mut Builder, a: Vec3, c: Vec3, ra: f32, rc: f32, sides: usize) {
     }
 }
 
-/// Комок листвы.
+/// Комок листвы: 180 мелких граней (просьба 2026-12-16, было 80; 320 роняли FPS в лесу на треть). Крупные бугры держат прежний
+/// неровный силуэт, мелкая неровность даёт граням разный наклон.
 fn clump(b: &mut Builder, at: Vec3, r: f32, rng: &mut Rng) {
     let tone = rng.next();
-    blob(b, rng, 1, at, Vec3::new(r, r * 0.78, r), 0.22, None, [WHITE_UV; 3], leaf_palette(tone));
+    // Прежний комок тратит те же случайные числа: высота стволов в старых мирах не меняется.
+    blob(&mut Builder::default(), rng, 1, at, Vec3::ONE, 0.22, None, [WHITE_UV; 3], |_, _| [0.0; 3]);
+    let mut own = Rng::new((tone * 1e6) as u64 ^ ((at.x * 977.0) as i64 as u64) ^ ((at.y * 613.0) as i64 as u64) << 16);
+    let bumps: [(Vec3, f32); 9] = std::array::from_fn(|_| {
+        let d = Vec3::new(own.range(-1.0, 1.0), own.range(-0.8, 1.0), own.range(-1.0, 1.0)).normalize_or(Vec3::Y);
+        (d, own.range(-0.16, 0.24))
+    });
+    leaf_ball(b, at, Vec3::new(r, r * 0.78, r), &bumps, &mut own, leaf_palette(tone));
+}
+
+/// Гранёный ком листвы: мелкая икосфера, бугры `bumps` (куда, насколько) и мелкая дрожь.
+fn leaf_ball(b: &mut Builder, at: Vec3, scale: Vec3, bumps: &[(Vec3, f32)], rng: &mut Rng, palette: impl Fn(f32, f32) -> [f32; 3]) {
+    let (verts, tris) = super::models::ico(2);
+    let moved: Vec<Vec3> = verts
+        .iter()
+        .map(|v| {
+            let big: f32 = bumps.iter().map(|(d, h)| h * ((v.dot(*d) - 0.45) / 0.55).clamp(0.0, 1.0)).sum();
+            at + *v * scale * (1.0 + big + rng.range(-0.075, 0.075))
+        })
+        .collect();
+    let light = Vec3::new(0.35, 1.0, 0.25).normalize();
+    for t in tris {
+        let (p, q, s) = (moved[t[0]], moved[t[1]], moved[t[2]]);
+        let n = (q - p).cross(s - p).normalize_or(Vec3::Y);
+        // Тон грани чуть гуляет, иначе соседние мелкие грани сливаются в одно пятно.
+        b.flat_uv(p, q, s, palette(n.dot(light) + rng.range(-0.16, 0.16), n.y), [WHITE_UV; 3]);
+    }
 }
 
 /// Ветка от точки ствола наружу и вверх, с комком листвы на конце.

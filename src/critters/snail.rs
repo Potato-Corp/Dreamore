@@ -658,7 +658,8 @@ fn age_trails(
             continue;
         }
         t.refresh -= dt;
-        if t.refresh <= 0.0 || t.pts.len() != before {
+        // Пустую ленту пересобирать незачем: меш уже пуст, Bevy писал бы об этом каждую секунду.
+        if t.pts.len() != before || (t.refresh <= 0.0 && !t.pts.is_empty()) {
             t.refresh = TRAIL_REFRESH;
             let m = t.mesh.clone();
             if let Some(mut mesh) = meshes.get_mut(&m) {

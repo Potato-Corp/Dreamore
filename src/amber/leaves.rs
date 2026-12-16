@@ -140,7 +140,7 @@ fn spawn(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mats: Res
     let tones = [[1.00, 0.66, 0.20], [0.92, 0.45, 0.11], [0.74, 0.25, 0.08]];
     let mats: Vec<_> = tones
         .iter()
-        .map(|c| mats.add(StandardMaterial { base_color: Color::srgb(c[0], c[1], c[2]), unlit: true, double_sided: true, cull_mode: None, ..default() }))
+        .map(|c| mats.add(StandardMaterial { base_color: Color::srgb(c[0], c[1], c[2]), unlit: true, alpha_mode: AlphaMode::Blend, double_sided: true, cull_mode: None, ..default() }))
         .collect();
     let mut s = Leaves { rng: 0x2545_f491, fade: 0.0, shown: false };
     let mut sizes = Vec::new();

@@ -30,6 +30,12 @@ const SAND: f32 = 2.5;
 const REACH: f32 = 7.0;
 /// Шаг речки, м.
 const STEP: f32 = 3.0;
+/// Ближе этого речка не подходит ни к себе, ни к другой речке, м. Раньше она закручивалась спиралью
+/// вокруг холма, витки на разной высоте сливались, и вода ложилась ступенями по рельефу —
+/// «клеилась к поверхности» (правка 2026-12-16).
+const APART: f32 = 16.0;
+/// Круче этого речка вверх по склону не идёт, м подъёма на шаг: на круче вода — лента на горке.
+const STEEP: f32 = 0.75;
 
 struct Pond {
     c: Vec2,
@@ -175,7 +181,7 @@ fn build(seed: u32) -> Brooks {
         let n = (rand(10, pi as u32) * 2.4) as u32;
         for k in 0..n {
             let id = pi as u32 * 8 + k;
-            if let Some(river) = river_to(&b.ponds, pi, id) {
+            if let Some(river) = river_to(&b.ponds, &b.rivers, pi, id) {
                 b.rivers.push(river);
             }
         }
@@ -205,7 +211,7 @@ fn add_box(cells: &mut HashMap<IVec2, Vec<Feat>>, lo: Vec2, hi: Vec2, f: Feat) {
 }
 
 /// Речка, впадающая в пруд `pi`. `None`, если вышла слишком короткой.
-fn river_to(ponds: &[Pond], pi: usize, id: u32) -> Option<River> {
+fn river_to(ponds: &[Pond], rivers: &[River], pi: usize, id: u32) -> Option<River> {
     let pond = &ponds[pi];
     let a0 = rand(11, id) * std::f32::consts::TAU;
     let mut dir = Vec2::from_angle(a0);
@@ -224,19 +230,23 @@ fn river_to(ponds: &[Pond], pi: usize, id: u32) -> Option<River> {
         let others = ponds.iter().enumerate().any(|(j, q)| j != pi && q.c.distance(next) < q.r + 14.0);
         // Своего пруда не касаться снова (речка не должна завернуть в него же).
         let back = s > 4 && pond.c.distance(next) < pond.r + 6.0;
-        if amber_weight(next.x, next.y) < 0.9 || !high_land(base(next)) || others || back {
+        // Свои прежние витки (кроме последних шагов) и чужие речки.
+        let old = pts.len().saturating_sub((APART / STEP) as usize + 2);
+        let touch = pts[..old].iter().chain(rivers.iter().flat_map(|r| &r.pts)).any(|q| q.distance(next) < APART);
+        let steep = base(next) - base(p) > STEEP;
+        if amber_weight(next.x, next.y) < 0.9 || !high_land(base(next)) || others || back || touch || steep {
             break;
         }
         p = next;
         pts.push(p);
     }
-    if pts.len() < 14 {
+    if pts.len() < 9 {
         return None;
     }
     pts.reverse();
     let n = pts.len();
-    let full = 1.0 + rand(13, id) * 0.9;
-    let w: Vec<f32> = (0..n).map(|i| (full * (0.8 + 0.4 * i as f32 / n as f32) * smooth(i as f32 / 6.0)).max(0.35)).collect();
+    let full = 1.5 + rand(13, id) * 0.8;
+    let w: Vec<f32> = (0..n).map(|i| (full * (0.8 + 0.4 * i as f32 / n as f32) * smooth((i as f32 + 2.0) / 5.0)).max(0.35)).collect();
     // Уровень воды только опускается и не выше земли по сторонам русла.
     let mut level = Vec::with_capacity(n);
     let mut last = f32::MAX;
@@ -246,6 +256,9 @@ fn river_to(ponds: &[Pond], pi: usize, id: u32) -> Option<River> {
         last = last.min(low - 0.4);
         level.push(last.max(pond.level));
     }
+    // Ровный уклон без ступенек: среднее по нескольким шагам вниз по течению. Оно не выше прежнего
+    // уровня, поэтому вода остаётся ниже берегов и по-прежнему течёт только вниз.
+    let mut level: Vec<f32> = (0..n).map(|i| level[i..(i + 5).min(n)].iter().sum::<f32>() / (n - i).min(5) as f32).collect();
     // У пруда уровень плавно сходится с прудом.
     let tail = 8.min(n);
     for k in 0..tail {
@@ -253,7 +266,7 @@ fn river_to(ponds: &[Pond], pi: usize, id: u32) -> Option<River> {
         let t = (k + 1) as f32 / tail as f32;
         level[i] += (pond.level - level[i]) * t * t;
     }
-    Some(River { pts, level, w, depth: 0.45 + rand(14, id) * 0.2 })
+    Some(River { pts, level, w, depth: 0.85 + rand(14, id) * 0.25 })
 }
 
 impl Brooks {
@@ -276,7 +289,7 @@ impl Brooks {
                 let d = p.distance(a + ab * k);
                 let w = r.w[s] + (r.w[s + 1] - r.w[s]) * k;
                 let level = r.level[s] + (r.level[s + 1] - r.level[s]) * k;
-                Hit { edge: d - w, t: d / w, level, depth: r.depth * (w / 1.6).min(1.0) }
+                Hit { edge: d - w, t: d / w, level, depth: r.depth * (w / 1.3).min(1.0) }
             }
         }
     }
@@ -373,7 +386,8 @@ pub fn chunk_mesh(c: IVec2) -> Option<Mesh> {
     for z in 0..CHUNK as usize {
         for x in 0..CHUNK as usize {
             let corners = [z * size + x, z * size + x + 1, (z + 1) * size + x + 1, (z + 1) * size + x];
-            let wet = corners.iter().any(|&i| lv[i].is_some_and(|l| hs[i] < l - 0.01));
+            // С запасом на накат: вода поднимается до 0,12 м (`water::pond_lift`).
+            let wet = corners.iter().any(|&i| lv[i].is_some_and(|l| hs[i] < l + 0.14));
             if !wet {
                 continue;
             }
@@ -432,7 +446,7 @@ pub fn setup_material(
 }
 
 /// Ставит воду речек чанка и растения на дне (убираются вместе с чанком).
-pub fn spawn_chunk(commands: &mut Commands, meshes: &mut Assets<Mesh>, mat: &BrookMat, c: IVec2, mesh: Mesh, plants: Option<Mesh>) {
+pub fn spawn_chunk(commands: &mut Commands, meshes: &mut Assets<Mesh>, mat: &BrookMat, c: IVec2, mesh: Mesh, plants: Option<Plants>) {
     commands.spawn((
         super::ChunkOf(c),
         Mesh3d(meshes.add(mesh)),
@@ -442,19 +456,96 @@ pub fn spawn_chunk(commands: &mut Commands, meshes: &mut Assets<Mesh>, mat: &Bro
         bevy::light::NotShadowCaster,
     ));
     if let Some(plants) = plants {
-        commands.spawn((super::ChunkOf(c), Mesh3d(meshes.add(plants)), MeshMaterial3d(mat.1.clone()), Transform::default(), bevy::light::NotShadowCaster));
+        commands.spawn((
+            super::ChunkOf(c),
+            Reeds { chunk: c, spots: plants.reeds },
+            Mesh3d(meshes.add(plants.mesh)),
+            MeshMaterial3d(mat.1.clone()),
+            Transform::default(),
+            bevy::light::NotShadowCaster,
+        ));
+    }
+}
+
+/// Растения чанка: сетка и где стоят заросли камыша (низ заросли).
+pub struct Plants {
+    pub mesh: Mesh,
+    pub reeds: Vec<Vec3>,
+}
+
+/// Заросли камыша чанка, которые ещё не скошены (на сущности с сеткой растений).
+#[derive(Component)]
+pub struct Reeds {
+    chunk: IVec2,
+    pub spots: Vec<Vec3>,
+}
+
+/// Радиус и высота заросли для луча взгляда, м.
+const REED_R: f32 = 0.5;
+const REED_H: f32 = 1.7;
+
+/// Ближайшая заросль на луче взгляда (низ заросли), не дальше `reach`.
+pub fn reed_ray(spots: impl Iterator<Item = Vec3>, origin: Vec3, dir: Vec3, reach: f32) -> Option<Vec3> {
+    let near: Vec<Vec3> = spots.filter(|s| s.xz().distance(origin.xz()) < reach + REED_R).collect();
+    let mut t = 0.2;
+    while t <= reach && !near.is_empty() {
+        let q = origin + dir * t;
+        if q.y < terrain::surface_y(q.x, q.z) {
+            return None;
+        }
+        if let Some(s) = near.iter().find(|s| q.xz().distance(s.xz()) < REED_R && (s.y..s.y + REED_H).contains(&q.y)) {
+            return Some(*s);
+        }
+        t += 0.1;
+    }
+    None
+}
+
+/// Покос камыша: круги косы (свои и чужие по сети) убирают заросли, за свои — предмет «Камыш».
+pub fn mow_reeds(
+    mut commands: Commands,
+    cuts: Res<crate::nature::GrassCuts>,
+    mut mine: MessageReader<crate::nature::CutGrass>,
+    mut plants: Query<(Entity, &mut Reeds, &mut Mesh3d)>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut gain: MessageWriter<crate::inventory::Gain>,
+) {
+    let mine: Vec<_> = mine.read().copied().collect();
+    if !cuts.is_changed() {
+        return;
+    }
+    let mut got = 0;
+    for (e, mut r, mut mesh) in &mut plants {
+        let Some(list) = cuts.0.get(&r.chunk) else { continue };
+        let gone = |p: &Vec3| list.iter().any(|c| crate::nature::cuts_reed(c, p.xz()));
+        if !r.spots.iter().any(gone) {
+            continue;
+        }
+        got += r.spots.iter().filter(|p| mine.iter().any(|m| crate::nature::cuts_reed(&m.at.extend(m.r), p.xz()))).count();
+        match chunk_plants(r.chunk, list) {
+            Some(p) => {
+                r.spots = p.reeds;
+                mesh.0 = meshes.add(p.mesh);
+            }
+            None => commands.entity(e).despawn(),
+        }
+    }
+    if let (true, Some(m)) = (got > 0, mine.last()) {
+        gain.write(crate::inventory::Gain { item: crate::inventory::Item::Reed, count: got as u32 + m.extra, at: m.from, wear: 0, mods: None });
     }
 }
 
 /// Растения речек и прудов чанка (правки 2026-12-11b, этап D: «растения не видно, их мало»):
 /// у кромки — заросли камыша и рогоза выше человека, на дне — густые яркие ленты-водоросли
 /// почти до поверхности и розетки листьев. Расстановка — по зерну мира и клетке.
-pub fn chunk_plants(c: IVec2) -> Option<Mesh> {
+/// Скошенный камыш (`cuts`) пропускается, но случайные числа тратит: соседи не меняются.
+pub fn chunk_plants(c: IVec2, cuts: &[Vec3]) -> Option<Plants> {
     use crate::nature::models::{Builder, Rng};
     if !chunk_has_water(c) {
         return None;
     }
     let mut b = Builder::default();
+    let mut spots = Vec::new();
     let mut rng = Rng::new(((c.x as u64) << 32 ^ (c.y as u32 as u64)) ^ (terrain::world_seed() as u64).wrapping_mul(0x9E37_79B9));
     let (ox, oz) = ((c.x * CHUNK) as f32, (c.y * CHUNK) as f32);
     for z in 0..CHUNK {
@@ -468,7 +559,12 @@ pub fn chunk_plants(c: IVec2) -> Option<Mesh> {
             if (-0.2..0.3).contains(&depth) {
                 // Мелководье и сама кромка: камыш.
                 if k < 0.45 {
-                    reeds(&mut b, &mut rng, at);
+                    if cuts.iter().any(|c| crate::nature::cuts_reed(c, p)) {
+                        reeds(&mut Builder::default(), &mut rng, at);
+                    } else {
+                        reeds(&mut b, &mut rng, at);
+                        spots.push(at);
+                    }
                 }
             } else if depth >= 0.3 && k < 0.75 {
                 if k < 0.5 {
@@ -483,7 +579,7 @@ pub fn chunk_plants(c: IVec2) -> Option<Mesh> {
         return None;
     }
     // Качание: у дна ноль, к верхушке больше (вторая координата — метка «каждая точка в своей фазе»).
-    Some(b.build_sway(|_, uv| [0.16 * uv[1] * uv[1], 0.001]))
+    Some(Plants { mesh: b.build_sway(|_, uv| [0.16 * uv[1] * uv[1], 0.001]), reeds: spots })
 }
 
 /// Лента из отрезков вдоль кривой `pt(s)`, s от 0 до 1: ширина `w(s)`, цвет `col(s)`.
@@ -623,6 +719,32 @@ mod tests {
     }
 
     #[test]
+    fn scythe_cuts_only_reeds_in_its_circle() {
+        let _seed = terrain::lock_seed(12345);
+        let r = crate::nature::SCYTHE_CUT;
+        let (c, all) = pond_list()
+            .into_iter()
+            .flat_map(|(p, r, ..)| [p, p + Vec2::X * r, p - Vec2::X * r, p + Vec2::Y * r, p - Vec2::Y * r])
+            .map(|p| (p / CHUNK as f32).floor().as_ivec2())
+            .find_map(|c| chunk_plants(c, &[]).filter(|p| p.reeds.len() > 3).map(|p| (c, p.reeds)))
+            .expect("камыш у пруда");
+        let at = all[0];
+        let left = chunk_plants(c, &[at.xz().extend(r)]).map_or(Vec::new(), |p| p.reeds);
+        // Пропали ровно те, что в круге, остальные на своих местах.
+        let want: Vec<Vec3> = all.iter().copied().filter(|p| p.xz().distance(at.xz()) >= r).collect();
+        assert_eq!(left, want);
+        assert!(left.len() < all.len());
+        // Меч и топор (0,7 м) и место кровати (1,25 м) камыш не трогают.
+        for other in [0.7, 1.25] {
+            assert_eq!(chunk_plants(c, &[at.xz().extend(other)]).unwrap().reeds.len(), all.len());
+        }
+        // Взгляд прямо в стебли находит заросль.
+        let eye = at + Vec3::new(0.0, 1.5, 0.0) + Vec3::X * 0.8;
+        assert_eq!(reed_ray([at].into_iter(), eye, Vec3::new(-1.0, -0.5, 0.0).normalize(), 3.6), Some(at));
+        assert_eq!(reed_ray([at].into_iter(), eye, Vec3::X, 3.6), None);
+    }
+
+    #[test]
     fn forest_has_ponds_and_rivers_with_water_below_the_banks() {
         let _seed = terrain::lock_seed(12345);
         check_seeds(&[12345]);
@@ -692,6 +814,18 @@ mod tests {
                 assert_eq!(terrain::ground_at(c.x, c.y), terrain::Ground::Underwater);
                 assert!(l > crate::water::WATER_Y + 2.0);
             }
+            // Речка не касается ни себя, ни других: иначе вода на разной высоте сливается в ступени.
+            with(|b| {
+                for (i, r) in b.rivers.iter().enumerate() {
+                    for (k, p) in r.pts.iter().enumerate() {
+                        assert!(r.pts.iter().skip(k + 8).all(|q| q.distance(*p) > 9.0), "зерно {seed}: речка {i} касается себя");
+                        assert!(b.rivers[..i].iter().flat_map(|o| &o.pts).all(|q| q.distance(*p) > 9.0), "зерно {seed}: речки сошлись");
+                    }
+                    let mid = r.pts.len() / 2;
+                    let (p, l) = (r.pts[mid], r.level[mid]);
+                    assert!(l - terrain::surface_y(p.x, p.y) > 0.55, "зерно {seed}: речка {i} — плёнка");
+                }
+            });
             // Вода течёт только вниз.
             with(|b| {
                 for r in &b.rivers {

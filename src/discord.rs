@@ -152,7 +152,7 @@ fn update(
     p.idle = if moved { 0.0 } else { p.idle + time.delta_secs() };
 
     let menu = match *screen {
-        Screen::Main | Screen::Worlds | Screen::Create | Screen::Remote => true,
+        Screen::Main | Screen::Worlds | Screen::Create | Screen::Remote | Screen::Progress => true,
         Screen::Settings => prev.is_none_or(|p| p.0 != Screen::Pause),
         Screen::Playing | Screen::Pause => false,
     };

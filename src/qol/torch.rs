@@ -97,7 +97,9 @@ struct TorchAssets {
     /// Живой огонь поставленного факела (`camp::smooth::torch_fire`), кадры подряд.
     placed: [Handle<Mesh>; crate::camp::smooth::FIRE_FRAMES],
     held: [Handle<Mesh>; FRAMES],
+    /// Огонь в мире: прозрачный, чтобы не писать глубину (тени в углах от пламени дрожали бы).
     mat: Handle<StandardMaterial>,
+    held_mat: Handle<StandardMaterial>,
     /// Светящееся стекло выброшенного фонаря.
     ball: Handle<Mesh>,
     glass: Handle<StandardMaterial>,
@@ -138,7 +140,8 @@ fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials
     commands.insert_resource(TorchAssets {
         placed: std::array::from_fn(|f| meshes.add(crate::camp::smooth::torch_flame(f, STICK as f32 * CELL, CELL))),
         held,
-        mat: materials.add(StandardMaterial { base_color: Color::WHITE, unlit: true, ..default() }),
+        mat: materials.add(StandardMaterial { base_color: Color::WHITE, unlit: true, alpha_mode: AlphaMode::Blend, ..default() }),
+        held_mat: materials.add(StandardMaterial { base_color: Color::WHITE, unlit: true, ..default() }),
         ball: meshes.add(Sphere::new(1.0).mesh().ico(2).unwrap_or_else(|_| Cuboid::new(1.6, 1.6, 1.6).into())),
         glass: materials.add(StandardMaterial { base_color: Color::srgb(1.0, 0.80, 0.45), emissive: LinearRgba::rgb(6.0, 3.6, 1.4), unlit: true, ..default() }),
     });
@@ -275,7 +278,7 @@ fn light_up(mut commands: Commands, assets: Res<TorchAssets>, q: Query<(Entity, 
                 MeshMaterial3d(assets.mat.clone()),
                 NotShadowCaster,
             ));
-            c.spawn((LightSource::new(PLACED), Transform::from_xyz(0.0, (STICK + 3) as f32 * CELL, 0.0)));
+            c.spawn((LightSource::new(PLACED), Transform::from_xyz(0.0, (STICK + 3) as f32 * CELL + 0.35, 0.0)));
         });
     }
 }
@@ -321,7 +324,7 @@ fn held(
         commands.entity(e).with_child((
             Flame { held: true, off, phase: if off { 1.7 } else { 0.0 } },
             Mesh3d(assets.held[0].clone()),
-            MeshMaterial3d(assets.mat.clone()),
+            MeshMaterial3d(assets.held_mat.clone()),
             NotShadowCaster,
             layer.clone(),
             Visibility::Hidden,

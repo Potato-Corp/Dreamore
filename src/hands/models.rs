@@ -165,14 +165,23 @@ pub fn item_vox(item: Item, parts: [u8; 3]) -> Vox {
             }
         }
         Item::Fish(s) => fish(&mut m, s),
-        Item::Fiber => {
+        Item::Fiber | Item::AmberGrass => {
+            let (dark, light) = if item == Item::Fiber { ([0.28, 0.56, 0.20], [0.62, 0.92, 0.36]) } else { ([0.62, 0.30, 0.08], [1.0, 0.72, 0.30]) };
             for k in -3i32..=3 {
                 let top = v(k as f32 * 1.6, 11.0 + (k % 2).abs() as f32, -0.5);
                 m.capsule(v(0.0, -3.0, -0.5), top, 0.5, |t, _| {
-                    mix([0.28, 0.56, 0.20], [0.62, 0.92, 0.36], t)
+                    mix(dark, light, t)
                 });
             }
             m.block(iv(-1, 0, -1), iv(0, 1, 0), |_| WICKER);
+        }
+        // Рисуется гладкая модель (`element_smooth`), это запас.
+        Item::Reed => {
+            for k in -1i32..=1 {
+                let x = k as f32 * 1.4;
+                m.capsule(v(0.0, -3.0, -0.5), v(x, 12.0, -0.5), 0.5, |_, _| [0.45, 0.60, 0.24]);
+                m.capsule(v(x * 0.8, 8.0, -0.5), v(x * 0.95, 10.5, -0.5), 1.0, |_, _| [0.42, 0.24, 0.10]);
+            }
         }
         Item::Rope => {
             // Моток: кольца верёвки с перевязью.
@@ -303,8 +312,8 @@ pub fn item_vox(item: Item, parts: [u8; 3]) -> Vox {
             m.block(iv(1, 3, 0), iv(2, 3, 0), |_| [0.28, 0.56, 0.20]);
             m.capsule(v(0.0, 9.0, 0.0), v(0.0, 9.0, 0.0), 2.6, |_, p| if p.x == 0 && p.z == 0 { heart } else { petal });
         }
-        Item::Dye(s) => {
-            let c = s.dye_color();
+        Item::Dye(_) | Item::BrownDye => {
+            let c = if let Item::Dye(s) = item { s.dye_color() } else { crate::building::furniture::BROWN };
             m.capsule(v(0.0, 0.5, 0.0), v(0.0, 2.5, 0.0), 2.6, |_, p| if p.y < 3 { if p.x == -2 { [c[0] * 1.1, c[1] * 1.1, c[2] * 1.1] } else { c } } else { [0.74, 0.92, 0.95] });
             m.block(iv(-1, 5, -1), iv(0, 6, 0), |_| [0.62, 0.42, 0.21]);
         }

@@ -129,6 +129,8 @@ pub const RECIPES: &[Recipe] = &[
     },
     Recipe { out: Item::Campfire, count: 1, needs: &[Need::Item(Item::Wood, 2), Need::Item(Item::Stone, 3)], tier: 0, at: Station::Hand },
     Recipe { out: Item::Rope, count: 1, needs: &[Need::Item(Item::Fiber, 3)], tier: 0, at: Station::Hand },
+    Recipe { out: Item::Rope, count: 1, needs: &[Need::Item(Item::AmberGrass, 3)], tier: 0, at: Station::Hand },
+    Recipe { out: Item::Rope, count: 1, needs: &[Need::Item(Item::Reed, 3)], tier: 0, at: Station::Hand },
     // Ковёр: нитки (верёвка) и ягоды на краску.
     Recipe { out: Item::Block(Block::Rug), count: 1, needs: &[Need::Item(Item::Rope, 4), Need::Item(Item::Berries, 3)], tier: 0, at: Station::Workbench },
     Recipe {
@@ -306,6 +308,7 @@ pub const RECIPES: &[Recipe] = &[
     Recipe { out: Item::Dye(Bloom::Cornflower), count: 1, needs: &[Need::Item(Item::Flower(Bloom::Cornflower), 2)], tier: 0, at: Station::Workbench },
     Recipe { out: Item::Dye(Bloom::Poppy), count: 1, needs: &[Need::Item(Item::Flower(Bloom::Poppy), 2)], tier: 0, at: Station::Workbench },
     Recipe { out: Item::Dye(Bloom::Clover), count: 1, needs: &[Need::Item(Item::Flower(Bloom::Clover), 2)], tier: 0, at: Station::Workbench },
+    Recipe { out: Item::BrownDye, count: 1, needs: &[Need::Item(Item::Reed, 2)], tier: 0, at: Station::Workbench },
 ];
 
 /// Сколько секунд печь плавит одну партию.
@@ -566,7 +569,7 @@ fn setup(
             crate::camp::models::PLACED_SUPPORT_H,
             crate::camp::mine::HALF_W - 0.3,
         )),
-        fire: (0..3).map(|f| meshes.add(models::placed_fire(f))).collect(),
+        fire: (0..crate::camp::smooth::FIRE_FRAMES).map(|f| meshes.add(smooth::furnace_fire(f))).collect(),
         mat: crate::structures::new_material(&mut smats),
         fire_mat: materials.add(StandardMaterial {
             base_color: Color::WHITE,
@@ -633,7 +636,15 @@ fn height(item: Item) -> f32 {
     }
 }
 
-fn spawn_placed(commands: &mut Commands, assets: &PlacedAssets, obstacles: &mut Obstacles, s: SpawnPlaced) {
+fn spawn_placed(commands: &mut Commands, assets: &PlacedAssets, obstacles: &mut Obstacles, mut s: SpawnPlaced) {
+    // Старые сохранения: вещь утонула в столе беседки — поднять на столешницу.
+    if let Some(t) = crate::camp::table_under(s.at)
+        && s.item.station()
+        && !matches!(s.item, Item::Lamp | Item::Torch | Item::Picture | Item::Support)
+        && s.at.y < t - 0.1
+    {
+        s.at = crate::camp::table_fit(s.at, radius(s.item)).0.with_y(t);
+    }
     let r = radius(s.item);
     // Постройка мешает только на своей высоте (в шахте — не тем, кто наверху, и наоборот).
     // Крепь стоит столбами по краям хода: середина свободна.
@@ -695,7 +706,9 @@ fn spawn_placed(commands: &mut Commands, assets: &PlacedAssets, obstacles: &mut 
         });
     }
     if furnace {
-        e.insert(Furnace::default());
+        // Для снимков: печь сразу горит (`DREAMORE_FIRE=1`, как у костра).
+        let lit = crate::shot::active() && std::env::var_os("DREAMORE_FIRE").is_some();
+        e.insert(Furnace { remote_lit: lit, ..default() });
         e.with_children(|c| {
             c.spawn((
                 FireMesh,
@@ -1019,7 +1032,7 @@ fn ground_spot(cam: &GlobalTransform, item: Item) -> Result<(Vec3, f32), String>
             at = Some(w.point + w.normal * (radius(item) + 0.05));
             break;
         }
-        if q.y < crate::camp::mine::ground(q) {
+        if q.y < crate::camp::mine::ground(q) || crate::camp::table_under(q).is_some_and(|t| q.y < t) {
             at = Some(q);
             break;
         }
@@ -1034,7 +1047,9 @@ fn ground_spot(cam: &GlobalTransform, item: Item) -> Result<(Vec3, f32), String>
     }
     let underground = o.y < crate::camp::mine::MINE_TOP;
     let at = if underground { at.with_y(at.y.max(o.y - 1.0)) } else { at };
-    let ground = crate::camp::mine::ground(at);
+    // Стол беседки: вещь встаёт на столешницу целиком или рядом, а не внутрь (правка 2026-12-16).
+    let (at, table) = crate::camp::table_fit(at, radius(item));
+    let ground = table.unwrap_or_else(|| crate::camp::mine::ground(at));
     if !underground && ground < WATER_Y + 0.05 {
         return Err(format!("{} — только на суше", item.name()));
     }
@@ -1062,8 +1077,9 @@ fn ground_spot(cam: &GlobalTransform, item: Item) -> Result<(Vec3, f32), String>
     } else if item == Item::Support {
         return Err("Крепь ставят в шахте".into());
     }
-    // Чуть утопить в землю: на склоне не должно быть щели снизу.
-    Ok((Vec3::new(at.x, ground - 0.06, at.z), yaw))
+    // Чуть утопить в землю: на склоне не должно быть щели снизу. Стол ровный.
+    let sink = if table.is_some() { 0.0 } else { 0.06 };
+    Ok((Vec3::new(at.x, ground - sink, at.z), yaw))
 }
 
 /// Бирюзовый призрак станции в руке: коробка её размера ровно там, куда она встанет по ПКМ
@@ -1144,6 +1160,9 @@ fn place(
     match station_spot(cam, item, &chests, shift) {
         Ok((at, yaw)) => {
             if inv.use_one(hand) {
+                if item == Item::Anvil {
+                    crate::sound::play_at(crate::sound::SfxId::AnvilPlace, at);
+                }
                 spawn_placed(&mut commands, &assets, &mut obstacles, SpawnPlaced { item, at, yaw, store: None });
             }
         }
@@ -1684,7 +1703,7 @@ fn furnaces(
         }
         let burning = f.glow > 0.0;
         f.flick += dt;
-        if f.flick > 0.11 {
+        if f.flick > 0.07 {
             f.flick = 0.0;
             f.frame = (f.frame + 1) % assets.fire.len() as u32;
         }

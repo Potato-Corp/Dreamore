@@ -48,6 +48,12 @@ pub struct Prop {
     site: Option<Site>,
 }
 
+impl Prop {
+    pub fn barrel(&self) -> bool {
+        self.kind == PropKind::Barrel
+    }
+}
+
 struct Track {
     pts: Vec<Vec3>,
     /// Длина колеи до каждой точки.

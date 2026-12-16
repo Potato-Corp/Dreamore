@@ -8,6 +8,10 @@ pub const MAX_REAL_LIGHTS: usize = 8;
 const HYSTERESIS: f32 = 1.5;
 /// Лампа разгорается и гаснет за столько секунд.
 const FADE_SECS: f32 = 0.3;
+/// Тень даёт только ближайшая чужая лампа не дальше этого, м (шесть проходов геометрии на лампу).
+const SHADOW_DIST: f32 = 12.0;
+/// Ближе к огню тени не считаются: иначе корпус лампы закрыл бы собой весь свет.
+const SHADOW_NEAR: f32 = 0.45;
 
 #[derive(Clone, Copy, Debug)]
 pub struct LightProfile {
@@ -77,6 +81,7 @@ fn manage(
     mut q: Query<(Entity, &mut LightSource, &mut PointLight, &mut Visibility, &GlobalTransform)>,
     mut list: Local<Vec<Candidate>>,
     mut shown: Local<usize>,
+    settings: Option<Res<crate::save::Settings>>,
 ) {
     let Ok(cam) = camera.single() else { return };
     let o = cam.translation();
@@ -88,6 +93,9 @@ fn manage(
         real: s.real,
     }));
     choose(&mut list, MAX_REAL_LIGHTS);
+    // Под землёй тени уже даёт налобный фонарь.
+    let shadows = crate::light_fx::quality(settings.as_deref()) == crate::light_fx::Quality::High && o.y > 0.0;
+    let caster = list.iter().find(|c| shadows && !c.own && c.dist < SHADOW_DIST).map(|c| c.key);
     let (t, step) = (time.elapsed_secs_wrapped(), time.delta_secs() / FADE_SECS);
     for (e, mut s, mut l, mut vis, _) in &mut q {
         let real = list.iter().any(|c| c.key == e.to_bits());
@@ -111,6 +119,8 @@ fn manage(
         }
         let power = s.last;
         l.color = s.profile.color;
+        l.shadow_maps_enabled = caster == Some(e.to_bits());
+        l.shadow_map_near_z = SHADOW_NEAR;
         l.intensity = s.profile.intensity * power * fade * (1.0 + (fi - 1.0) * k);
         l.range = s.profile.radius * (1.0 + (fr - 1.0) * k);
         vis.set_if_neq(Visibility::Inherited);

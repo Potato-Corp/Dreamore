@@ -19,6 +19,8 @@ mod craft;
 mod death_system;
 mod discord;
 mod crystal;
+mod cursor;
+mod damage_fx;
 mod drops;
 mod dunes;
 mod fishing;
@@ -37,9 +39,11 @@ mod menu;
 mod music;
 mod critters;
 mod mining;
+mod motes;
 mod nature;
 mod irradiator;
 mod lang;
+mod light_fx;
 mod shop;
 mod larbador;
 mod pda;
@@ -65,7 +69,10 @@ mod splash;
 mod station_view;
 mod style;
 mod survival;
+mod term_fx;
 mod ui_flicker;
+mod ui_fade;
+mod ui_fx;
 mod ui_skin;
 mod underwater;
 mod viewmodel;
@@ -113,6 +120,7 @@ fn main() {
             Ok("settings") => menu::Screen::Settings,
             Ok("pause") => menu::Screen::Pause,
             Ok("remote") => menu::Screen::Remote,
+            Ok("progress") => menu::Screen::Progress,
             _ => menu::Screen::Playing,
         },
         _ => menu::Screen::Playing,
@@ -176,7 +184,7 @@ fn main() {
                     ..default()
                 }),
         )
-        .add_plugins(pixel_near::NearPixelsPlugin)
+        .add_plugins((pixel_near::NearPixelsPlugin, light_fx::LightFxPlugin))
         .add_plugins((
             pixel::PixelPlugin,
             world::WorldPlugin,
@@ -192,10 +200,10 @@ fn main() {
             hands::HandsPlugin,
             mining::MiningPlugin,
         ))
-        .add_plugins((style::StylePlugin, lang::LangPlugin))
+        .add_plugins((style::StylePlugin, lang::LangPlugin, ui_fx::UiFxPlugin, ui_fade::UiFadePlugin, cursor::CursorPlugin))
         .add_plugins(craft::CraftPlugin)
         .add_plugins((drops::DropsPlugin, item_physics::ItemPhysicsPlugin, fishing::FishingPlugin, save::SavePlugin, menu::MenuPlugin))
-        .add_plugins((music::MusicPlugin, sound::SoundPlugin, subtitles::SubtitlesPlugin))
+        .add_plugins((music::MusicPlugin, sound::SoundPlugin, subtitles::SubtitlesPlugin, damage_fx::DamageFxPlugin, motes::MotesPlugin))
         .add_plugins((survival::SurvivalPlugin, death_system::DeathPlugin))
         .add_plugins((camp::CampPlugin, picture::PicturePlugin))
         .add_plugins((viewmodel::ViewmodelAnimPlugin, icon_atlas::IconAtlasPlugin, ui_skin::UiSkinPlugin, hud::HudPlugin, effects::EffectsPlugin, anvil::AnvilPlugin, books::BooksPlugin, records::RecordsPlugin))
@@ -212,6 +220,7 @@ fn main() {
         .add_plugins(station_view::StationViewPlugin)
         .add_plugins(critters::CrittersPlugin)
         .add_plugins(sector::SectorPlugin)
+        .add_plugins(term_fx::TermFxPlugin)
         .add_plugins(ui_flicker::UiFlickerPlugin)
         .add_plugins(falling_trees::FallingTreesPlugin)
         .add_plugins(atmosphere::AtmospherePlugin)

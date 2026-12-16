@@ -102,10 +102,8 @@ pub fn gazebo() -> Mesh {
     g.build()
 }
 
-/// Стог сена: купол с узором соломы (вид 11 шейдера построек: соломинки-столбики сверху вниз),
-/// поверх — сотни соломинок, лежащих по куполу сверху вниз (как сено, сброшенное вилами),
-/// у земли — рваная юбка из соломинок, расползающихся по земле. Соломинки прижаты к куполу
-/// и не торчат палками (правки 2026-12-11: «рандомные палочки»; 2026-12-12c: «пластилин и глина»).
+/// Стог сена: гладкий купол с узором соломы (вид 11 шейдера построек: соломинки-столбики сверху вниз),
+/// перевязан красной ниткой. Отдельных соломинок нет (правка 2026-12-16: «убери эти волоски»).
 pub fn haystack(seed: i32) -> Mesh {
     let mut g = Geo::default();
     g.kind = Some(11);
@@ -139,52 +137,32 @@ pub fn haystack(seed: i32) -> Mesh {
         let c = mix(STRAW_DARK, STRAW, 0.3 + 0.6 * n);
         (point(v, a, 0.0), shade(c, 0.74 + 0.26 * v))
     });
-    let mut d = Dice::new((seed as u64).wrapping_mul(31).wrapping_add(7));
-    // Соломинки по куполу: сверху вниз, чуть вбок, на 1–4 см над ним, к концу отходят сильнее.
-    for _ in 0..420 {
-        let a0 = d.range(0.0, TAU);
-        let t0 = d.next().powf(0.8) * 0.97;
-        let len = d.range(0.22, 0.5) / hgt;
-        let drift = d.range(-0.25, 0.25);
-        let c = mix(STRAW_DARK, [1.0, 0.86, 0.48], d.range(0.25, 1.0));
-        let c = shade(c, 0.8 + 0.2 * t0);
-        let w = d.range(0.009, 0.016);
-        let lift = d.range(0.01, 0.035);
-        let pts: Vec<Vec3> = (0..4)
-            .map(|k| {
-                let s = k as f32 / 3.0;
-                let t = (t0 - len * s).max(0.0);
-                point(t, a0 + drift * len * s * 3.0, lift + 0.03 * s * s)
-            })
-            .collect();
-        for k in 0..3 {
-            let (wa, wb) = (w * (1.0 - 0.25 * k as f32), w * (1.0 - 0.25 * (k + 1) as f32));
-            g.tube(pts[k], pts[k + 1], wa, wb.max(0.004), 4, c, None);
-        }
+    // Красная нитка: две петли крест-накрест через макушку и одна вокруг, наверху бантик.
+    g.kind = Some(0);
+    let red = [0.80, 0.07, 0.09];
+    let line = 0.016;
+    let turn = ph.rem_euclid(TAU);
+    for k in 0..4 {
+        let a = turn + k as f32 * FRAC_PI_2;
+        // К земле нитка идёт чуть косо, у макушки сходится в одну точку.
+        let mut pts: Vec<Vec3> = (0..=26).map(|s| s as f32 / 26.0).map(|t| point(t, a + 0.12 * (1.0 - t), 0.012)).collect();
+        pts.push(Vec3::Y * (hgt + 0.014));
+        g.rope(&pts, line, red);
     }
-    // Макушка: пучок соломинок, свисающих во все стороны.
-    for k in 0..36 {
-        let a = k as f32 / 36.0 * TAU + d.range(-0.1, 0.1);
-        let top = Vec3::Y * (hgt + 0.02);
-        let out = Vec3::new(a.cos(), 0.0, a.sin());
-        let mid = top + out * d.range(0.1, 0.18) + Vec3::Y * d.range(0.0, 0.05);
-        let end = point(d.range(0.82, 0.9), a, 0.02);
-        let c = mix(STRAW_DARK, STRAW, d.range(0.4, 1.0));
-        g.tube(top, mid, 0.014, 0.012, 4, c, None);
-        g.tube(mid, end, 0.012, 0.005, 4, c, None);
-    }
-    // Юбка у земли: соломинки расползаются наружу и ложатся на землю.
-    for _ in 0..150 {
-        let a = d.range(0.0, TAU);
-        let out = Vec3::new(a.cos(), 0.0, a.sin());
-        let p0 = point(d.range(0.05, 0.16), a, 0.0);
-        let rr = radius(0.0, a);
-        let p1 = out * (rr + d.range(0.02, 0.1)) + Vec3::Y * 0.06;
-        let side = Vec3::new(-out.z, 0.0, out.x) * d.range(-0.12, 0.12);
-        let p2 = out * (rr + d.range(0.15, 0.4)) + side + Vec3::Y * 0.015;
-        let c = mix(STRAW_DARK, STRAW, d.range(0.15, 0.85));
-        g.tube(p0, p1, 0.014, 0.012, 4, c, None);
-        g.tube(p1, p2, 0.012, 0.005, 4, c, None);
+    let ring: Vec<Vec3> = (0..=64).map(|k| k as f32 / 64.0 * TAU).map(|a| point(0.60 + 0.02 * (a * 2.0 + ph).sin(), a, 0.014)).collect();
+    g.rope(&ring, line, red);
+    let knot = Vec3::Y * (hgt + 0.03);
+    g.blob(knot, Vec3::splat(0.032), red, 0.0, 1);
+    for s in [-1.0f32, 1.0] {
+        let side = Vec3::new(turn.cos(), 0.0, turn.sin()) * s;
+        let wide = Vec3::new(-side.z, 0.0, side.x);
+        let bow: Vec<Vec3> = (0..=12).map(|k| k as f32 / 12.0 * TAU).map(|a| knot + side * 0.085 * (1.0 - a.cos()) + wide * 0.05 * a.sin() + Vec3::Y * 0.03 * (1.0 - a.cos())).collect();
+        g.rope(&bow, 0.012, red);
+        // Хвостик бантика лежит на куполе.
+        let tail = turn + 0.8 + if s > 0.0 { 0.0 } else { PI };
+        let mut pts = vec![knot];
+        pts.extend([0.985, 0.95, 0.90].map(|t| point(t, tail, 0.014)));
+        g.rope(&pts, 0.012, red);
     }
     g.build()
 }
@@ -473,20 +451,6 @@ pub fn torch(flame: bool) -> Mesh {
     g.build()
 }
 
-/// Язык пламени: капля от `base` высотой `h`, наклон `lean` вдоль X. Цвет от белого к оранжевому.
-pub fn tongue(g: &mut Geo, base: Vec3, w: f32, h: f32, lean: f32) {
-    let prof: Vec<(f32, f32)> = (0..=9)
-        .map(|i| {
-            let t = i as f32 / 9.0;
-            let r = if i == 9 { 0.0 } else { w * (4.0 * t * (1.0 - t)).max(0.0).sqrt() * (1.2 - 0.7 * t) + if i == 0 { w * 0.3 } else { 0.0 } };
-            (r, t * h)
-        })
-        .collect();
-    g.at(Transform::from_translation(base).with_rotation(Quat::from_rotation_z(lean)), |g| {
-        g.lathe(Vec3::ZERO, &prof, 10, |i| if i < 3 { [1.0, 0.95, 0.62] } else if i < 6 { [1.0, 0.70, 0.22] } else { [0.97, 0.40, 0.09] })
-    });
-}
-
 /// Поставленный факел (`qol::torch`): палка высотой `len`, шириной `w`, сверху обмотка с углём.
 pub fn torch_stick(len: f32, w: f32) -> Mesh {
     let mut g = Geo::default();
@@ -505,6 +469,19 @@ pub const FIRE_FRAMES: usize = 16;
 /// целые гармоники кадра, поэтому цикл замкнут (правки 2026-12-11: «анимацию огня переделай»).
 pub fn torch_fire(frame: usize, base: Vec3, w: f32, h: f32) -> Mesh {
     let mut g = Geo::default();
+    fire_into(&mut g, frame, base, w, h);
+    solid(g.build())
+}
+
+/// Альфа вершин — 1: у `Geo` в ней вид материала, а огонь рисуется с прозрачностью и пропал бы.
+pub fn solid(mut m: Mesh) -> Mesh {
+    if let Some(bevy::mesh::VertexAttributeValues::Float32x4(c)) = m.attribute_mut(Mesh::ATTRIBUTE_COLOR) {
+        c.iter_mut().for_each(|c| c[3] = 1.0);
+    }
+    m
+}
+
+pub fn fire_into(g: &mut Geo, frame: usize, base: Vec3, w: f32, h: f32) {
     let f = (frame % FIRE_FRAMES) as f32 / FIRE_FRAMES as f32 * TAU;
     let tall = h * (1.0 + 0.13 * (f * 2.0).sin() + 0.07 * (f * 3.0 + 1.3).sin());
     let bend = |v: f32| {
@@ -535,7 +512,6 @@ pub fn torch_fire(frame: usize, base: Vec3, w: f32, h: f32) -> Mesh {
         let s = w * 0.3 * (1.0 - up);
         g.blob(at, Vec3::new(s, s * 1.6, s), mix([1.0, 0.70, 0.22], [0.95, 0.35, 0.08], up), 0.0, 0);
     }
-    g.build()
 }
 
 /// Пламя поставленного факела, кадр `frame` из `FIRE_FRAMES`: над обмоткой на высоте `y0` (клетка `cell`).
@@ -637,15 +613,12 @@ pub fn campfire_logs(cell: f32, seed: u64) -> (Mesh, Mesh) {
     (g.build(), e.build())
 }
 
-/// Пламя костра, кадр `frame`: большой язык в середине и четыре малых вокруг (клетка `cell`).
-pub fn campfire_flame(frame: usize, cell: f32) -> Mesh {
-    let mut g = Geo::default();
-    let lean = [0.0, 0.12, 0.0, -0.12][frame];
-    let tongues = [(0.0, 0.0, 2.6, [12.0, 11.0, 13.0, 12.0][frame]), (3.0, 1.0, 1.5, [4.0, 5.0, 5.0, 3.0][frame]), (-3.0, -1.0, 1.5, [5.0, 3.0, 4.0, 5.0][frame]), (1.0, -3.0, 1.5, [3.0, 4.0, 5.0, 4.0][frame]), (-1.0, 3.0, 1.5, [5.0, 4.0, 3.0, 5.0][frame])];
-    for (k, (x, z, r, tall)) in tongues.into_iter().enumerate() {
-        tongue(&mut g, Vec3::new(x * cell, 2.0 * cell, z * cell), r * cell, tall * cell, lean * if k % 2 == 0 { 1.0 } else { -0.7 });
-    }
-    g.build()
+/// Ширина языка `tongue` при высоте 1: близко к настоящей, иначе отлетающий огонёк растянется в палку.
+pub const TONGUE_W: f32 = 0.22;
+
+/// Язык пламени костра, кадр `frame`: высота 1, ширина `TONGUE_W`; размер и место задаёт `qol::campfire`.
+pub fn tongue(frame: usize) -> Mesh {
+    torch_fire(frame, Vec3::ZERO, TONGUE_W, 1.0)
 }
 
 #[cfg(test)]
@@ -671,7 +644,7 @@ mod tests {
             torch_stick(0.6, 0.11),
             torch_flame(1, 0.6, 0.055),
             campfire(0.055, 4),
-            campfire_flame(2, 0.055),
+            tongue(2),
             campfire_logs(0.055, 1).0,
             campfire_logs(0.055, 2).1,
         ];

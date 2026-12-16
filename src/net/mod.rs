@@ -40,6 +40,7 @@ pub mod look;
 pub mod playerlist;
 pub mod playit;
 pub mod push;
+pub mod rebuild;
 pub mod pvp;
 pub mod nameplate;
 pub mod ops;
@@ -595,7 +596,11 @@ fn dummies(world: &mut World, now: f64) {
         let pos = centre + off;
         let pos = pos.with_y(crate::player::stand_y(pos.x, pos.z));
         let (held, paused, swing) = visible::dummy_extras(*id, now);
-        p.push(now, Pose { pos: pos.into(), yaw, pitch, crouch, mode: wire::Mode::Ground, held, paused, swing, vib: 0.0, t: 0.0, ..default() });
+        // `DREAMORE_NET_DUMMY_BACK=<сек>` — через сколько возрождаются.
+        let back = std::env::var("DREAMORE_NET_DUMMY_BACK").ok().and_then(|v| v.parse::<f64>().ok()).unwrap_or(f64::MAX);
+        // `DREAMORE_NET_DUMMY_DEAD=<сек>` — фигуры умирают в этот момент (снимки падения и всплытия).
+        let dead = std::env::var("DREAMORE_NET_DUMMY_DEAD").ok().and_then(|v| v.parse::<f64>().ok());
+        p.push(now, Pose { pos: pos.into(), yaw, pitch, crouch, mode: wire::Mode::Ground, held, paused, swing, vib: 0.0, t: 0.0, dead: dead.is_some_and(|d| now > d && now < d + back), ..default() });
     }
 }
 

@@ -624,6 +624,7 @@ fn select(
     mut inv: ResMut<Inventory>,
     mut wheel: Local<f32>,
     lock: Res<crate::hands::HandLock>,
+    zoom: Res<crate::qol::zoom::Zoom>,
 ) {
     const DIGITS: [KeyCode; HOTBAR] = [
         KeyCode::Digit1,
@@ -650,7 +651,8 @@ fn select(
         };
     }
     // Рыбалка: колесо крутит катушку, хотбар не листается.
-    if lock.0 {
+    // Зум: колесо меняет его силу.
+    if lock.0 || zoom.held {
         *wheel = 0.0;
         return;
     }

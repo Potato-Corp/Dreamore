@@ -1,12 +1,23 @@
-﻿//! Главное меню и пауза. Фон меню — настоящий мир: камера стоит на воде и смотрит на остров,
+﻿//! Главное меню и пауза. Фон меню — настоящий мир с зерном `MENU_SEED`: камера над водой (`VIEWS`),
 //! сверху заголовок DREAMORE, слева снизу кнопки-«пилюли», справа карточки последнего мира и управления.
 //! Esc в игре — пауза (продолжить, сохранить, настройки, сеть, в главное меню, выйти).
 //! Мультиплеер (Part 4): «Сторонние миры» в главном меню (`Screen::Remote`: локальная сеть или адрес),
 //! страница «Сетевая игра» внутри паузы (`NetUi::pause_page`: открыть мир, playit.gg, закрыть),
 //! ник — Настройки → Мультиплеер. Меню только кладёт просьбы в `net::Request`, сеть живёт в `net`.
 
+#[path = "menu_note.rs"]
+mod note;
+#[path = "menu_progress.rs"]
+mod progress;
+#[path = "menu_vanish.rs"]
+mod vanish;
+
 use crate::chat::ChatState;
-use crate::style::{Fonts, horizontal, vertical};
+use crate::style::{Fonts, gradient, horizontal, vertical};
+use crate::ui_fade::Fade;
+use progress::{last_world, progress_of, progress_screen};
+use vanish::{Gone, WorldRow};
+use crate::ui_fx::{Depth, FxButton, FxTitle, Look, Tone};
 use crate::inventory::InventoryUi;
 use crate::pixel::PixelSize;
 use crate::player::{MouseCaptured, Player, PlayerCamera};
@@ -32,6 +43,8 @@ pub enum Screen {
     Pause,
     /// «Сторонние миры»: подключиться к чужому миру.
     Remote,
+    /// «Прогрессия»: последний мир и что в нём найдено.
+    Progress,
 }
 
 /// Условие для систем игры: работают только во время игры.
@@ -78,12 +91,28 @@ pub struct Prev(pub Screen);
 struct Form {
     world: NewWorld,
     focus: Option<Field>,
+    /// Мир, который переименовывают, и новое название.
+    rename: Option<(String, String)>,
+    /// Когда сменили режим: цвета окна меняются со вспышкой.
+    flash: Option<std::time::Instant>,
+}
+
+impl Form {
+    /// Записать новое название (пустое — оставить старое).
+    fn finish_rename(&mut self) {
+        if let Some((id, name)) = self.rename.take() {
+            save::rename(&id, &name);
+            self.focus = None;
+        }
+    }
 }
 
 #[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
 enum Field {
     Name,
     Seed,
+    /// Новое название мира в списке.
+    Rename,
     /// Адрес чужого мира («Сторонние миры»).
     Address,
     /// Ник (Настройки → Мультиплеер).
@@ -124,9 +153,13 @@ fn store_text(name: &str, text: &str) {
     let _ = if text.is_empty() { std::fs::remove_file(path) } else { std::fs::write(path, text) };
 }
 
-/// Мир, который ждёт второго нажатия «Удалить».
+/// Мир, который ждёт второго нажатия (корзина стала галочкой), и когда нажали первый раз; удалённый
+/// мир, чья строка ещё рассыпается.
 #[derive(Resource, Default)]
-struct Confirm(Option<String>);
+struct Confirm(Option<(String, std::time::Instant)>, Option<Gone>);
+
+/// Галочка удаления не срабатывает раньше: случайный двойной клик по корзине мир не удалит.
+const DELETE_GUARD: std::time::Duration = std::time::Duration::from_millis(400);
 
 #[derive(Resource)]
 struct MenuAssets {
@@ -134,6 +167,8 @@ struct MenuAssets {
     title: Handle<Image>,
     /// Надпись DEMO под логотипом.
     demo: Handle<Image>,
+    /// Значок игры для угла меню (`assets/icon.png`, уменьшен).
+    icon: Handle<Image>,
     /// Картинки режимов: выживание, креатив, хардкор.
     modes: [Handle<Image>; 3],
 }
@@ -141,19 +176,20 @@ struct MenuAssets {
 #[derive(Component)]
 struct MenuRoot;
 
-#[derive(Component)]
-struct Pill;
-
 #[derive(Component, Clone, PartialEq, Debug)]
+#[require(crate::cursor::Clickable)]
 enum Act {
     Play,
-    Continue,
     Settings,
     Quit,
     Back,
     NewWorld,
     Load(String),
     Delete(String),
+    /// Переименовать мир: карандаш, второй раз (уже галочка) — записать.
+    Rename(String),
+    /// Скопировать мир.
+    Copy(String),
     Resume,
     SaveNow,
     ToTitle,
@@ -203,6 +239,12 @@ enum Act {
     TestWorld,
     /// Мир патча (`patchworld`).
     PatchWorld,
+    /// Открыть «Прогрессию».
+    Progress,
+    /// Живой интерфейс: наклоны и бегущий градиент.
+    Motion,
+    /// Качество света и теней.
+    Light(crate::light_fx::Quality),
     /// Открыть «Сторонние миры».
     Remote,
     /// «Сторонние миры»: true — локальная сеть, false — по адресу.
@@ -227,8 +269,6 @@ enum Act {
     PlayitCheck,
 }
 
-const PILL_BORDER: Color = Color::srgba(0.70, 0.93, 1.0, 0.95);
-
 pub struct MenuPlugin;
 
 impl Plugin for MenuPlugin {
@@ -240,12 +280,12 @@ impl Plugin for MenuPlugin {
             .init_resource::<SettingsScroll>()
             .init_resource::<NetUi>()
             // DREAMORE_TAB=0..3 — сразу открыть раздел настроек (для снимков).
-            .insert_resource(SettingsUi { tab: std::env::var("DREAMORE_TAB").ok().and_then(|v| v.parse().ok()).unwrap_or(0u8).min(4), rebind: None })
+            .insert_resource(SettingsUi { tab: std::env::var("DREAMORE_TAB").ok().and_then(|v| v.parse().ok()).unwrap_or(0u8).min(4), rebind: None, was: None })
             .insert_resource(Prev(Screen::Main))
             .add_systems(Startup, setup)
             .add_systems(
                 Update,
-                (focus_pause, rebind_key, esc_key, typing, clicks, lan_search, swallow_resume_click, hover, rebuild, settings_wheel, menu_camera, free_cursor, apply_pixel).chain(),
+                (focus_pause, rebind_key, esc_key, typing, clicks, lan_search, swallow_resume_click, vanish::vanish, rebuild, (note::note, flash, progress::run_intro, progress::hover_cells).chain(), fit_panel, settings_wheel, menu_camera, free_cursor, apply_pixel).chain(),
             )
             .add_systems(PreUpdate, swallow_resume_click.after(bevy::input::InputSystems));
     }
@@ -257,20 +297,24 @@ fn setup(
     assets: Res<AssetServer>,
     screen: Res<Screen>,
     mut cycle: ResMut<crate::sky::DayCycle>,
-    mut images: ResMut<Assets<Image>>,
 ) {
-    let modes = std::array::from_fn(|k| images.add(mode_art(k)));
-    let title = assets
-        .load_builder()
-        .with_settings(|s: &mut ImageLoaderSettings| {
-            s.sampler = ImageSampler::linear();
-        })
-        .load("title.png");
-    let demo = assets.load("demo.png");
+    // Порядок — как в `Mode::ALL`. Рисует `tools/mode_cards.py`.
+    let modes = ["survival", "creative", "hardcore"].map(|name| assets.load(format!("ui/mode_{name}.png")));
+    // Наклонённые картинки и уменьшенный значок без сглаживания рябят.
+    let smooth = |path: &'static str| {
+        assets
+            .load_builder()
+            .with_settings(|s: &mut ImageLoaderSettings| {
+                s.sampler = ImageSampler::linear();
+            })
+            .load(path)
+    };
+    let (title, demo, icon) = (smooth("title.png"), smooth("demo.png"), smooth("ui/menu_icon.png"));
     commands.insert_resource(MenuAssets {
         fonts: fonts.clone(),
         title,
         demo,
+        icon,
         modes,
     });
     // Меню на фоне дневного моря.
@@ -298,25 +342,75 @@ fn clicks(
     mut ui: ResMut<SettingsUi>,
     mut scroll: ResMut<SettingsScroll>,
     (mut net_ui, mut req, mut clip, mut probe): (ResMut<NetUi>, ResMut<crate::net::Request>, Option<ResMut<bevy::clipboard::Clipboard>>, MessageWriter<crate::net::playit::ProbePlayit>),
+    mut armed: Local<Option<(Screen, Act)>>,
 ) {
     // Окно скина поверх меню забирает клики себе.
-    if !mouse.just_pressed(MouseButton::Left) || crate::net::skin_editor::is_open() {
+    if crate::net::skin_editor::is_open() {
+        *armed = None;
         return;
     }
+    // Кнопка срабатывает, когда мышь отпустили над ней же: видно нажатие, и можно передумать,
+    // уведя мышь. Сравниваются действия, а не узлы: меню между этим могло перестроиться.
+    if mouse.just_released(MouseButton::Left) {
+        let was = armed.take();
+        let now = q.iter().find(|(c, _)| c.cursor_over()).map(|(_, a)| a.clone());
+        let Some(act) = now.filter(|a| was == Some((*screen, a.clone()))) else {
+            return;
+        };
+        fire(&act, &mut screen, &mut prev, &mut cmd, &mut settings, &mut confirm, &mut dirty, &mut msg, &mut captured, &mut form, &mut window, &mut ui, &mut scroll, &mut net_ui, &mut req, &mut clip, &mut probe);
+        return;
+    }
+    if !mouse.just_pressed(MouseButton::Left) {
+        return;
+    }
+    *armed = q.iter().find(|(c, _)| c.cursor_over()).map(|(_, a)| (*screen, a.clone()));
     // Клик мимо, пока клавиша ждёт нажатия, — отмена.
     if ui.rebind.is_some() && !q.iter().any(|(c, a)| c.cursor_over() && matches!(a, Act::Rebind(_))) {
         ui.rebind = None;
         dirty.0 = true;
     }
+    // Клик мимо галочки — мир остаётся.
+    if confirm.0.is_some() && !q.iter().any(|(c, a)| c.cursor_over() && matches!(a, Act::Delete(_))) {
+        confirm.0 = None;
+        dirty.0 = true;
+    }
+    // Клик мимо названия мира записывает его (по галочке — запишет сама кнопка).
+    if form.rename.is_some() && !q.iter().any(|(c, a)| c.cursor_over() && (*a == Act::Focus(Field::Rename) || matches!(a, Act::Rename(id) if form.rename.as_ref().is_some_and(|r| r.0 == *id)))) {
+        form.finish_rename();
+        dirty.0 = true;
+    }
     // Клик мимо поля ввода снимает с него фокус.
-    if form.focus.is_some() && !q.iter().any(|(c, a)| c.cursor_over() && matches!(a, Act::Focus(_) | Act::Paste(_))) {
+    if form.rename.is_none() && form.focus.is_some() && !q.iter().any(|(c, a)| c.cursor_over() && matches!(a, Act::Focus(_) | Act::Paste(_))) {
         form.focus = None;
         dirty.0 = true;
     }
-    // Одна кнопка за клик: кнопки перестраиваются после него.
-    if let Some((_, act)) = q.iter().find(|(c, _)| c.cursor_over()) {
+}
+
+/// Действие кнопки.
+#[allow(clippy::too_many_arguments)]
+fn fire(
+    act: &Act,
+    screen: &mut Screen,
+    prev: &mut Prev,
+    cmd: &mut Cmd,
+    settings: &mut Settings,
+    confirm: &mut Confirm,
+    dirty: &mut MenuDirty,
+    msg: &mut MenuMsg,
+    captured: &mut MouseCaptured,
+    form: &mut Form,
+    window: &mut Query<&mut Window, With<PrimaryWindow>>,
+    ui: &mut SettingsUi,
+    scroll: &mut SettingsScroll,
+    net_ui: &mut NetUi,
+    req: &mut crate::net::Request,
+    clip: &mut Option<ResMut<bevy::clipboard::Clipboard>>,
+    probe: &mut MessageWriter<crate::net::playit::ProbePlayit>,
+) {
+    {
         match act {
             Act::Play => *screen = Screen::Worlds,
+            Act::Progress => *screen = Screen::Progress,
             Act::Remote => {
                 *screen = Screen::Remote;
                 form.focus = (!net_ui.local).then_some(Field::Address);
@@ -376,11 +470,6 @@ fn clicks(
                 form.focus = Some(*field);
                 dirty.0 = true;
             }
-            Act::Continue => {
-                if let Some(id) = save::last_id() {
-                    cmd.0 = Some(Command::Load(id));
-                }
-            }
             Act::Settings => {
                 prev.0 = *screen;
                 *screen = Screen::Settings;
@@ -415,6 +504,7 @@ fn clicks(
                 let r = &mut form.world.rules;
                 // Читы по умолчанию: в креативе есть, в хардкоре нет.
                 if r.mode != *m {
+                    form.flash = settings.ui_motion.then(std::time::Instant::now);
                     r.mode = *m;
                     r.cheats = r.creative();
                     r.bonus = !r.hardcore();
@@ -458,13 +548,32 @@ fn clicks(
             Act::PatchWorld => cmd.0 = Some(Command::Patch),
             Act::Load(id) => cmd.0 = Some(Command::Load(id.clone())),
             Act::Delete(id) => {
-                if confirm.0.as_deref() == Some(id.as_str()) {
-                    cmd.0 = Some(Command::Delete(id.clone()));
-                    confirm.0 = None;
-                } else {
-                    confirm.0 = Some(id.clone());
-                    dirty.0 = true;
+                match &confirm.0 {
+                    Some((old, at)) if old == id => {
+                        if at.elapsed() >= DELETE_GUARD {
+                            cmd.0 = Some(Command::Delete(id.clone()));
+                            confirm.1 = settings.ui_motion.then(|| Gone::new(id.clone()));
+                            confirm.0 = None;
+                        }
+                    }
+                    _ => {
+                        confirm.0 = Some((id.clone(), std::time::Instant::now()));
+                        dirty.0 = true;
+                    }
                 }
+            }
+            Act::Rename(id) => {
+                if form.rename.as_ref().is_some_and(|r| r.0 == *id) {
+                    form.finish_rename();
+                } else if let Some(m) = save::read_meta(id) {
+                    form.rename = Some((id.clone(), m.name));
+                    form.focus = Some(Field::Rename);
+                }
+                dirty.0 = true;
+            }
+            Act::Copy(id) => {
+                save::duplicate(id);
+                dirty.0 = true;
             }
             Act::Resume => {
                 *screen = Screen::Playing;
@@ -504,6 +613,16 @@ fn clicks(
                 if let Ok(mut w) = window.single_mut() {
                     w.present_mode = if settings.vsync { bevy::window::PresentMode::AutoVsync } else { bevy::window::PresentMode::AutoNoVsync };
                 }
+                settings.store();
+                dirty.0 = true;
+            }
+            Act::Motion => {
+                settings.ui_motion = !settings.ui_motion;
+                settings.store();
+                dirty.0 = true;
+            }
+            Act::Light(q) => {
+                settings.light = *q;
                 settings.store();
                 dirty.0 = true;
             }
@@ -625,12 +744,19 @@ fn esc_key(
     death: Res<crate::death_system::DeathState>,
     mut was_open: Local<bool>,
     mut net_ui: ResMut<NetUi>,
+    (mut form, mut dirty): (ResMut<Form>, ResMut<MenuDirty>),
 ) {
     let blocked = *was_open || chat.open || inv.open;
     *was_open = chat.open || inv.open;
     // В титрах финала Esc — пропуск титров, а не пауза.
     // Esc в окне скина закрывает только его.
     if !keys.just_pressed(KeyCode::Escape) || crate::shot::active() || crate::sector::ending::playing() || crate::net::skin_editor::is_open() {
+        return;
+    }
+    // Esc, пока печатают название мира, — оставить старое.
+    if form.rename.take().is_some() {
+        form.focus = None;
+        dirty.0 = true;
         return;
     }
     match *screen {
@@ -645,7 +771,7 @@ fn esc_key(
         }
         Screen::Settings if prev.0 == Screen::Pause => *screen = Screen::Pause,
         Screen::Create => *screen = Screen::Worlds,
-        Screen::Worlds | Screen::Settings | Screen::Remote => *screen = Screen::Main,
+        Screen::Worlds | Screen::Settings | Screen::Remote | Screen::Progress => *screen = Screen::Main,
         _ => {}
     }
 }
@@ -710,7 +836,7 @@ fn typing(
     (held, mut clip): (Res<ButtonInput<KeyCode>>, Option<ResMut<bevy::clipboard::Clipboard>>),
 ) {
     let events: Vec<KeyboardInput> = keys.read().cloned().collect();
-    if !matches!(*screen, Screen::Create | Screen::Remote | Screen::Settings | Screen::Pause) {
+    if !matches!(*screen, Screen::Create | Screen::Worlds | Screen::Remote | Screen::Settings | Screen::Pause) {
         return;
     }
     let ctrl = held.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]);
@@ -729,6 +855,10 @@ fn typing(
         let (text, max) = match field {
             Field::Name => (&mut form.world.name, 32),
             Field::Seed => (&mut form.world.seed, 20),
+            Field::Rename => match form.rename.as_mut() {
+                Some(r) => (&mut r.1, 32),
+                None => continue,
+            },
             Field::Address => (&mut ui.address, 80),
             Field::Nick => (&mut ui.nick, crate::net::wire::MAX_NICK),
             Field::Playit => (&mut ui.playit, 80),
@@ -759,7 +889,12 @@ fn typing(
             dirty.0 = true;
             continue;
         }
-        if net_field && ev.logical_key == Key::Tab {
+        if field == Field::Rename && ev.logical_key == Key::Enter {
+            form.finish_rename();
+            dirty.0 = true;
+            continue;
+        }
+        if (net_field || field == Field::Rename) && ev.logical_key == Key::Tab {
             continue;
         }
         match &ev.logical_key {
@@ -790,29 +925,19 @@ fn typing(
     }
 }
 
-/// Кнопка под мышью светлее, чуть крупнее и выезжает вправо.
-type HoverQuery<'a> = (Entity, &'a RelativeCursorPosition, &'a mut BackgroundGradient, &'a mut UiTransform, Has<Chosen>);
+/// Окно, которое на маленьком экране ужимается целиком: `0` — размер, под который оно свёрстано.
+#[derive(Component)]
+struct FitPanel(Vec2);
 
-fn hover(
-    mut q: Query<HoverQuery, With<Pill>>,
-    mut was: Local<bevy::platform::collections::HashSet<Entity>>,
-) {
-    for (e, c, mut bg, mut tf, chosen) in &mut q {
-        let on = c.cursor_over();
-        if on == was.contains(&e) {
-            continue;
+fn fit_panel(window: Query<&Window, With<PrimaryWindow>>, mut q: Query<(&FitPanel, &mut UiTransform)>) {
+    let Ok(w) = window.single() else {
+        return;
+    };
+    for (fit, mut tf) in &mut q {
+        let k = (w.width() / fit.0.x).min(w.height() / fit.0.y).clamp(0.4, 1.0);
+        if (tf.scale.x - k).abs() > 1e-3 {
+            tf.scale = Vec2::splat(k);
         }
-        if on {
-            was.insert(e);
-        } else {
-            was.remove(&e);
-        }
-        *bg = if chosen && !on { chosen_bg() } else { pill_bg(on) };
-        *tf = UiTransform {
-            translation: Val2::px(if on { 8.0 } else { 0.0 }, 0.0),
-            scale: Vec2::splat(if on { 1.03 } else { 1.0 }),
-            ..default()
-        };
     }
 }
 
@@ -847,6 +972,23 @@ fn apply_pixel(
 }
 
 // ---------- Камера меню ----------
+
+/// Мир за меню: всегда один и тот же.
+pub const MENU_SEED: u32 = 1;
+
+/// Виды в этом мире: глаза (x, высота, z) и куда смотреть, градусы. Камера над водой, вода и перед
+/// ней, деревья не ближе 16 м (проверяет `menu_views_are_clear`, новые ищет `menu_spots`).
+/// Каждый вход в меню — следующий вид, первый после запуска случайный.
+const VIEWS: [(&str, Vec3, f32); 2] = [
+    ("пальмовый остров", Vec3::new(-116.0, 17.6, 140.0), 270.0),
+    ("Янтарный Лес", Vec3::new(-712.0, 40.3, -556.0), 202.0),
+];
+
+/// С какого вида начать: `DREAMORE_MENU=0|1` или случайно.
+fn first_view() -> usize {
+    let env = std::env::var("DREAMORE_MENU").ok().and_then(|v| v.parse::<usize>().ok());
+    env.unwrap_or_else(|| std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as usize)) % VIEWS.len()
+}
 
 /// Точка на воде, откуда виден остров: глубокая вода, между ней и центром острова в основном море.
 fn find_pose() -> (Vec3, f32) {
@@ -893,6 +1035,7 @@ fn find_pose() -> (Vec3, f32) {
     (Vec3::new(p.x, y, p.y), (-d.x).atan2(-d.y))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn menu_camera(
     time: Res<Time>,
     screen: Res<Screen>,
@@ -900,16 +1043,31 @@ fn menu_camera(
     mut pose: Local<Option<(u32, Vec3, f32)>>,
     mut player: Query<(&mut Player, &mut Transform), Without<PlayerCamera>>,
     mut camera: Query<&mut Transform, With<PlayerCamera>>,
+    mut menu_sky: ResMut<crate::sky::MenuSky>,
+    mut view: Local<Option<usize>>,
 ) {
     // Настройки из паузы — мы всё ещё в мире: игрока не трогаем.
     let in_world = *screen == Screen::Settings && prev.0 == Screen::Pause;
-    if in_world || matches!(*screen, Screen::Playing | Screen::Pause) {
+    let menu = !in_world && !matches!(*screen, Screen::Playing | Screen::Pause);
+    menu_sky.set_if_changed(menu);
+    if !menu {
+        // Вышли в мир: в следующий раз — другой вид.
+        if *screen == Screen::Playing {
+            *pose = None;
+        }
         return;
     }
     // Вид запоминается для своего мира: после смены мира ищем заново.
     let seed = terrain::world_seed();
     if pose.is_none_or(|p| p.0 != seed) {
-        let (at, yaw) = find_pose();
+        let (at, yaw) = if seed == MENU_SEED {
+            let i = view.map_or_else(first_view, |i| (i + 1) % VIEWS.len());
+            *view = Some(i);
+            let (_, eye, yaw) = VIEWS[i];
+            (eye - Vec3::Y * crate::player::EYE, yaw.to_radians())
+        } else {
+            find_pose()
+        };
         info!(
             "вид меню: {at:?}, yaw {:.0}°, глубина {:.1} м",
             yaw.to_degrees(),
@@ -925,9 +1083,9 @@ fn menu_camera(
     };
     let t = time.elapsed_secs();
     p.velocity = Vec3::ZERO;
-    // Медленно осматриваемся и покачиваемся на волне.
-    p.yaw = yaw0 + (t * 0.05).sin() * 0.22;
-    p.pitch = -0.06 + (t * 0.4).sin() * 0.01;
+    // Медленно осматриваемся и чуть покачиваемся.
+    p.yaw = yaw0 + (t * 0.05).sin() * 0.10;
+    p.pitch = 0.02 + (t * 0.4).sin() * 0.01;
     tf.translation = at + Vec3::Y * (t * 0.9).sin() * 0.05;
     tf.rotation = Quat::from_rotation_y(p.yaw);
     ctf.rotation = Quat::from_rotation_x(p.pitch);
@@ -954,19 +1112,21 @@ fn rebuild(
     settings: Res<Settings>,
     confirm: Res<Confirm>,
     form: Res<Form>,
-    msg: Res<MenuMsg>,
     slot: Res<Slot>,
     roots: Query<Entity, With<MenuRoot>>,
     scroll: Res<SettingsScroll>,
-    ui: Res<SettingsUi>,
+    mut ui: ResMut<SettingsUi>,
     mut last: Local<Option<Screen>>,
-    mut last_msg: Local<String>,
     (net, peers, net_ui, mut last_net, lan, check): NetView,
-    my_skin: Res<crate::net::look::MySkin>,
+    (my_skin, icons, children, fades, mut last_page): (Res<crate::net::look::MySkin>, Option<Res<crate::inventory::ui::ItemIcons>>, Query<&Children>, Query<&Fade>, Local<(u8, bool, bool)>),
 ) {
     let Some(assets) = assets else {
         return;
     };
+    // Удалённый мир ещё рассыпается: окно перестроится, когда место под ним схлопнется.
+    if confirm.1.is_some() && *screen == Screen::Worlds && *last == Some(Screen::Worlds) {
+        return;
+    }
     // Сетевые окна перестраиваются, когда меняется сеть.
     let net_now = if matches!(*screen, Screen::Main | Screen::Remote | Screen::Pause) {
         let lan: Vec<_> = lan.found.iter().map(|w| (&w.addr, &w.nick, &w.world, w.version_ok)).collect();
@@ -975,27 +1135,94 @@ fn rebuild(
     } else {
         String::new()
     };
-    let changed = *last != Some(*screen) || dirty.0 || *last_msg != msg.0 || *last_net != net_now;
+    let changed = *last != Some(*screen) || dirty.0 || *last_net != net_now;
     if !changed {
         return;
     }
     *last_net = net_now;
+    let moved = last.is_some_and(|l| l != *screen);
     *last = Some(*screen);
     dirty.0 = false;
-    last_msg.clone_from(&msg.0);
+    let page = (ui.tab, net_ui.pause_page, net_ui.local);
+    let turned = *last_page != page;
+    // «Сетевая игра» в паузе: затемнение за окном одно на оба окна и не меняется, перетекают только сами
+    // окна. Раньше два затемнения складывались, и за окном мелькало чёрное (правка 2026-12-16).
+    let swap = settings.ui_motion && !moved && last_page.1 != page.1;
+    *last_page = page;
+    // Новый экран — старое окно тает само; поменялась мелочь — просто перестроить.
+    // Раздел настроек — то же окно: оно стоит на месте, проступает только список (раньше старое
+    // окно таяло поверх нового, и фон на миг гас).
+    let tab = turned && !moved && *screen == Screen::Settings;
+    let smooth = settings.ui_motion && moved;
+    // С чем сравнивать настройки: от этого зависит надпись кнопки внизу.
+    if *screen != Screen::Settings {
+        ui.was = None;
+    } else if moved || ui.was.is_none() {
+        ui.was = Some((*settings, net_ui.nick.clone(), my_skin.0));
+    }
+    let mut panel_seen = 1.0f32;
+    let mut seen = 1.0;
     for e in &roots {
-        commands.entity(e).despawn();
+        let t = fades.get(e).map_or(1.0, |f| f.t);
+        if !smooth && !swap {
+            seen = t;
+            panel_seen = children.get(e).ok().and_then(|c| c.iter().find_map(|k| fades.get(k).ok())).map_or(1.0, |f| f.t);
+            commands.entity(e).despawn();
+            continue;
+        }
+        for k in std::iter::once(e).chain(children.iter_descendants(e)) {
+            commands.entity(k).remove::<(MenuRoot, Act, SettingsList, crate::cursor::Clickable)>();
+        }
+        // Поверх нового окна: вкладки меняются без провала яркости.
+        commands.entity(e).insert((Fade::hide(t), GlobalZIndex(31)));
+        if swap {
+            commands.entity(e).insert(BackgroundColor(Color::NONE));
+            panel_seen = 0.0;
+        }
     }
     let f = &assets.fonts;
     match *screen {
         Screen::Playing => {}
         Screen::Main => main_screen(&mut commands, &assets, &net.status),
+        Screen::Progress => {
+            let now = last_world().map(|m| {
+                let (seen, cells) = save::found_in(&m.id);
+                progress_of(m, seen, cells)
+            });
+            progress_screen(&mut commands, f, now, icons.as_deref());
+        }
         Screen::Remote => remote_screen(&mut commands, f, &net.status, &net_ui, form.focus, &lan),
-        Screen::Worlds => worlds_screen(&mut commands, f, confirm.0.as_deref()),
+        Screen::Worlds => worlds_screen(&mut commands, f, confirm.0.as_ref().map(|c| c.0.as_str()), form.rename.as_ref(), scroll.0),
         Screen::Create => create_screen(&mut commands, &assets, &form),
         Screen::Settings => settings_screen(&mut commands, f, &settings, scroll.0, &ui, &net_ui, form.focus, my_skin.0),
         Screen::Pause if net_ui.pause_page => net_page(&mut commands, f, &net.status, &peers, &net_ui, form.focus, &check),
-        Screen::Pause => pause_screen(&mut commands, f, &msg.0, slot.0.as_ref(), &net.status),
+        Screen::Pause => pause_screen(&mut commands, f, slot.0.as_ref(), &net.status),
+    }
+    if tab && settings.ui_motion && seen >= 1.0 {
+        commands.queue(|world: &mut World| {
+            let list: Vec<Entity> = world.query_filtered::<Entity, With<SettingsList>>().iter(world).collect();
+            for e in list {
+                world.entity_mut(e).insert(Fade::show(0.0));
+            }
+        });
+    }
+    if panel_seen < 1.0 && *screen == Screen::Pause {
+        commands.queue(move |world: &mut World| {
+            let panels: Vec<Entity> = world.query_filtered::<&Children, With<MenuRoot>>().iter(world).flat_map(|c| c.iter()).collect();
+            for e in panels {
+                world.entity_mut(e).insert(Fade::show(panel_seen));
+            }
+        });
+    }
+    // Окно проступает; вкладка того же окна сразу на месте, а старая тает над ней.
+    let from = if smooth && moved { 0.0 } else { seen };
+    if from < 1.0 && *screen != Screen::Playing {
+        commands.queue(move |world: &mut World| {
+            let new: Vec<Entity> = world.query_filtered::<Entity, With<MenuRoot>>().iter(world).collect();
+            for e in new {
+                world.entity_mut(e).insert(Fade::show(from));
+            }
+        });
     }
 }
 
@@ -1014,186 +1241,190 @@ fn text(b: &mut ChildSpawnerCommands, f: &Fonts, s: impl Into<String>, size: f32
     b.spawn((Text::new(crate::lang::tr(&s.into())), tfont(f, size), TextColor(color), shadow()));
 }
 
-/// Градиент кнопки: светлый верх, насыщенная середина, глубокий низ. Под мышью — светлее.
-fn pill_bg(hover: bool) -> BackgroundGradient {
-    if hover {
-        vertical(&[
-            Color::srgb(0.72, 0.95, 1.0),
-            Color::srgb(0.26, 0.68, 1.0),
-            Color::srgb(0.08, 0.36, 0.90),
-        ])
-    } else {
-        vertical(&[
-            Color::srgba(0.42, 0.80, 1.0, 0.95),
-            Color::srgba(0.10, 0.46, 0.96, 0.92),
-            Color::srgba(0.04, 0.20, 0.62, 0.92),
-        ])
-    }
+/// Фон карточек и окон: глубокий индиго с закатным краем, как небо в сумерках.
+fn card_bg() -> BackgroundGradient {
+    gradient(
+        2.6,
+        &[
+            Color::srgba(0.15, 0.22, 0.56, 0.90),
+            Color::srgba(0.11, 0.12, 0.38, 0.92),
+            Color::srgba(0.20, 0.09, 0.33, 0.94),
+        ],
+    )
 }
 
-/// Фон карточек и окон.
-fn card_bg() -> BackgroundGradient {
-    vertical(&[
-        Color::srgba(0.16, 0.54, 1.0, 0.88),
-        Color::srgba(0.06, 0.32, 0.82, 0.88),
-        Color::srgba(0.03, 0.17, 0.52, 0.92),
-    ])
+/// Мягкая тень: окно или кнопка приподняты над фоном.
+fn lift(blur: f32, alpha: f32) -> BoxShadow {
+    BoxShadow::new(Color::srgba(0.02, 0.02, 0.12, alpha), Val::Px(0.0), Val::Px(blur * 0.35), Val::Px(0.0), Val::Px(blur))
 }
+
+/// Тонкая светлая кромка окон.
+const RIM: Color = Color::srgba(0.72, 0.80, 1.0, 0.30);
 
 /// Фон строк внутри окон: тёмное стекло.
 fn row_bg() -> BackgroundGradient {
     horizontal(&[
-        Color::srgba(0.01, 0.05, 0.16, 0.62),
-        Color::srgba(0.02, 0.10, 0.28, 0.45),
+        Color::srgba(0.02, 0.03, 0.15, 0.55),
+        Color::srgba(0.05, 0.05, 0.22, 0.38),
     ])
-}
-
-const NAVY: Color = Color::srgb(0.02, 0.07, 0.22);
-
-/// Блик сверху кнопки: полупрозрачная белая полоса, тающая книзу.
-fn gloss(b: &mut ChildSpawnerCommands, radius: f32) {
-    b.spawn((
-        Node {
-            position_type: PositionType::Absolute,
-            left: Val::Px(radius * 0.5),
-            right: Val::Px(radius * 0.5),
-            top: Val::Px(3.0),
-            height: Val::Percent(42.0),
-            border_radius: BorderRadius::all(Val::Px(radius)),
-            ..default()
-        },
-        vertical(&[Color::srgba(1.0, 1.0, 1.0, 0.42), Color::srgba(1.0, 1.0, 1.0, 0.0)]),
-    ));
 }
 
 /// Значок в кружке кнопки.
 fn icon_of(act: &Act) -> &'static str {
     match act {
-        Act::Play | Act::Continue | Act::Resume => "▶",
+        Act::Play | Act::Resume => "▶",
         Act::Settings => "⚙",
         Act::Quit => "✕",
-        Act::Back | Act::NetPage(false) => "↩",
         Act::Remote | Act::JoinAddress | Act::NetPage(true) | Act::Host(_) => "▶",
         Act::StopNet | Act::CancelJoin => "✕",
         Act::NewWorld | Act::Create => "✚",
         Act::SaveNow => "✔",
         Act::ToTitle => "⌂",
+        Act::Progress => "★",
         _ => "•",
     }
 }
 
-/// Большая кнопка-пилюля: градиент, белая кромка, тёмная обводка, блик, кружок со значком и надпись.
+/// Кнопка с откликом на мышь: ключ — действие, по нему наведение переживает перестройку меню.
+fn fx(act: &Act, look: Look, grow: f32, depth: Depth) -> FxButton {
+    FxButton::new(look, format!("{act:?}"), grow, depth)
+}
+
+/// Надпись по букве: на наклонённой кнопке каждая буква стоит на своём месте в перспективе, ближние
+/// крупнее. Шрифт моноширинный, шаг букв — 0,55 размера.
+fn letters(b: &mut ChildSpawnerCommands, f: &Fonts, s: &str, size: f32, look: Look) {
+    let font = tfont(f, size);
+    let step = (size * 0.92).round().max(11.0) * 0.55;
+    b.spawn(Node::default()).with_children(|row| {
+        for c in s.chars() {
+            row.spawn(Node { width: Val::Px(step), justify_content: JustifyContent::Center, ..default() })
+                // Надпись уже переведена: отдельные буквы переводить нельзя.
+                .with_children(|l| {
+                    l.spawn((Text::new(c.to_string()), crate::lang::Verbatim, font.clone(), ink(look)));
+                });
+        }
+    });
+}
+
+/// Цвет и тень надписи: на тёплых кнопках синяя тень делает буквы грязными.
+fn ink(look: Look) -> (TextColor, TextShadow) {
+    let shade = match look {
+        // На жёлтом белые буквы без плотной тени теряются.
+        Look::Warm(Tone::Gold) | Look::Chosen(Tone::Gold) => Color::srgba(0.28, 0.10, 0.0, 0.95),
+        Look::Warm(_) | Look::Chosen(_) => Color::srgba(0.30, 0.04, 0.20, 0.75),
+        Look::Dim(_) => Color::srgba(0.10, 0.02, 0.04, 0.75),
+        _ => Color::srgba(0.02, 0.02, 0.14, 0.70),
+    };
+    (TextColor(Color::WHITE), TextShadow { offset: Vec2::new(0.0, 2.0), color: shade })
+}
+
+/// Большая кнопка: пластина, которая наклоняется за мышью, значок и надпись. Главное действие тёплое.
 fn pill(b: &mut ChildSpawnerCommands, f: &Fonts, label: &str, act: Act, width: f32) {
+    pill_tone(b, f, label, act, width, None);
+}
+
+/// Большая кнопка в цвет режима (`tone`), без него — обычная.
+fn pill_tone(b: &mut ChildSpawnerCommands, f: &Fonts, label: &str, act: Act, width: f32, tone: Option<Tone>) {
     let icon = icon_of(&act);
+    let main = matches!(act, Act::Play | Act::Create | Act::NewWorld | Act::Resume);
+    let look = if main { Look::Warm(tone.unwrap_or(Tone::Sunset)) } else { tone.map_or(Look::Calm, Look::Dim) };
     b.spawn((
-        Pill,
+        fx(&act, look, 0.03, Depth::BUTTON),
         act,
-        RelativeCursorPosition::default(),
         Node {
             width: Val::Px(width),
-            height: Val::Px(62.0),
+            height: Val::Px(60.0),
             align_items: AlignItems::Center,
-            padding: UiRect::left(Val::Px(6.0)),
-            column_gap: Val::Px(16.0),
-            border: UiRect::all(Val::Px(3.0)),
-            border_radius: BorderRadius::all(Val::Px(31.0)),
+            padding: UiRect::left(Val::Px(10.0)),
+            column_gap: Val::Px(14.0),
+            border_radius: BorderRadius::all(Val::Px(20.0)),
             ..default()
         },
-        pill_bg(false),
-        BorderColor::all(Color::srgba(0.85, 0.97, 1.0, 0.95)),
-        Outline::new(Val::Px(2.5), Val::Px(0.0), NAVY),
-        UiTransform::default(),
     ))
     .with_children(|p| {
-        gloss(p, 28.0);
         p.spawn((
             Node {
-                width: Val::Px(46.0),
-                height: Val::Px(46.0),
+                width: Val::Px(40.0),
+                height: Val::Px(40.0),
                 justify_content: JustifyContent::Center,
                 align_items: AlignItems::Center,
-                border: UiRect::all(Val::Px(3.0)),
-                border_radius: BorderRadius::all(Val::Percent(50.0)),
+                border_radius: BorderRadius::all(Val::Px(13.0)),
                 ..default()
             },
-            vertical(&[Color::srgb(0.62, 0.97, 1.0), Color::srgb(0.06, 0.36, 0.86)]),
-            BorderColor::all(Color::WHITE),
-            Outline::new(Val::Px(1.5), Val::Px(0.0), NAVY),
+            BackgroundColor(Color::srgba(1.0, 1.0, 1.0, if main { 0.22 } else { 0.11 })),
         ))
         .with_children(|c| {
             c.spawn((
                 Text::new(icon),
                 TextFont {
                     font: f.symbol.clone().into(),
-                    font_size: 22.0.into(),
+                    font_size: 20.0.into(),
                     ..default()
                 },
                 TextColor(Color::WHITE),
-                shadow(),
             ));
         });
-        p.spawn((Text::new(crate::lang::tr(label)), tfont(f, 28.0), TextColor(Color::WHITE), shadow()));
+        letters(p, f, &crate::lang::tr(label), 27.0, look);
     });
 }
 
-/// Маленькая кнопка без кружка.
-fn small(b: &mut ChildSpawnerCommands, f: &Fonts, label: &str, act: Act, width: f32) {
+/// Кнопка выхода из окна: большая, без значка (правка 2026-12-16).
+fn return_button(b: &mut ChildSpawnerCommands, f: &Fonts, label: &str, act: Act, width: f32, look: Look) {
+    let mut fx = fx(&act, look, 0.03, Depth::BUTTON);
+    // «Вернуться» ↔ «Применить»: тёплый цвет вырастает из середины, как у переключателей.
+    fx.group = Some((fx.key.clone(), Look::Calm));
     b.spawn((
-        Pill,
+        fx,
         act,
-        RelativeCursorPosition::default(),
+        Node { width: Val::Px(width), height: Val::Px(60.0), justify_content: JustifyContent::Center, align_items: AlignItems::Center, border_radius: BorderRadius::all(Val::Px(20.0)), ..default() },
+    ))
+    .with_children(|p| letters(p, f, &crate::lang::tr(label), 27.0, look));
+}
+
+/// Кнопка с одной надписью. `rest` — вид невыбранного варианта, если это вариант выбора.
+fn plain(b: &mut ChildSpawnerCommands, f: &Fonts, label: &str, act: Act, look: Look, rest: Option<Look>, (width, height, size): (f32, f32, f32)) {
+    // Все розово-золотые кнопки наклоняются за мышью, синие мелкие — нет.
+    let mut fx = fx(&act, look, 0.05, if matches!(look, Look::Chosen(_)) { Depth::SMALL } else { Depth::FLAT });
+    // Вариант выбора: между вариантами одного действия выделение переезжает (`ui_fx::Slide`).
+    fx.group = rest.map(|r| {
+        // Клавиши — отдельные строки, а не варианты одного выбора.
+        let end = if matches!(act, Act::Rebind(_)) { None } else { fx.key.find('(') };
+        (fx.key[..end.unwrap_or(fx.key.len())].to_string(), r)
+    });
+    b.spawn((
+        fx,
+        act,
         Node {
             width: Val::Px(width),
-            height: Val::Px(42.0),
+            height: Val::Px(height),
             justify_content: JustifyContent::Center,
             align_items: AlignItems::Center,
-            border: UiRect::all(Val::Px(2.0)),
-            border_radius: BorderRadius::all(Val::Px(21.0)),
+            border_radius: BorderRadius::all(Val::Px(height * 0.34)),
             ..default()
         },
-        pill_bg(false),
-        BorderColor::all(Color::srgba(0.85, 0.97, 1.0, 0.95)),
-        Outline::new(Val::Px(2.0), Val::Px(0.0), NAVY),
-        UiTransform::default(),
     ))
     .with_children(|p| {
-        gloss(p, 18.0);
-        p.spawn((Text::new(crate::lang::tr(label)), tfont(f, 19.0), TextColor(Color::WHITE), shadow()));
+        if matches!(look, Look::Chosen(_)) {
+            letters(p, f, &crate::lang::tr(label), size, look);
+        } else {
+            p.spawn((Text::new(crate::lang::tr(label)), tfont(f, size), ink(look)));
+        }
     });
 }
 
-/// Золотой фон выбранного варианта.
-fn chosen_bg() -> BackgroundGradient {
-    vertical(&[Color::srgb(1.0, 0.92, 0.55), Color::srgb(0.98, 0.70, 0.18), Color::srgb(0.78, 0.44, 0.06)])
+/// Маленькая кнопка.
+fn small(b: &mut ChildSpawnerCommands, f: &Fonts, label: &str, act: Act, width: f32) {
+    plain(b, f, label, act, Look::Calm, None, (width, 42.0, 19.0));
 }
 
 /// Кнопка-вариант: выбранная золотая.
 fn choice(b: &mut ChildSpawnerCommands, f: &Fonts, label: &str, act: Act, width: f32, on: bool) {
-    let mut e = b.spawn((
-        Pill,
-        act,
-        RelativeCursorPosition::default(),
-        Node {
-            width: Val::Px(width),
-            height: Val::Px(38.0),
-            justify_content: JustifyContent::Center,
-            align_items: AlignItems::Center,
-            border: UiRect::all(Val::Px(2.0)),
-            border_radius: BorderRadius::all(Val::Px(19.0)),
-            ..default()
-        },
-        if on { chosen_bg() } else { pill_bg(false) },
-        BorderColor::all(if on { Color::srgb(1.0, 0.97, 0.80) } else { Color::srgba(0.85, 0.97, 1.0, 0.95) }),
-        Outline::new(Val::Px(2.0), Val::Px(0.0), NAVY),
-        UiTransform::default(),
-    ));
-    if on {
-        e.insert(Chosen);
-    }
-    e.with_children(|p| {
-        gloss(p, 16.0);
-        p.spawn((Text::new(crate::lang::tr(label)), tfont(f, 18.0), TextColor(Color::WHITE), shadow()));
-    });
+    plain(b, f, label, act, if on { Look::Chosen(Tone::Sunset) } else { Look::Calm }, Some(Look::Calm), (width, 38.0, 18.0));
+}
+
+/// Кнопка-вариант в цвет режима: выбранная яркая и живая, остальные тёмные того же цвета.
+fn choice_tone(b: &mut ChildSpawnerCommands, f: &Fonts, label: &str, act: Act, width: f32, on: bool, tone: Tone) {
+    plain(b, f, label, act, if on { Look::Chosen(tone) } else { Look::Dim(tone) }, Some(Look::Dim(tone)), (width, 38.0, 18.0));
 }
 
 fn full<'a>(commands: &'a mut Commands, dim: f32) -> EntityCommands<'a> {
@@ -1212,7 +1443,7 @@ fn full<'a>(commands: &'a mut Commands, dim: f32) -> EntityCommands<'a> {
     ))
 }
 
-fn panel_node(width: f32) -> (Node, BackgroundGradient, BorderColor, Outline) {
+fn panel_node(width: f32) -> (Node, BackgroundGradient, BorderColor, BoxShadow) {
     (
         Node {
             width: Val::Px(width),
@@ -1220,13 +1451,13 @@ fn panel_node(width: f32) -> (Node, BackgroundGradient, BorderColor, Outline) {
             align_items: AlignItems::Center,
             row_gap: Val::Px(14.0),
             padding: UiRect::all(Val::Px(26.0)),
-            border: UiRect::all(Val::Px(3.0)),
-            border_radius: BorderRadius::all(Val::Px(22.0)),
+            border: UiRect::all(Val::Px(1.5)),
+            border_radius: BorderRadius::all(Val::Px(24.0)),
             ..default()
         },
         card_bg(),
-        BorderColor::all(PILL_BORDER),
-        Outline::new(Val::Px(2.5), Val::Px(0.0), NAVY),
+        BorderColor::all(RIM),
+        lift(44.0, 0.55),
     )
 }
 
@@ -1258,7 +1489,6 @@ fn ago(saved: u64) -> String {
 
 fn main_screen(commands: &mut Commands, assets: &MenuAssets, net: &crate::net::Status) {
     let f = &assets.fonts;
-    let last = save::last_id().and_then(|id| save::read_meta(&id));
     commands
         .spawn((
             MenuRoot,
@@ -1278,113 +1508,51 @@ fn main_screen(commands: &mut Commands, assets: &MenuAssets, net: &crate::net::S
                     left: Val::Px(0.0),
                     bottom: Val::Px(0.0),
                     width: Val::Percent(100.0),
-                    height: Val::Percent(48.0),
+                    height: Val::Percent(70.0),
                     ..default()
                 },
-                BackgroundColor(Color::srgba(0.0, 0.04, 0.14, 0.28)),
+                vertical(&[Color::srgba(0.03, 0.03, 0.16, 0.0), Color::srgba(0.03, 0.03, 0.16, 0.16), Color::srgba(0.05, 0.02, 0.17, 0.50)]),
             ));
-            // Заголовок.
+            // Одна колонка: логотип сверху, кнопки посередине оставшегося места.
             root.spawn(Node {
-                position_type: PositionType::Absolute,
-                top: Val::Percent(4.0),
                 width: Val::Percent(100.0),
+                height: Val::Percent(100.0),
                 flex_direction: FlexDirection::Column,
                 align_items: AlignItems::Center,
                 ..default()
             })
-            .with_children(|row| {
-                row.spawn((
-                    ImageNode::new(assets.title.clone()),
-                    Node {
-                        width: Val::Vw(64.0),
-                        aspect_ratio: Some(1818.0 / 516.0),
-                        ..default()
-                    },
+            .with_children(|col| {
+                // Ширина логотипа — от окна, но не больше, чем позволяет высота.
+                let wide = |k: f32| (Val::Vw(k), Val::Vh(k * 16.0 / 9.0));
+                let (w, max) = wide(41.0);
+                col.spawn((
+                    FxTitle { image: assets.title.clone(), mirror: 0.665, cell: 6.0, key: "title", gold: true },
+                    Node { width: w, max_width: max, aspect_ratio: Some(1818.0 / 516.0), margin: UiRect::top(Val::Vh(1.5)), flex_shrink: 0.0, ..default() },
                 ));
                 // DEMO под логотипом (`assets/demo.png`, рисует `tools/demo_title.py`, со своим отражением, как у логотипа), поверх отражения логотипа.
-                row.spawn((
-                    ImageNode::new(assets.demo.clone()),
-                    Node {
-                        width: Val::Vw(14.0),
-                        aspect_ratio: Some(348.0 / 168.0),
-                        margin: UiRect::top(Val::Vw(-6.5)),
-                        ..default()
-                    },
-                ));
-            });
-            // Кнопки слева снизу.
-            root.spawn(Node {
-                position_type: PositionType::Absolute,
-                left: Val::Percent(14.0),
-                bottom: Val::Percent(8.0),
-                flex_direction: FlexDirection::Column,
-                row_gap: Val::Px(14.0),
-                ..default()
-            })
-            .with_children(|col| {
-                pill(col, f, "Играть", Act::Play, 340.0);
-                pill(col, f, "Сторонние миры", Act::Remote, 340.0);
-                pill(col, f, "Настройки", Act::Settings, 340.0);
-                pill(col, f, "Выход", Act::Quit, 340.0);
-                // Почему отключило от чужого мира (хост закрыл мир, пропала связь).
-                if let crate::net::Status::Failed(why) = net {
-                    text(col, f, why.clone(), 16.0, FAIL);
-                }
-            });
-            // Карточки справа.
-            root.spawn(Node {
-                position_type: PositionType::Absolute,
-                right: Val::Percent(8.0),
-                bottom: Val::Percent(8.0),
-                width: Val::Px(470.0),
-                flex_direction: FlexDirection::Column,
-                row_gap: Val::Px(14.0),
-                ..default()
-            })
-            .with_children(|col| {
-                let (_, bg, border, outline) = panel_node(470.0);
+                let (w, max) = wide(9.0);
                 col.spawn((
-                    Node {
-                        flex_direction: FlexDirection::Column,
-                        row_gap: Val::Px(8.0),
-                        padding: UiRect::all(Val::Px(18.0)),
-                        border: UiRect::all(Val::Px(3.0)),
-                        border_radius: BorderRadius::all(Val::Px(18.0)),
-                        ..default()
-                    },
-                    bg,
-                    border,
-                    outline,
-                ))
-                .with_children(|c| match &last {
-                    Some(m) => {
-                        text(c, f, m.name.clone(), 24.0, Color::WHITE);
-                        text(
-                            c,
-                            f,
-                            format!("Время игры: {} · сохранено {}", playtime(m.playtime), ago(m.saved)),
-                            16.0,
-                            Color::srgb(0.85, 0.94, 1.0),
-                        );
-                        c.spawn(Node {
-                            margin: UiRect::top(Val::Px(6.0)),
-                            ..default()
-                        })
-                        .with_children(|r| small(r, f, "Продолжить", Act::Continue, 200.0));
-                    }
-                    None => {
-                        text(c, f, "Добро пожаловать!", 28.0, Color::WHITE);
-                        text(
-                            c,
-                            f,
-                            "Миров пока нет. Нажми «Играть» и создай первый.",
-                            16.0,
-                            Color::srgb(0.85, 0.94, 1.0),
-                        );
-                    }
-                });
-                progress_card(col, f);
+                    FxTitle { image: assets.demo.clone(), mirror: DEMO_MIRROR, cell: 6.0, key: "demo", gold: false },
+                    Node { width: w, max_width: max, aspect_ratio: Some(348.0 / 168.0), margin: UiRect::top(Val::Vh(-7.4)), flex_shrink: 0.0, ..default() },
+                ));
+                col.spawn(Node { flex_grow: 1.0, flex_direction: FlexDirection::Column, justify_content: JustifyContent::Center, align_items: AlignItems::Center, row_gap: Val::Px(14.0), padding: UiRect::bottom(Val::Vh(4.0)), ..default() })
+                    .with_children(|list| {
+                        pill(list, f, "Играть", Act::Play, 340.0);
+                        pill(list, f, "Сторонние миры", Act::Remote, 340.0);
+                        pill(list, f, "Прогрессия", Act::Progress, 340.0);
+                        pill(list, f, "Настройки", Act::Settings, 340.0);
+                        pill(list, f, "Выход", Act::Quit, 340.0);
+                        // Почему отключило от чужого мира (хост закрыл мир, пропала связь).
+                        if let crate::net::Status::Failed(why) = net {
+                            text(list, f, why.clone(), 16.0, FAIL);
+                        }
+                    });
             });
+            // Значок игры в углу.
+            root.spawn((
+                ImageNode::new(assets.icon.clone()),
+                Node { position_type: PositionType::Absolute, right: Val::Px(18.0), bottom: Val::Px(16.0), width: Val::Px(72.0), height: Val::Px(72.0), ..default() },
+            ));
             // Версия в углу.
             root.spawn((
                 Text::new(concat!("Dreamore v", env!("CARGO_PKG_VERSION"))),
@@ -1400,21 +1568,32 @@ fn main_screen(commands: &mut Commands, assets: &MenuAssets, net: &crate::net::S
             ));
             // Автор музыки меню (music.rs).
             root.spawn((
-                Text::new("Музыка: Creo — Marine Snow"),
-                tfont(f, 14.0),
-                TextColor(Color::srgba(1.0, 1.0, 1.0, 0.6)),
-                shadow(),
+                Text::new("Музыка: Pixel Potato — Marine Snow"),
+                tfont(f, 9.0),
+                TextColor(Color::srgba(1.0, 1.0, 1.0, 0.42)),
                 Node {
                     position_type: PositionType::Absolute,
-                    right: Val::Px(16.0),
-                    bottom: Val::Px(10.0),
+                    left: Val::Px(8.0),
+                    bottom: Val::Px(3.0),
                     ..default()
                 },
             ));
         });
 }
 
-fn worlds_screen(commands: &mut Commands, f: &Fonts, confirm: Option<&str>) {
+/// Квадратная кнопка-значок (карандаш, копия, корзина).
+fn icon_button(b: &mut ChildSpawnerCommands, f: &Fonts, icon: &str, act: Act, look: Look) {
+    b.spawn((
+        fx(&act, look, 0.06, Depth::FLAT),
+        act,
+        Node { width: Val::Px(42.0), height: Val::Px(42.0), flex_shrink: 0.0, justify_content: JustifyContent::Center, align_items: AlignItems::Center, border_radius: BorderRadius::all(Val::Px(14.0)), ..default() },
+    ))
+    .with_children(|p| {
+        p.spawn((Text::new(icon), crate::lang::Verbatim, TextFont { font: f.symbol.clone().into(), font_size: 20.0.into(), ..default() }, ink(look)));
+    });
+}
+
+fn worlds_screen(commands: &mut Commands, f: &Fonts, confirm: Option<&str>, rename: Option<&(String, String)>, scroll: f32) {
     // Мир патча — своя строка сверху (создаётся при первом входе), в общем списке его нет.
     let worlds: Vec<Meta> = save::list().into_iter().filter(|m| m.id != crate::patchworld::SAVE_ID).collect();
     full(commands, 0.35).with_children(|root| {
@@ -1446,10 +1625,21 @@ fn worlds_screen(commands: &mut Commands, f: &Fonts, confirm: Option<&str>) {
             if worlds.is_empty() {
                 text(p, f, "Пока ни одного мира", 18.0, Color::srgb(0.85, 0.94, 1.0));
             }
-            for m in worlds.iter().take(6) {
+            // Список листается колесом, как настройки: копий может стать много.
+            p.spawn((
+                SettingsList,
+                RelativeCursorPosition::default(),
+                ScrollPosition(Vec2::new(0.0, scroll)),
+                Node { width: Val::Percent(100.0), max_height: Val::Vh(52.0), flex_direction: FlexDirection::Column, row_gap: Val::Px(12.0), overflow: Overflow::scroll_y(), ..default() },
+            ))
+            .with_children(|p| {
+            for m in &worlds {
+                let typed = rename.filter(|r| r.0 == m.id);
                 p.spawn((
+                    WorldRow(m.id.clone()),
                     Node {
                         width: Val::Percent(100.0),
+                        flex_shrink: 0.0,
                         justify_content: JustifyContent::SpaceBetween,
                         align_items: AlignItems::Center,
                         padding: UiRect::axes(Val::Px(16.0), Val::Px(10.0)),
@@ -1464,6 +1654,10 @@ fn worlds_screen(commands: &mut Commands, f: &Fonts, confirm: Option<&str>) {
                         ..default()
                     })
                     .with_children(|c| {
+                        if let Some((_, name)) = typed {
+                            input(c, f, name, "", Field::Rename, true, 380.0);
+                            return;
+                        }
                         text(c, f, m.name.clone(), 22.0, Color::WHITE);
                         text(
                             c,
@@ -1479,27 +1673,30 @@ fn worlds_screen(commands: &mut Commands, f: &Fonts, confirm: Option<&str>) {
                     })
                     .with_children(|b| {
                         small(b, f, "Играть", Act::Load(m.id.clone()), 120.0);
-                        let del = if confirm == Some(m.id.as_str()) {
-                            "Точно?"
-                        } else {
-                            "Удалить"
-                        };
-                        small(b, f, del, Act::Delete(m.id.clone()), 120.0);
+                        // Тестовый мир узнают по названию: переименованный пересоздался бы заново.
+                        if m.id != crate::testworld::SAVE_ID {
+                            let (icon, look) = if typed.is_some() { ("✔", Look::Chosen(Tone::Gold)) } else { ("✎", Look::Calm) };
+                            icon_button(b, f, icon, Act::Rename(m.id.clone()), look);
+                        }
+                        icon_button(b, f, "⧉", Act::Copy(m.id.clone()), Look::Calm);
+                        let (icon, look) = if confirm == Some(m.id.as_str()) { ("✔", Look::Chosen(Tone::Red)) } else { ("🗑", Look::Calm) };
+                        icon_button(b, f, icon, Act::Delete(m.id.clone()), look);
                     });
                 });
             }
+            });
             p.spawn(Node {
                 column_gap: Val::Px(14.0),
                 margin: UiRect::top(Val::Px(8.0)),
                 ..default()
             })
             .with_children(|b| {
-                pill(b, f, "Новый мир", Act::NewWorld, 300.0);
+                pill(b, f, "Новый мир", Act::NewWorld, 245.0);
                 // Тестовый мир только в отладочной сборке, в релизе (демо) его нет.
                 if cfg!(debug_assertions) {
-                    pill(b, f, "Тестовый мир", Act::TestWorld, 300.0);
+                    pill(b, f, "Тестовый мир", Act::TestWorld, 250.0);
                 }
-                pill(b, f, "Назад", Act::Back, 220.0);
+                return_button(b, f, "Вернуться", Act::Back, 180.0, Look::Calm);
             });
         });
     });
@@ -1551,212 +1748,13 @@ fn input(b: &mut ChildSpawnerCommands, f: &Fonts, value: &str, hint: &str, field
             ..default()
         },
         vertical(&[Color::srgba(0.01, 0.06, 0.20, 0.85), Color::srgba(0.04, 0.16, 0.42, 0.85)]),
-        BorderColor::all(if focused { Color::WHITE } else { PILL_BORDER }),
-        Outline::new(Val::Px(if focused { 2.0 } else { 0.0 }), Val::Px(1.0), Color::srgba(0.5, 0.9, 1.0, 0.8)),
+        BorderColor::all(if focused { Color::srgb(1.0, 0.84, 0.52) } else { RIM }),
+        Outline::new(Val::Px(if focused { 2.0 } else { 0.0 }), Val::Px(1.0), Color::srgba(1.0, 0.72, 0.36, 0.45)),
         UiTransform::default(),
     ))
     .with_children(|c| {
         c.spawn((Text::new(shown), tfont(f, 19.0), TextColor(color)));
     });
-}
-
-/// Прогресс мира: доля найденных рыб, минералов, предметов и выпитого времени.
-struct Progress {
-    name: String,
-    /// (подпись, найдено, всего)
-    parts: [(&'static str, usize, usize); 3],
-    total: f32,
-}
-
-/// Самый прокачанный мир: у кого больше всего найдено.
-fn best_progress() -> Option<Progress> {
-    use crate::inventory::Item;
-    let all = Item::all();
-    let count = |f: &dyn Fn(&Item) -> bool, list: &[Item]| list.iter().filter(|i| f(i)).count();
-    let fish = |i: &Item| matches!(i, Item::Fish(_));
-    let ore = |i: &Item| matches!(i, Item::Ore(_));
-    let rest = |i: &Item| !matches!(i, Item::Fish(_) | Item::Ore(_));
-    save::list()
-        .into_iter()
-        .map(|m| {
-            let mut seen = save::seen_items(&m.id);
-            seen.sort_by_key(|i| i.id());
-            seen.dedup();
-            let parts = [
-                ("Рыбы", count(&fish, &seen), count(&fish, &all)),
-                ("Минералы", count(&ore, &seen), count(&ore, &all)),
-                ("Предметы", count(&rest, &seen), count(&rest, &all)),
-            ];
-            let total = parts.iter().map(|p| p.1 as f32 / p.2.max(1) as f32).sum::<f32>() / 3.0;
-            Progress { name: m.name, parts, total }
-        })
-        .max_by(|a, b| a.total.total_cmp(&b.total))
-}
-
-/// Координатная прямая: ось со стрелкой, деления, подписи и точка прогресса.
-fn number_line(p: &mut ChildSpawnerCommands, f: &Fonts, k: f32, color: Color, big: bool) {
-    let h = if big { 64.0 } else { 18.0 };
-    let y = if big { 26.0 } else { 8.0 };
-    p.spawn(Node { width: Val::Percent(100.0), height: Val::Px(h), ..default() }).with_children(|r| {
-        let abs = |left: Val, top: f32, w: Val, h: f32| Node { position_type: PositionType::Absolute, left, top: Val::Px(top), width: w, height: Val::Px(h), ..default() };
-        // Ось и пройденная часть.
-        r.spawn((abs(Val::Percent(0.0), y, Val::Percent(96.0), 4.0), BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.55))));
-        r.spawn((abs(Val::Percent(0.0), y, Val::Percent(92.0 * k), 4.0), BackgroundColor(color)));
-        if big {
-            // Стрелка на конце ступеньками.
-            for s in 0..4 {
-                let hh = 14.0 - 4.0 * s as f32;
-                r.spawn((abs(Val::Percent(96.0 + s as f32 * 0.8), y + 2.0 - hh * 0.5, Val::Percent(0.8), hh.max(3.0)), BackgroundColor(Color::WHITE)));
-            }
-        }
-        let ticks = if big { 10 } else { 4 };
-        for t in 0..=ticks {
-            let at = t as f32 / ticks as f32;
-            let major = !big || t % 5 == 0;
-            let len = if major { 14.0 } else { 8.0 };
-            r.spawn((
-                abs(Val::Percent(92.0 * at), y + 2.0 - len * 0.5, Val::Px(2.0), len),
-                BackgroundColor(if at <= k + 1e-3 { color } else { Color::srgba(1.0, 1.0, 1.0, 0.6) }),
-            ));
-            if big && major {
-                r.spawn((
-                    Text::new(format!("{}%", t * 10)),
-                    tfont(f, 13.0),
-                    TextColor(Color::srgb(0.85, 0.94, 1.0)),
-                    Node { position_type: PositionType::Absolute, left: Val::Percent(92.0 * at), top: Val::Px(y + 14.0), ..default() },
-                ));
-            }
-        }
-        // Точка на прямой.
-        let d = if big { 18.0 } else { 10.0 };
-        let mut dot = abs(Val::Percent(92.0 * k), y + 2.0 - d * 0.5, Val::Px(d), d);
-        dot.margin = UiRect::left(Val::Px(-d * 0.5));
-        dot.border = UiRect::all(Val::Px(2.0));
-        dot.border_radius = BorderRadius::all(Val::Percent(50.0));
-        r.spawn((dot, BackgroundColor(color), BorderColor::all(Color::WHITE)));
-    });
-}
-
-fn progress_card(col: &mut ChildSpawnerCommands, f: &Fonts) {
-    col.spawn((
-        Node {
-            flex_direction: FlexDirection::Column,
-            row_gap: Val::Px(5.0),
-            padding: UiRect::all(Val::Px(18.0)),
-            border: UiRect::all(Val::Px(3.0)),
-            border_radius: BorderRadius::all(Val::Px(18.0)),
-            ..default()
-        },
-        card_bg(),
-        BorderColor::all(PILL_BORDER),
-        Outline::new(Val::Px(2.5), Val::Px(0.0), NAVY),
-    ))
-    .with_children(|c| {
-        let Some(p) = best_progress() else {
-            text(c, f, "Здесь появится прогресс твоего лучшего мира", 15.0, Color::srgb(0.85, 0.94, 1.0));
-            number_line(c, f, 0.0, Color::srgb(1.0, 0.82, 0.30), true);
-            return;
-        };
-        text(c, f, format!("Прогресс: {} · {:.0}%", p.name, p.total * 100.0), 16.0, Color::srgb(0.85, 0.94, 1.0));
-        number_line(c, f, p.total.clamp(0.0, 1.0), Color::srgb(1.0, 0.82, 0.30), true);
-        let colors = [Color::srgb(0.45, 0.92, 1.0), Color::srgb(0.85, 0.60, 1.0), Color::srgb(0.55, 1.0, 0.60)];
-        for ((name, have, all), color) in p.parts.into_iter().zip(colors) {
-            c.spawn(Node { width: Val::Percent(100.0), align_items: AlignItems::Center, column_gap: Val::Px(10.0), ..default() }).with_children(|row| {
-                row.spawn(Node { width: Val::Px(170.0), flex_shrink: 0.0, ..default() }).with_children(|l| text(l, f, format!("{name}: {have}/{all}"), 15.0, Color::srgb(0.92, 0.97, 1.0)));
-                row.spawn(Node { flex_grow: 1.0, ..default() }).with_children(|l| number_line(l, f, have as f32 / all.max(1) as f32, color, false));
-            });
-        }
-    });
-}
-
-/// Пиксельная картинка режима 48x48: 0 полянка с солнцем, 1 море с солнцем, 2 пещера бладстоуна.
-/// Сторона картинки режима в пикселях (показывается 1:1).
-const MODE_ART: i32 = 160;
-
-fn mode_art(kind: usize) -> Image {
-    use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
-    // Рисунок задан в клетках 48×48, считается в 160×160: края и зерно мельче.
-    const N: i32 = MODE_ART;
-    const S: f32 = 48.0 / N as f32;
-    let hash = |x: i32, y: i32| {
-        let h = (x as u32).wrapping_mul(374_761_393) ^ (y as u32).wrapping_mul(668_265_263);
-        let h = (h ^ (h >> 13)).wrapping_mul(1_274_126_177);
-        ((h ^ (h >> 16)) & 1023) as f32 / 1023.0
-    };
-    let mut data = Vec::with_capacity((N * N * 4) as usize);
-    for y in 0..N {
-        for x in 0..N {
-            let (fx, fy) = (x as f32 * S, y as f32 * S);
-            let dist = |cx: f32, cy: f32| ((fx - cx).powi(2) + (fy - cy).powi(2)).sqrt();
-            let cloud = |cx: f32, cy: f32| dist(cx, cy) < 3.6 || dist(cx + 4.0, cy + 1.0) < 2.8 || dist(cx - 4.0, cy + 1.0) < 2.6;
-            let sun = |cx: f32, cy: f32, r: f32| {
-                let d = dist(cx, cy);
-                if d < r { Some([255, 236, 128]) } else if d < r + 1.6 { Some([255, 248, 200]) } else { None }
-            };
-            let c: [u8; 3] = match kind {
-                0 => {
-                    // Небо, солнце, два холма и трава с цветами.
-                    let far = 27.0 + (fx * 0.16).sin() * 3.0;
-                    let near = 33.0 + (fx * 0.11 + 2.0).sin() * 3.0;
-                    if fy > near {
-                        let r = hash(x, y);
-                        let blade = hash(x, 7) * 2.0 + near;
-                        if r > 0.985 { [255, 120, 140] } else if r > 0.97 { [255, 240, 150] } else if fy < blade + 1.0 { [150, 226, 84] } else if r > 0.6 { [92, 178, 58] } else { [74, 158, 50] }
-                    } else if fy > far {
-                        if hash(x, y) > 0.7 { [120, 196, 92] } else { [104, 182, 82] }
-                    } else if let Some(s) = sun(36.0, 11.0, 5.0) {
-                        s
-                    } else if cloud(13.0, 11.0) {
-                        [255, 255, 255]
-                    } else if fy < 12.0 { [92, 178, 250] } else if fy < 24.0 { [124, 198, 255] } else { [164, 220, 255] }
-                }
-                1 => {
-                    // Море до горизонта, солнце над водой, дорожка света.
-                    let hz = 25.0;
-                    if fy < hz {
-                        if let Some(s) = sun(24.0, 17.0, 7.0) { s } else if cloud(9.0, 8.0) || cloud(40.0, 6.0) { [255, 244, 236] } else if fy < 8.0 { [96, 186, 250] } else if fy < 16.0 { [140, 210, 255] } else { [255, 224, 180] }
-                    } else {
-                        let d = fy - hz;
-                        let path = (fx - 24.0).abs() < 2.0 + d * 0.35 && hash(x / 3, y) > 0.35;
-                        let wave = (fx * 0.7 + fy.floor() * fy.floor() * 0.35).sin();
-                        if path { [255, 240, 170] } else if wave > 0.75 { [120, 226, 240] } else if d < 6.0 { [42, 150, 220] } else if d < 14.0 { [28, 120, 200] } else { [20, 92, 172] }
-                    }
-                }
-                _ => {
-                    // Чёрный силуэт сводов, за ним красное зарево, серая дымка и активные кристаллы.
-                    let top = 9.0 + (fx * 0.31).sin() * 3.0 + hash((fx / 2.0) as i32, 1) * 8.0 * (1.0 - (fx - 24.0).abs() / 34.0);
-                    let bottom = 38.0 - (fx * 0.23 + 1.0).sin() * 2.5 - hash((fx / 2.0) as i32, 2) * 4.0;
-                    let side = (fx - 24.0).abs() + hash((fy / 3.0) as i32, 4) * 4.0 > 21.0;
-                    let crystal = [(15.0, 37.0, 4.0, 15.0), (21.0, 39.0, 5.0, 22.0), (28.0, 38.0, 4.0, 12.0), (33.0, 39.0, 3.0, 17.0)]
-                        .iter()
-                        .find_map(|(cx, base, w, h): &(f32, f32, f32, f32)| {
-                            let t = (base - fy) / h;
-                            let half = if t > 0.75 { w * 0.5 * (1.0 - t) / 0.25 } else { w * 0.5 };
-                            ((0.0..1.0).contains(&t) && (fx - cx).abs() <= half).then_some((fx - cx) / half.max(0.1))
-                        });
-                    if let Some(s) = crystal {
-                        if s < -0.3 { [255, 120, 100] } else if s < 0.35 { [226, 24, 32] } else { [128, 6, 18] }
-                    } else if fy < top || fy > bottom || side {
-                        if hash(x, y) > 0.93 { [34, 30, 34] } else { [12, 8, 12] }
-                    } else {
-                        let d = dist(24.0, 28.0);
-                        let b = d + hash(x, y) * 2.0;
-                        if b < 8.0 { [150, 34, 36] } else if b < 13.0 { [104, 30, 34] } else if b < 18.0 { [84, 72, 76] } else { [54, 50, 56] }
-                    }
-                }
-            };
-            data.extend_from_slice(&[c[0], c[1], c[2], 255]);
-        }
-    }
-    let mut img = Image::new(
-        Extent3d { width: N as u32, height: N as u32, depth_or_array_layers: 1 },
-        TextureDimension::D2,
-        data,
-        TextureFormat::Rgba8UnormSrgb,
-        bevy::asset::RenderAssetUsages::default(),
-    );
-    img.sampler = ImageSampler::nearest();
-    img
 }
 
 fn create_screen(commands: &mut Commands, assets: &MenuAssets, form: &Form) {
@@ -1765,13 +1763,19 @@ fn create_screen(commands: &mut Commands, assets: &MenuAssets, form: &Form) {
     let w = &form.world;
     let r = w.rules;
     let soft = Color::srgb(0.85, 0.94, 1.0);
+    // Все кнопки экрана — в цвет выбранного режима.
+    let tone = match r.mode {
+        Mode::Survival => Tone::Gold,
+        Mode::Creative | Mode::Spectator => Tone::Sunset,
+        Mode::Hardcore => Tone::Red,
+    };
     full(commands, 0.35).with_children(|root| {
         let mut panel = panel_node(1210.0);
         panel.0.max_width = Val::Percent(98.0);
         panel.0.max_height = Val::Percent(96.0);
         panel.0.padding = UiRect::all(Val::Px(20.0));
         panel.0.row_gap = Val::Px(12.0);
-        root.spawn(panel).with_children(|p| {
+        root.spawn((panel, FitPanel(Vec2::new(1234.0, 715.0)))).with_children(|p| {
             text(p, f, "Новый мир", 32.0, Color::WHITE);
             p.spawn(Node { width: Val::Percent(100.0), column_gap: Val::Px(18.0), align_items: AlignItems::Start, ..default() }).with_children(|cols| {
                 // Слева: название, зерно и режим.
@@ -1784,34 +1788,7 @@ fn create_screen(commands: &mut Commands, assets: &MenuAssets, form: &Form) {
                     });
                     c.spawn(Node { width: Val::Percent(100.0), justify_content: JustifyContent::SpaceBetween, ..default() }).with_children(|row| {
                         for (k, mode) in Mode::ALL.into_iter().enumerate() {
-                            let on = r.mode == mode;
-                            row.spawn((
-                                Act::Mode(mode),
-                                RelativeCursorPosition::default(),
-                                Node {
-                                    flex_direction: FlexDirection::Column,
-                                    align_items: AlignItems::Center,
-                                    row_gap: Val::Px(6.0),
-                                    padding: UiRect::all(Val::Px(6.0)),
-                                    border: UiRect::all(Val::Px(4.0)),
-                                    border_radius: BorderRadius::all(Val::Px(14.0)),
-                                    ..default()
-                                },
-                                row_bg(),
-                                BorderColor::all(if on { Color::srgb(1.0, 0.84, 0.32) } else { Color::srgba(0.7, 0.93, 1.0, 0.35) }),
-                            ))
-                            .with_children(|card| {
-                                card.spawn((
-                                    ImageNode::new(assets.modes[k].clone()).with_color(if on { Color::WHITE } else { Color::srgb(0.72, 0.76, 0.84) }),
-                                    Node {
-                                        width: Val::Px(MODE_ART as f32),
-                                        height: Val::Px(MODE_ART as f32),
-                                        border_radius: BorderRadius::all(Val::Px(8.0)),
-                                        ..default()
-                                    },
-                                ));
-                                text(card, f, mode.name(), 22.0, if on { Color::srgb(1.0, 0.90, 0.55) } else { Color::WHITE });
-                            });
+                            mode_card(row, f, assets.modes[k].clone(), mode, r.mode == mode, form.flash.filter(|_| r.mode == mode).map(|at| (at, tone)));
                         }
                     });
                     let hint = match r.mode {
@@ -1827,7 +1804,7 @@ fn create_screen(commands: &mut Commands, assets: &MenuAssets, form: &Form) {
                     let opt_row = |c: &mut ChildSpawnerCommands, label: &str, items: &[(&str, Act, bool)], width: f32| {
                         setting_row(c, f, label, |b| {
                             for (name, act, on) in items {
-                                choice(b, f, name, act.clone(), width, *on);
+                                choice_tone(b, f, name, act.clone(), width, *on, tone);
                             }
                         });
                     };
@@ -1862,10 +1839,100 @@ fn create_screen(commands: &mut Commands, assets: &MenuAssets, form: &Form) {
                 });
             });
             p.spawn(Node { column_gap: Val::Px(14.0), ..default() }).with_children(|b| {
-                pill(b, f, "Создать", Act::Create, 280.0);
-                pill(b, f, "Назад", Act::Back, 220.0);
+                pill_tone(b, f, "Создать", Act::Create, 280.0, Some(tone));
+                return_button(b, f, "Вернуться", Act::Back, 220.0, Look::Dim(tone));
             });
+            if let Some(at) = form.flash {
+                glare(p, at, tone, 0.26, 24.0);
+            }
         });
+    });
+}
+
+/// Вспышка при смене режима: цвета под ней уже новые, а свет в их тон гаснет.
+#[derive(Component)]
+struct Glare {
+    at: std::time::Instant,
+    color: Color,
+    peak: f32,
+}
+
+const GLARE_SECS: f32 = 0.55;
+
+impl Glare {
+    fn now(&self) -> Color {
+        let left = (1.0 - self.at.elapsed().as_secs_f32() / GLARE_SECS).max(0.0);
+        self.color.with_alpha(self.peak * left * left)
+    }
+}
+
+/// Свет поверх родителя целиком; окно между этим может перестроиться — начало хранит `Form::flash`.
+fn glare(p: &mut ChildSpawnerCommands, at: std::time::Instant, tone: Tone, peak: f32, radius: f32) {
+    let color = match tone {
+        Tone::Sunset => Color::srgb(1.0, 0.62, 0.72),
+        Tone::Gold => Color::srgb(1.0, 0.84, 0.45),
+        Tone::Red => Color::srgb(1.0, 0.42, 0.38),
+    };
+    let g = Glare { at, color, peak };
+    if g.now().alpha() <= 0.0 {
+        return;
+    }
+    let edge = Val::Px(0.0);
+    p.spawn((
+        BackgroundColor(g.now()),
+        g,
+        ZIndex(5),
+        Node { position_type: PositionType::Absolute, left: edge, right: edge, top: edge, bottom: edge, border_radius: BorderRadius::all(Val::Px(radius)), ..default() },
+    ));
+}
+
+fn flash(mut commands: Commands, mut q: Query<(Entity, &Glare, &mut BackgroundColor)>) {
+    for (e, g, mut c) in &mut q {
+        c.0 = g.now();
+        if c.0.alpha() <= 0.0 {
+            commands.entity(e).despawn();
+        }
+    }
+}
+
+/// Размер карточки режима и её рисунка (92×124 точки рисунка, 2:1).
+const CARD: Vec2 = Vec2::new(184.0, 322.0);
+const CARD_ART: f32 = 248.0;
+
+/// Карточка режима: рисунок, который тает в подпись, название и пара слов. Выбранная — в золотой
+/// рамке, остальные приглушены. Рисунок, рамку и наклон рисует `ui_button.wesl`.
+fn mode_card(row: &mut ChildSpawnerCommands, f: &Fonts, art: Handle<Image>, mode: crate::rules::Mode, on: bool, lit: Option<(std::time::Instant, Tone)>) {
+    use crate::rules::Mode;
+    let (about, low) = match mode {
+        Mode::Creative => ("Полёт и всё под рукой", Color::srgb(0.30, 0.17, 0.44)),
+        Mode::Hardcore => ("Жажда, усталость и никаких поблажек", Color::srgb(0.17, 0.04, 0.13)),
+        _ => ("Добывай, строй и доживи до утра", Color::srgb(0.22, 0.13, 0.30)),
+    };
+    let act = Act::Mode(mode);
+    let mut plate = fx(&act, Look::Card(low), 0.035, Depth::CARD);
+    plate.art = Some((art, CARD_ART / CARD.y, on));
+    row.spawn((
+        plate,
+        act,
+        Node { width: Val::Px(CARD.x), height: Val::Px(CARD.y), border_radius: BorderRadius::all(Val::Px(18.0)), ..default() },
+    ))
+    .with_children(|card| {
+        card.spawn(Node {
+            position_type: PositionType::Absolute,
+            top: Val::Px(CARD_ART - 22.0),
+            width: Val::Percent(100.0),
+            padding: UiRect::horizontal(Val::Px(12.0)),
+            flex_direction: FlexDirection::Column,
+            row_gap: Val::Px(4.0),
+            ..default()
+        })
+        .with_children(|c| {
+            text(c, f, mode.name(), 23.0, if on { Color::srgb(1.0, 0.88, 0.56) } else { Color::WHITE });
+            text(c, f, about, 14.0, Color::srgba(0.92, 0.92, 1.0, 0.86));
+        });
+        if let Some((at, tone)) = lit {
+            glare(card, at, tone, 0.55, 18.0);
+        }
     });
 }
 
@@ -1874,11 +1941,9 @@ fn create_screen(commands: &mut Commands, assets: &MenuAssets, form: &Form) {
 struct SettingsUi {
     tab: u8,
     rebind: Option<u8>,
+    /// Настройки, ник и цвета фигуры, какими они были при открытии окна.
+    was: Option<(Settings, String, Option<crate::net::look::Skin>)>,
 }
-
-/// Кнопка выбранного варианта: золотая, наведение её не перекрашивает в синий насовсем.
-#[derive(Component)]
-struct Chosen;
 
 /// Список настроек: прокручивается колесом, если окно ниже списка.
 #[derive(Component)]
@@ -1977,9 +2042,17 @@ fn settings_screen(commands: &mut Commands, f: &Fonts, s: &Settings, scroll: f32
                         0 => {
                             toggle(l, "Полноэкранный режим (F11)", s.window == crate::save::WindowState::Fullscreen, Act::Fullscreen);
                             plus_minus(l, format!("Размер пикселя: {}", s.pixel), Act::Pixel(-1), Act::Pixel(1));
-                            note(l, "Сколько точек экрана занимает один пиксель игры. Меньше — чётче, но тяжелее для видеокарты.");
+                            note(l, "Обычный размер — 2. Меньше — мельче и чётче, больше — крупнее.");
+                            setting_row(l, f, "Свет и тени", |b| {
+                                for q in crate::light_fx::Quality::ALL {
+                                    choice(b, f, q.name(), Act::Light(q), 112.0, s.light == q);
+                                }
+                            });
+                            note(l, "Среднее добавляет тени в углах и под предметами. Высокое — ещё чёткие тени и тень от ближайшей лампы.");
                             toggle(l, "Вертикальная синхронизация", s.vsync, Act::Vsync);
                             note(l, "Убирает разрывы картинки. Выключи, если игра кажется медленной на отклик.");
+                            toggle(l, "Живой интерфейс", s.ui_motion, Act::Motion);
+                            note(l, "Кнопки наклоняются за мышью, градиенты движутся. Выключи, если движение мешает.");
                             plus_minus(l, format!("Тряска камеры: {} %", s.camera_shake), Act::Shake(-1), Act::Shake(1));
                             toggle(l, "Показывать руку", s.show_arm, Act::Arm);
                             setting_row(l, f, "Индикатор взаимодействия", |b| {
@@ -2011,6 +2084,7 @@ fn settings_screen(commands: &mut Commands, f: &Fonts, s: &Settings, scroll: f32
                                 ("Shift", "бег"),
                                 ("Пробел", "прыжок, в воде — вверх"),
                                 ("Ctrl", "присесть, в воде — вниз"),
+                                ("Z", "приблизить, колесо — сила"),
                                 ("E", "взять, открыть, использовать; инвентарь"),
                                 ("Q / Ctrl+Q", "выбросить один / всю стопку"),
                                 ("1–9", "ячейки хотбара"),
@@ -2088,7 +2162,9 @@ fn settings_screen(commands: &mut Commands, f: &Fonts, s: &Settings, scroll: f32
                     }
                 });
             });
-            pill(p, f, "Назад", Act::Back, 260.0);
+            // Настройки действуют сразу; надпись говорит, поменялось ли что-то с открытия окна.
+            let changed = ui.was.as_ref().is_some_and(|(was, nick, look)| was != s || *nick != net_ui.nick || *look != skin);
+            return_button(p, f, if changed { "Применить" } else { "Вернуться" }, Act::Back, 260.0, if changed { Look::Chosen(Tone::Sunset) } else { Look::Calm });
         });
     });
 }
@@ -2107,7 +2183,7 @@ fn settings_wheel(
             bevy::input::mouse::MouseScrollUnit::Pixel => ev.y,
         };
     }
-    if *screen != Screen::Settings || crate::net::skin_editor::is_open() {
+    if !matches!(*screen, Screen::Settings | Screen::Worlds) || crate::net::skin_editor::is_open() {
         memory.0 = 0.0;
         return;
     }
@@ -2123,7 +2199,7 @@ fn settings_wheel(
     memory.0 = y;
 }
 
-fn pause_screen(commands: &mut Commands, f: &Fonts, msg: &str, slot: Option<&Meta>, net: &crate::net::Status) {
+fn pause_screen(commands: &mut Commands, f: &Fonts, slot: Option<&Meta>, net: &crate::net::Status) {
     full(commands, 0.55).with_children(|root| {
         root.spawn(panel_node(440.0)).with_children(|p| {
             text(p, f, "Пауза", 34.0, Color::WHITE);
@@ -2144,14 +2220,13 @@ fn pause_screen(commands: &mut Commands, f: &Fonts, msg: &str, slot: Option<&Met
                 _ => {}
             }
             pill(p, f, "В главное меню", Act::ToTitle, 360.0);
-            pill(p, f, "Выйти из игры", Act::Quit, 360.0);
-            if !msg.is_empty() {
-                text(p, f, msg, 18.0, Color::srgb(0.6, 1.0, 0.6));
-            }
+            note::slot(p, f);
         });
     });
 }
 
+/// С какой доли высоты у надписи DEMO начинается отражение.
+const DEMO_MIRROR: f32 = 0.655;
 const FAIL: Color = Color::srgb(1.0, 0.62, 0.55);
 const DIM: Color = Color::srgb(0.85, 0.94, 1.0);
 
@@ -2183,7 +2258,7 @@ fn remote_screen(commands: &mut Commands, f: &Fonts, net: &crate::net::Status, u
             if let Status::Failed(why) = net {
                 text(p, f, why.clone(), 18.0, FAIL);
             }
-            p.spawn(Node { margin: UiRect::top(Val::Px(8.0)), ..default() }).with_children(|b| pill(b, f, "Назад", Act::Back, 220.0));
+            p.spawn(Node { margin: UiRect::top(Val::Px(8.0)), ..default() }).with_children(|b| return_button(b, f, "Вернуться", Act::Back, 220.0, Look::Calm));
         });
     });
 }
@@ -2237,7 +2312,7 @@ fn net_page(commands: &mut Commands, f: &Fonts, net: &crate::net::Status, peers:
                     }
                     p.spawn(Node { column_gap: Val::Px(14.0), margin: UiRect::top(Val::Px(6.0)), ..default() }).with_children(|b| {
                         pill(b, f, "Закрыть для сети", Act::StopNet, 300.0);
-                        pill(b, f, "Назад", Act::NetPage(false), 220.0);
+                        return_button(b, f, "Вернуться", Act::NetPage(false), 220.0, Look::Calm);
                     });
                 }
                 _ => {
@@ -2247,7 +2322,7 @@ fn net_page(commands: &mut Commands, f: &Fonts, net: &crate::net::Status, peers:
                     if let Status::Failed(why) = net {
                         text(p, f, why.clone(), 18.0, FAIL);
                     }
-                    pill(p, f, "Назад", Act::NetPage(false), 220.0);
+                    return_button(p, f, "Вернуться", Act::NetPage(false), 220.0, Look::Calm);
                 }
             }
         });
@@ -2283,5 +2358,329 @@ fn playit_block(p: &mut ChildSpawnerCommands, f: &Fonts, ui: &NetUi, focus: Opti
         ProbeState::Checking => text(p, f, "Проверяю туннель…", 18.0, DIM),
         ProbeState::Ok => text(p, f, format!("Туннель работает. Друзья подключаются по адресу {}", check.address), 18.0, Color::srgb(0.6, 1.0, 0.6)),
         ProbeState::Fail(why) => text(p, f, why.clone(), 18.0, FAIL),
+    }
+}
+
+/// Снимки экранов меню без окна и без игры: интерфейс рисуется в картинку.
+/// `cargo test menu_sheet -- --ignored` → `shots/menu_sheet_*.png`. Мышь подставная.
+#[cfg(test)]
+mod sheet {
+    use super::*;
+    use bevy::camera::RenderTarget;
+    use bevy::render::render_resource::TextureFormat;
+    use bevy::render::view::screenshot::{Screenshot, save_to_disk};
+
+    /// Подставная мышь в точках картинки.
+    #[derive(Resource)]
+    struct Mouse(Vec2);
+
+    fn fake_mouse(at: Res<Mouse>, mut q: Query<(&mut RelativeCursorPosition, &ComputedNode, &UiGlobalTransform)>) {
+        for (mut r, node, tf) in &mut q {
+            let n = (at.0 - tf.translation) / node.size().max(Vec2::ONE);
+            *r = RelativeCursorPosition { cursor_over: n.abs().max_element() <= 0.5, normalized: Some(n) };
+        }
+    }
+
+    /// Мир, где найдена каждая третья вещь.
+    fn sample() -> progress::Progress {
+        let seen = crate::inventory::Item::all().into_iter().step_by(3).collect();
+        progress_of(Meta { name: "Мир 1".into(), playtime: 5000.0, ..default() }, seen, vec![1, 2, 3, 3, 200])
+    }
+
+    /// Смена экрана и вкладки: старое окно тает без действий, новое одно и работает.
+    #[test]
+    fn menu_screens_crossfade() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(std::time::Duration::from_millis(16)))
+            .init_asset::<crate::ui_fx::ButtonMaterial>()
+            .init_asset::<crate::ui_fx::TitleMaterial>()
+            .insert_resource(Screen::Main)
+            .insert_resource(Settings { ui_motion: true, ..default() })
+            .insert_resource(SettingsUi::default())
+            .insert_resource(NetUi { pause_page: false, local: true, playit_mode: false, address: String::new(), nick: String::new(), playit: String::new(), playit_error: None })
+            .insert_resource(MenuAssets { fonts: Fonts { body: default(), bold: default(), black: default(), symbol: default() }, title: default(), demo: default(), icon: default(), modes: default() })
+            .insert_resource(Slot(None))
+            .init_resource::<MenuDirty>()
+            .init_resource::<MenuMsg>()
+            .init_resource::<Confirm>()
+            .init_resource::<Form>()
+            .init_resource::<SettingsScroll>()
+            .init_resource::<crate::net::Net>()
+            .init_resource::<crate::net::Peers>()
+            .init_resource::<crate::net::discovery::LanWorlds>()
+            .init_resource::<crate::net::playit::PlayitCheck>()
+            .init_resource::<crate::net::look::MySkin>()
+            .add_systems(Update, rebuild)
+            .add_plugins(crate::ui_fade::UiFadePlugin);
+        let count = |app: &mut App| {
+            let w = app.world_mut();
+            let roots = w.query_filtered::<(), With<MenuRoot>>().iter(w).count();
+            let fading = w.query::<&Fade>().iter(w).count();
+            let play = w.query::<&Act>().iter(w).filter(|a| **a == Act::Play).count();
+            let lists = w.query_filtered::<(), With<SettingsList>>().iter(w).count();
+            (roots, fading, play, lists)
+        };
+        app.update();
+        assert_eq!(count(&mut app), (1, 0, 1, 0), "первый экран сразу");
+        *app.world_mut().resource_mut::<Screen>() = Screen::Settings;
+        app.update();
+        assert_eq!(count(&mut app), (1, 2, 0, 1), "старое тает и не нажимается, новое проступает");
+        app.world_mut().resource_mut::<MenuDirty>().0 = true;
+        app.update();
+        assert_eq!(count(&mut app), (1, 2, 0, 1), "перестройка посреди перехода его не обрывает");
+        for _ in 0..30 {
+            app.update();
+        }
+        assert_eq!(count(&mut app), (1, 0, 0, 1));
+        app.world_mut().resource_mut::<SettingsUi>().tab = 1;
+        app.world_mut().resource_mut::<MenuDirty>().0 = true;
+        app.update();
+        assert_eq!(count(&mut app), (1, 1, 0, 1), "вкладка: окно на месте, проступает только список");
+        for _ in 0..30 {
+            app.update();
+        }
+        // Пауза → «Сетевая игра»: затемнение за окном одно, а не два друг на друге.
+        *app.world_mut().resource_mut::<Screen>() = Screen::Pause;
+        for _ in 0..30 {
+            app.update();
+        }
+        app.world_mut().resource_mut::<NetUi>().pause_page = true;
+        app.world_mut().resource_mut::<MenuDirty>().0 = true;
+        for _ in 0..4 {
+            app.update();
+            let w = app.world_mut();
+            let dim: f32 = w.query_filtered::<&BackgroundColor, (With<Node>, Without<ChildOf>)>().iter(w).map(|c| c.0.alpha()).sum();
+            assert!((dim - 0.55).abs() < 1e-3, "за окном не темнеет: {dim}");
+        }
+        *app.world_mut().resource_mut::<Screen>() = Screen::Playing;
+        for _ in 0..30 {
+            app.update();
+        }
+        assert_eq!(count(&mut app), (0, 0, 0, 0), "в игре окон не осталось");
+        app.world_mut().resource_mut::<Settings>().ui_motion = false;
+        *app.world_mut().resource_mut::<Screen>() = Screen::Pause;
+        app.update();
+        assert_eq!(count(&mut app).1, 0, "выключенная анимация — без переходов");
+    }
+
+    #[test]
+    fn progress_counts_bestiaries() {
+        let p = sample();
+        assert_eq!(p.table, (3, crate::larbador::CELLS as usize), "повторы и лишние номера не в счёт");
+        assert!(p.fish.len() > 10 && p.ore.len() > 10 && p.total > 0.2 && p.total < 0.5);
+        let all = progress_of(Meta::default(), crate::inventory::Item::all(), vec![]);
+        assert_eq!((all.fish.len(), all.ore.len(), all.total), (crate::fishing::species::Species::ALL.len(), crate::camp::ore::Mineral::ALL.len(), 1.0));
+    }
+
+    /// Меню без окна игры: картинка 1280×720, мышь ставит `Mouse`.
+    fn sheet_app() -> (App, Handle<Image>) {
+        let mut app = App::new();
+        app.add_plugins(
+            DefaultPlugins
+                .build()
+                .disable::<bevy::winit::WinitPlugin>()
+                .set(WindowPlugin { primary_window: None, exit_condition: bevy::window::ExitCondition::DontExit, ..default() })
+                .set(ImagePlugin::default_nearest())
+                .set(AssetPlugin { file_path: crate::assets_dir().to_string_lossy().into_owned(), ..default() }),
+        );
+        app.add_plugins((crate::style::StylePlugin, crate::ui_fx::UiFxPlugin, crate::ui_fade::UiFadePlugin));
+        app.insert_resource(Mouse(Vec2::ZERO)).insert_resource(Screen::Main).insert_resource(crate::sky::DayCycle { time: 0.0, speed: 1.0, frozen: false, halt: false, run: 0.0, step: 0.0, dt: 0.0 });
+        app.insert_resource(Settings { ui_motion: true, ..default() }).add_systems(Update, (progress::run_intro, progress::hover_cells).chain());
+        app.add_systems(Startup, setup).add_systems(PreUpdate, fake_mouse.after(bevy::ui::UiSystems::Focus));
+        app.finish();
+        app.cleanup();
+        let target = app.world_mut().resource_mut::<Assets<Image>>().add(Image::new_target_texture(1280, 720, TextureFormat::Bgra8UnormSrgb, None));
+        app.world_mut().spawn((Camera2d, Camera { clear_color: ClearColorConfig::Custom(Color::srgb(0.30, 0.62, 0.80)), ..default() }, RenderTarget::Image(target.clone().into()), IsDefaultUiCamera));
+        app.update();
+        (app, target)
+    }
+
+    /// Анимации меню по кадрам: `shots/motion_<что>_<мс>.png`. Список миров берётся из `DREAMORE_DATA`.
+    /// cargo test menu_motion -- --ignored --test-threads=1
+    #[test]
+    #[ignore]
+    fn menu_motion() {
+        let (mut app, target) = sheet_app();
+        app.init_resource::<Confirm>().init_resource::<MenuDirty>().add_systems(Update, vanish::vanish);
+        fn show(app: &mut App, draw: impl Fn(&mut Commands, &MenuAssets)) {
+            let old: Vec<Entity> = app.world_mut().query_filtered::<Entity, With<MenuRoot>>().iter(app.world()).collect();
+            for e in old {
+                app.world_mut().despawn(e);
+            }
+            app.world_mut().resource_scope(|world, a: Mut<MenuAssets>| {
+                draw(&mut world.commands(), &a);
+                world.flush();
+            });
+        }
+        let run = |app: &mut App, name: &str, secs: f32, at: &[u32]| {
+            let start = std::time::Instant::now();
+            let mut next = at.iter().peekable();
+            while start.elapsed().as_secs_f32() < secs {
+                if let Some(ms) = next.peek()
+                    && start.elapsed().as_millis() as u32 >= **ms
+                {
+                    app.world_mut().spawn(Screenshot::image(target.clone())).observe(save_to_disk(format!("shots/motion_{name}_{ms:04}.png")));
+                    next.next();
+                }
+                app.update();
+                std::thread::sleep(std::time::Duration::from_millis(8));
+            }
+        };
+        let settings = |q: crate::light_fx::Quality, vsync: bool| {
+            move |c: &mut Commands, a: &MenuAssets| settings_screen(c, &a.fonts, &Settings { light: q, vsync, ..default() }, 0.0, &SettingsUi::default(), &NetUi::default(), None, None)
+        };
+        use crate::light_fx::Quality;
+        app.world_mut().resource_mut::<Mouse>().0 = Vec2::new(5.0, 5.0);
+        show(&mut app, settings(Quality::ALL[0], true));
+        run(&mut app, "x", 1.0, &[]);
+        show(&mut app, settings(Quality::ALL[2], false));
+        run(&mut app, "slide", 1.5, &[0, 120, 220, 320, 420, 700]);
+        *app.world_mut().resource_mut::<Screen>() = Screen::Worlds;
+        show(&mut app, |c, a| worlds_screen(c, &a.fonts, None, None, 0.0));
+        run(&mut app, "x", 0.6, &[]);
+        let id = app.world_mut().query::<&WorldRow>().iter(app.world()).next().expect("нужен мир в DREAMORE_DATA").0.clone();
+        app.world_mut().resource_mut::<Confirm>().1 = Some(Gone::new(id));
+        run(&mut app, "vanish", 2.0, &[0, 200, 400, 600, 800, 1000]);
+        app.init_resource::<MenuMsg>().add_systems(Update, (note::note, flash));
+        *app.world_mut().resource_mut::<Screen>() = Screen::Pause;
+        show(&mut app, |c, a| pause_screen(c, &a.fonts, None, &crate::net::Status::Off));
+        run(&mut app, "x", 0.5, &[]);
+        app.world_mut().resource_mut::<MenuMsg>().0 = "Игра сохранена".into();
+        run(&mut app, "note", 3.4, &[150, 380, 520, 1200, 2280, 2600]);
+        show(&mut app, |c, a| create_screen(c, a, &Form { world: NewWorld { water: 1, start: 1, rules: crate::rules::Rules { mode: crate::rules::Mode::Hardcore, ..default() }, ..default() }, flash: Some(std::time::Instant::now()), ..default() }));
+        run(&mut app, "flash", 1.0, &[0, 150, 300, 700]);
+        assert!(app.world().resource::<Confirm>().1.is_none() && app.world().resource::<MenuDirty>().0, "после анимации окно перестраивается");
+    }
+
+    #[test]
+    #[ignore]
+    fn menu_sheet() {
+        fn form_for(mode: crate::rules::Mode) -> Form {
+            let mut world = NewWorld { water: 1, start: 1, ..default() };
+            world.rules.mode = mode;
+            Form { world, ..default() }
+        }
+        let (mut app, target) = sheet_app();
+        type Draw = fn(&mut Commands, &MenuAssets);
+        let shots: [(&str, Vec2, Draw); 11] = [
+            ("progress", Vec2::new(0.0, 0.0), |c, a| progress_screen(c, &a.fonts, Some(sample()), None)),
+            ("main", Vec2::new(785.0, 305.0), |c, a| main_screen(c, a, &crate::net::Status::Off)),
+            // Посреди перехода: всё окно видно одинаково наполовину.
+            ("fade", Vec2::ZERO, |c, a| main_screen(c, a, &crate::net::Status::Off)),
+            ("title", Vec2::new(380.0, 40.0), |c, a| main_screen(c, a, &crate::net::Status::Off)),
+            ("create", Vec2::new(425.0, 535.0), |c, a| create_screen(c, a, &Form { world: NewWorld { water: 1, start: 1, ..default() }, focus: Some(Field::Name), ..default() })),
+            ("creative", Vec2::new(1150.0, 200.0), |c, a| create_screen(c, a, &form_for(crate::rules::Mode::Creative))),
+            ("hardcore", Vec2::new(425.0, 665.0), |c, a| create_screen(c, a, &form_for(crate::rules::Mode::Hardcore))),
+            ("worlds", Vec2::ZERO, |c, a| worlds_screen(c, &a.fonts, None, None, 0.0)),
+            ("worlds_edit", Vec2::ZERO, |c, a| {
+                let ids: Vec<String> = save::list().into_iter().map(|m| m.id).filter(|i| i != crate::patchworld::SAVE_ID).collect();
+                let rename = ids.first().map(|i| (i.clone(), "Новое имя".to_string()));
+                worlds_screen(c, &a.fonts, ids.get(1).map(String::as_str), rename.as_ref(), 0.0);
+            }),
+            ("settings", Vec2::new(1070.0, 430.0), |c, a| settings_screen(c, &a.fonts, &Settings::default(), 0.0, &SettingsUi::default(), &NetUi::default(), None, None)),
+            ("pause", Vec2::ZERO, |c, a| pause_screen(c, &a.fonts, None, &crate::net::Status::Off)),
+        ];
+        for (name, mouse, draw) in shots {
+            let path = format!("shots/menu_sheet_{name}.png");
+            let _ = std::fs::remove_file(&path);
+            app.world_mut().resource_mut::<Mouse>().0 = mouse;
+            let old: Vec<Entity> = app.world_mut().query_filtered::<Entity, With<MenuRoot>>().iter(app.world()).collect();
+            for e in old {
+                app.world_mut().despawn(e);
+            }
+            app.world_mut().resource_scope(|world, a: Mut<MenuAssets>| {
+                draw(&mut world.commands(), &a);
+                world.flush();
+            });
+            for k in 0..90 {
+                if name == "fade" && k > 60 {
+                    let root = app.world_mut().query_filtered::<Entity, With<MenuRoot>>().single(app.world()).unwrap();
+                    app.world_mut().entity_mut(root).insert(Fade::show(0.4));
+                }
+                app.update();
+                std::thread::sleep(std::time::Duration::from_millis(12));
+            }
+            app.world_mut().spawn(Screenshot::image(target.clone())).observe(save_to_disk(path.clone()));
+            for _ in 0..60 {
+                if name == "fade" {
+                    let root = app.world_mut().query_filtered::<Entity, With<MenuRoot>>().single(app.world()).unwrap();
+                    app.world_mut().entity_mut(root).insert(Fade::show(0.4));
+                }
+                app.update();
+                std::thread::sleep(std::time::Duration::from_millis(12));
+            }
+            assert!(std::path::Path::new(&path).exists(), "{path}");
+        }
+    }
+
+    #[test]
+    fn menu_views_are_clear() {
+        let _g = terrain::lock_seed(MENU_SEED);
+        for (name, eye, yaw) in VIEWS {
+            let at = eye.xz();
+            let level = crate::water::surface_level(at.x, at.y).unwrap_or_else(|| panic!("{name}: под камерой нет воды"));
+            assert!((1.5..5.0).contains(&(eye.y - level)), "{name}: камера в {} м над водой", eye.y - level);
+            let a = yaw.to_radians();
+            let d = Vec2::new(-a.sin(), -a.cos());
+            for i in 0..8 {
+                let q = at + d * i as f32 * 2.0;
+                assert!(terrain::surface_y(q.x, q.y) < eye.y - 1.0, "{name}: земля перед камерой");
+            }
+            let trees = crate::nature::plan_area(crate::nature::Area { min: at - 70.0, max: at + 70.0 });
+            let ahead = |p: &crate::nature::Placed| (p.pos.xz() - at).normalize_or_zero().dot(d) > 0.5;
+            let trees: Vec<_> = trees.into_iter().filter(|p| p.kind == crate::nature::Kind::Palm).filter(ahead).collect();
+            assert!(trees.len() > 10 && trees.iter().all(|t| t.pos.xz().distance(at) > 14.0), "{name}: деревья закрывают вид");
+        }
+        // Другие тесты рассчитывают на обычное зерно.
+        terrain::set_world_seed(0);
+    }
+
+    /// Поиск видов для меню: `cargo test menu_spots -- --ignored --nocapture`. Точки над водой,
+    /// перед которыми вода, а деревья не ближе 16 м.
+    #[test]
+    #[ignore]
+    fn menu_spots() {
+        use crate::nature::Kind;
+        let _g = terrain::lock_seed(1);
+        let (f, n) = terrain::amber_forests();
+        println!("леса: {:?}", &f[..n]);
+        let wet = |x: f32, z: f32| crate::water::surface_level(x, z).filter(|w| w - terrain::surface_y(x, z) > 0.6);
+        for (name, amber, lo, hi) in [("пальмы", false, 40i32, 260i32), ("янтарный", true, 70, 1300)] {
+            let mut found: Vec<(f32, Vec3, f32)> = Vec::new();
+            let step = if amber { 12 } else { 8 };
+            for z in (-hi..=hi).step_by(step) {
+                for x in (-hi..=hi).step_by(step) {
+                    let (fx, fz) = (x as f32, z as f32);
+                    if x.abs().max(z.abs()) < lo || amber && terrain::amber_weight(fx, fz) < 0.3 && terrain::amber_weight(fx * 0.95, fz * 0.95) < 0.3 {
+                        continue;
+                    }
+                    let Some(level) = wet(fx, fz) else { continue };
+                    let at = Vec2::new(fx, fz);
+                    let trees: Vec<Vec2> = crate::nature::plan_area(crate::nature::Area { min: at - 70.0, max: at + 70.0 }).into_iter().filter(|p| p.kind == Kind::Palm).map(|p| p.pos.xz()).collect();
+                    if trees.len() < 12 || trees.iter().any(|t| t.distance(at) < 9.0) {
+                        continue;
+                    }
+                    for k in 0..16 {
+                        let a = k as f32 / 16.0 * std::f32::consts::TAU;
+                        let d = Vec2::new(-a.sin(), -a.cos());
+                        let cos = |t: &Vec2| (*t - at).normalize().dot(d);
+                        if (1..6).any(|i| { let q = at + d * i as f32 * 2.5; wet(q.x, q.y).is_none() }) || trees.iter().any(|t| cos(t) > 0.5 && t.distance(at) < 16.0) {
+                            continue;
+                        }
+                        let score: f32 = trees.iter().filter(|t| cos(t) > 0.65).filter(|t| !amber || terrain::amber_weight(t.x, t.y) > 0.6).map(|t| 1.0 - t.distance(at) / 90.0).sum();
+                        found.push((score, Vec3::new(fx, level, fz), a.to_degrees()));
+                    }
+                }
+            }
+            found.sort_by(|a, b| b.0.total_cmp(&a.0));
+            let mut shown: Vec<Vec3> = Vec::new();
+            for (s, p, yaw) in found {
+                if shown.len() < 6 && shown.iter().all(|q| q.distance(p) > 45.0) {
+                    println!("{name}: {:.0},{:.1},{:.0} yaw {yaw:.0} счёт {s:.1} море {}", p.x, p.y, p.z, crate::water::is_sea(p.x, p.z));
+                    shown.push(p);
+                }
+            }
+        }
     }
 }

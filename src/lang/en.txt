@@ -16,8 +16,8 @@
 = Welcome!
 Миров пока нет. Нажми «Играть» и создай первый.
 = No worlds yet. Press “Play” and create your first one.
-Музыка: Creo — Marine Snow
-= Music: Creo — Marine Snow
+Музыка: Pixel Potato — Marine Snow
+= Music: Pixel Potato — Marine Snow
 Миры
 = Worlds
 Мир патча
@@ -28,8 +28,6 @@
 = No worlds yet
 {} · {} · зерно {}
 = {} · {} · seed {}
-Точно?
-= Sure?
 Удалить
 = Delete
 Новый мир
@@ -38,6 +36,10 @@
 = Test World
 Назад
 = Back
+Вернуться
+= Back
+Применить
+= Apply
 Рыбы
 = Fish
 Минералы
@@ -86,6 +88,96 @@
 = Hardcore
 Наблюдатель
 = Spectator
+Прогрессия
+= Progress
+
+Последний мир
+= Latest world
+
+Бестиарий рыб: {}/{}
+= Fish bestiary: {}/{}
+
+Бестиарий минералов: {}/{}
+= Mineral bestiary: {}/{}
+
+Все минералы
+= All minerals
+
+До Облучателя
+= Until the Irradiator
+
+Достижения
+= Achievements
+
+Наведи на значок — узнаешь имя
+= Point at an icon to see its name
+
+??? — ещё не найдено
+= ??? — not found yet
+
+До следующего звания: {}%
+= To the next rank: {}%
+
+Найдено всё!
+= Everything found!
+
+Всё главное найдено!
+= All the main things are found!
+
+Цель: минералов до Облучателя — {}
+= Goal: minerals until the Irradiator — {}
+
+Цель: клеток таблицы Ларбадора — {}
+= Goal: Larbador table cells — {}
+
+Цель: рыб до полного бестиария — {}
+= Goal: fish to a full bestiary — {}
+
+Новичок
+= Newcomer
+
+Собиратель
+= Gatherer
+
+Искатель
+= Seeker
+
+Знаток
+= Expert
+
+Мастер
+= Master
+
+Легенда Dreamore
+= Dreamore Legend
+
+Скоро
+= Coming soon
+
+Найдено: {}%
+= Found: {}%
+
+Живой интерфейс
+= Live interface
+
+Свет и тени
+= Light and shadows
+
+Среднее добавляет тени в углах и под предметами. Высокое — ещё чёткие тени и тень от ближайшей лампы.
+= Medium adds shading in corners and under objects. High also sharpens shadows and lets the nearest lamp cast them.
+
+Кнопки наклоняются за мышью, градиенты движутся. Выключи, если движение мешает.
+= Buttons tilt toward the mouse and gradients move. Turn off if motion bothers you.
+
+Полёт и всё под рукой
+= Flight and everything at hand
+
+Жажда, усталость и никаких поблажек
+= Thirst, fatigue and no mercy
+
+Добывай, строй и доживи до утра
+= Mine, build and live till morning
+
 Голод, здоровье и кислород. Обычная игра.
 = Hunger, health and oxygen. The normal game.
 Ничто не ранит, инструменты вечные, двойной пробел — полёт, колесо мыши — взять.
@@ -174,8 +266,8 @@
 = Fullscreen (F11)
 Размер пикселя: {}
 = Pixel size: {}
-Сколько точек экрана занимает один пиксель игры. Меньше — чётче, но тяжелее для видеокарты.
-= How many screen dots one game pixel takes. Smaller is sharper but heavier on the graphics card.
+Обычный размер — 2. Меньше — мельче и чётче, больше — крупнее.
+= The usual size is 2. Smaller is finer and sharper, larger is chunkier.
 Вертикальная синхронизация
 = V-Sync
 Убирает разрывы картинки. Выключи, если игра кажется медленной на отклик.
@@ -224,6 +316,8 @@
 = jump, swim up in water
 присесть, в воде — вниз
 = crouch, swim down in water
+приблизить, колесо — сила
+= zoom, wheel changes strength
 взять, открыть, использовать; инвентарь
 = pick up, open, use; inventory
 выбросить один / всю стопку
@@ -330,8 +424,6 @@ Esc на экране смерти — выход в меню
 = Open to network
 В главное меню
 = Main menu
-Выйти из игры
-= Quit game
 Игра сохранена
 = Game saved
 Не удалось сохранить
@@ -630,6 +722,8 @@ Shift + ПКМ — поставить блок
 = Resources
 Артефакты
 = Artifacts
+Облучатель и заклятия
+= Irradiator and spells
 Инструмент
 = Tool
 Блок
@@ -1173,3 +1267,38 @@ deathMessages: off, serious, normal или funny, а не {}
 = {} walked too loudly
 Кто-то съедает {} целиком
 = Something ate {} whole
+
+Низкое
+= Low
+
+Среднее
+= Medium
+
+Высокое
+= High
+
+# --- Терминал смерти: причина в углу ---
+Причина смерти
+= Cause of death
+Падение с высоты
+= Fell from a height
+Обвал породы
+= Cave-in
+Голод
+= Starvation
+Нехватка воздуха
+= Ran out of air
+Серный ручей
+= Sulfur stream
+Рыба-таран
+= Ram fish
+Кевин
+= Kevin
+Хомячки под защитой TWILIGHT
+= Hamsters are protected by TWILIGHT
+Пчёлы
+= Bees
+Другой игрок
+= Another player
+Существо
+= A creature

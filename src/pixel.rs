@@ -65,7 +65,7 @@ pub struct PixelSettings {
 impl Default for PixelSettings {
     fn default() -> Self {
         Self {
-            internal_height: 540,
+            internal_height: 360,
             integer_scale: true,
             texel_density: 16.0,
             dither_strength: 0.35,
@@ -105,10 +105,20 @@ impl PixelSettings {
     }
 }
 
-/// Сколько точек экрана занимает один игровой пиксель (1–4). Старая настройка меню, теперь
-/// размер задаёт `PixelSettings::internal_height`; ресурс оставлен для сохранённых настроек.
+/// «Размер пикселя» из настроек (1–4): строк картинки `by_size`, 2 — обычный вид.
 #[derive(Resource, Clone, Copy, PartialEq, Eq, Debug)]
 pub struct PixelSize(pub u32);
+
+/// Строк картинки для размера пикселя: на экране 1080 это 2, 3, 4 и 6 точек на пиксель.
+fn by_size(n: u32) -> u32 {
+    [540, 360, 270, 180][(n.clamp(1, 4) - 1) as usize]
+}
+
+fn follow_size(size: Res<PixelSize>, mut s: ResMut<PixelSettings>) {
+    if size.is_changed() {
+        s.internal_height = by_size(size.0);
+    }
+}
 
 /// Картинка, в которую рисует 3D-камера игрока.
 #[derive(Resource)]
@@ -180,7 +190,7 @@ impl Plugin for PixelPlugin {
             .init_resource::<DebugOverlay>()
             .add_systems(PreStartup, setup_target)
             .add_systems(Startup, setup_screen)
-            .add_systems(Update, (reload_settings, debug_keys, fit_screen, overlay).chain())
+            .add_systems(Update, (reload_settings, follow_size, debug_keys, fit_screen, overlay).chain())
             .add_systems(Update, filter_cmd.run_if(on_message::<crate::chat::ChatCommand>));
     }
 }

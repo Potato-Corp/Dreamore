@@ -167,6 +167,7 @@ pub fn stats_text(s: &Stack) -> String {
 // ---------- Окно ----------
 
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
+#[require(crate::cursor::Clickable)]
 pub enum Button {
     Rename,
     Rod,
@@ -239,6 +240,7 @@ pub(crate) struct Hint;
 pub(crate) struct Drawer(Button);
 
 #[derive(Component)]
+#[require(crate::cursor::Clickable)]
 pub(crate) struct NameField;
 
 #[derive(Component)]
@@ -463,7 +465,7 @@ pub(crate) fn clicks(
             chest.anvil[1] = None;
         }
     }
-    sounds.write(UiSound("anvil"));
+    crate::sound::play_here(crate::sound::SfxId::AnvilWork);
 }
 
 /// Третья клетка — всегда то, что выйдет сейчас.

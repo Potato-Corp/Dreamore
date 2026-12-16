@@ -412,6 +412,7 @@ fn spawn_camera(
                 Msaa::Off,
                 Tonemapping::None,
                 DebandDither::Disabled,
+                (crate::pixel_near::NearPixels, crate::pixel_near::HANDS),
                 RenderLayers::layer(VIEWMODEL_LAYER),
                 Transform::IDENTITY,
             ));

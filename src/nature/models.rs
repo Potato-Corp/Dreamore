@@ -112,7 +112,7 @@ pub fn with_final_aabb(mut mesh: Mesh) -> Mesh {
 }
 
 /// Икосфера: вершины и треугольники, чтобы мять её в камни и кусты.
-fn ico(subdivisions: u32) -> (Vec<Vec3>, Vec<[usize; 3]>) {
+pub(super) fn ico(subdivisions: u32) -> (Vec<Vec3>, Vec<[usize; 3]>) {
     let m = Sphere::new(1.0).mesh().ico(subdivisions).expect("икосфера");
     let Some(VertexAttributeValues::Float32x3(pos)) = m.attribute(Mesh::ATTRIBUTE_POSITION) else {
         panic!("у икосферы нет позиций");
@@ -1154,14 +1154,48 @@ pub fn grass_tuft(b: &mut Builder, at: Vec3, rng: &mut Rng, color: [f32; 3], tal
         let (lt, rt) = (l + Vec3::Y * height, r + Vec3::Y * height);
         // Нормаль вверх: трава освещается как земля, без тёмных изнанок.
         for (p, uv) in [
-            (l, [0.0, 1.0]),
-            (r, [1.0, 1.0]),
-            (rt, [1.0, 0.0]),
-            (l, [0.0, 1.0]),
-            (rt, [1.0, 0.0]),
-            (lt, [0.0, 0.0]),
+            (l, [GRASS_U.0, 1.0]),
+            (r, [GRASS_U.1, 1.0]),
+            (rt, [GRASS_U.1, 0.0]),
+            (l, [GRASS_U.0, 1.0]),
+            (rt, [GRASS_U.1, 0.0]),
+            (lt, [GRASS_U.0, 0.0]),
         ] {
             b.vertex(p, Vec3::Y, uv, col);
+        }
+    }
+}
+
+/// Текстура травы — две картинки рядом: слева обычная, справа янтарная (границы по U с запасом
+/// в полпикселя, чтобы сглаживание не тянуло соседнюю).
+const GRASS_U: (f32, f32) = (0.004, 0.496);
+const AMBER_U: (f32, f32) = (0.504, 0.996);
+
+/// Пучок травы Янтарного Леса: выше и реже обычной, дугой, с пушистыми метёлками. Плоскости
+/// расходятся кверху, к кончикам цвет светлеет до золотого, у корня — рыжий.
+pub fn amber_tuft(b: &mut Builder, at: Vec3, rng: &mut Rng, color: [f32; 3]) {
+    let angle = rng.range(0.0, PI);
+    let size = rng.range(0.6, 1.0);
+    let height = size * rng.range(0.65, 1.05);
+    let shade = rng.range(0.9, 1.12);
+    let root = [color[0] * 0.80 * shade, color[1] * 0.66 * shade, color[2] * 0.70 * shade];
+    let tip = [(color[0] * 1.10 * shade).min(1.0), (color[1] * 1.14 * shade).min(1.0), (color[2] * 1.5 * shade).min(1.0)];
+    for k in 0..2 {
+        let a = angle + k as f32 * PI / 2.0;
+        let d = Vec3::new(a.cos(), 0.0, a.sin()) * size * 0.5;
+        let lean = Vec3::new(-a.sin(), 0.0, a.cos()) * size * rng.range(-0.22, 0.22);
+        let (l, r) = (at - d, at + d);
+        let up = Vec3::Y * height + lean;
+        let (lt, rt) = (l - d * 0.15 + up, r + d * 0.15 + up);
+        for (p, uv, c) in [
+            (l, [AMBER_U.0, 1.0], root),
+            (r, [AMBER_U.1, 1.0], root),
+            (rt, [AMBER_U.1, 0.0], tip),
+            (l, [AMBER_U.0, 1.0], root),
+            (rt, [AMBER_U.1, 0.0], tip),
+            (lt, [AMBER_U.0, 0.0], tip),
+        ] {
+            b.vertex(p, Vec3::Y, uv, c);
         }
     }
 }
@@ -1172,41 +1206,97 @@ pub fn grass_sway(_p: Vec3, uv: [f32; 2]) -> [f32; 2] {
     [0.12 * tip, tip]
 }
 
-/// Текстура 64x64: гладкие травинки, широкие у корня и острые на кончике,
-/// изогнутые и светлее к верху. Сглаженная фильтрация, без крупных пиксельных ступенек.
+/// Текстура 256x128: слева обычная трава, справа янтарная (`GRASS_U`, `AMBER_U`).
+/// Сглаженная фильтрация, без крупных пиксельных ступенек.
 pub fn grass_texture() -> Image {
-    // 128×128 и 26 травинок (правки 2026-12-12c: «траву менее пиксельной и гуще»; было 64×64 и 14).
-    let size = 128u32;
+    let size = 128usize;
+    let (plain, amber) = (plain_blades(size), amber_blades(size));
+    let mut px = Vec::with_capacity(size * size * 8);
+    for y in 0..size {
+        px.extend(plain[y * size..(y + 1) * size].iter().flatten());
+        px.extend(amber[y * size..(y + 1) * size].iter().flatten());
+    }
+    let mut image = pixel_image(size as u32 * 2, size as u32, px);
+    image.sampler = ImageSampler::linear();
+    image
+}
+
+/// Травинка: корень `x0`, верх `top`, изгиб `bend`, ширина у корня `width` — в пикселях.
+fn blade(px: &mut [[u8; 4]], size: usize, x0: f32, top: f32, bend: f32, width: f32, light: impl Fn(f32) -> f32) {
+    let s = size as f32;
+    for y in top.max(0.0) as usize..size {
+        let k = (s - y as f32) / (s - top);
+        let center = x0 + bend * k * k;
+        let half = width * 0.5 * (1.0 - k).max(0.0).powf(0.8) + 0.35;
+        for x in 0..size {
+            let dx = (x as f32 + 0.5 - center).abs();
+            if dx < half {
+                // Середина травинки чуть светлее краёв.
+                let l = (light(k) * (1.0 - 0.12 * (dx / half))).min(255.0) as u8;
+                px[y * size + x] = [l, l, l, 255];
+            }
+        }
+    }
+}
+
+/// Обычная трава: 26 гладких травинок, широкие у корня и острые на кончике, светлее к верху.
+fn plain_blades(size: usize) -> Vec<[u8; 4]> {
     let s = size as f32;
     // Пустые пиксели светлые, а не чёрные: при сглаживании края травинок не темнеют.
-    let mut px = vec![[200u8, 200, 200, 0]; (size * size) as usize];
+    let mut px = vec![[200u8, 200, 200, 0]; size * size];
     let mut rng = Rng::new(17);
     let blades = 26;
     for i in 0..blades {
-        // Корень, высота кончика, изгиб и ширина у корня — в пикселях.
         let x0 = (i as f32 + 0.5) / blades as f32 * s + rng.range(-2.5, 2.5);
         let top = rng.range(0.02, 0.45) * s;
         let bend = rng.range(-18.0, 18.0);
         let width = rng.range(4.6, 7.0);
         let shade = rng.range(0.9, 1.0);
-        for y in top as u32..size {
+        blade(&mut px, size, x0, top, bend, width, |k| (185.0 + 70.0 * k) * shade);
+    }
+    px
+}
+
+/// Янтарная трава: низкая густая подушка, над ней тонкие дуги с пушистыми метёлками.
+fn amber_blades(size: usize) -> Vec<[u8; 4]> {
+    let s = size as f32;
+    let mut px = vec![[200u8, 200, 200, 0]; size * size];
+    let mut rng = Rng::new(43);
+    for i in 0..17 {
+        let x0 = (i as f32 + 0.5) / 17.0 * s + rng.range(-3.0, 3.0);
+        // Расходятся от середины пучка.
+        let out = (x0 / s - 0.5) * 34.0;
+        let (top, bend) = (rng.range(0.40, 0.72) * s, (out + rng.range(-9.0, 9.0)).clamp(-x0, s - x0));
+        let shade = rng.range(0.82, 0.98);
+        blade(&mut px, size, x0, top, bend, rng.range(5.0, 7.5), |k| (165.0 + 60.0 * k) * shade);
+    }
+    for i in 0..7 {
+        let x0 = (i as f32 + 0.5) / 7.0 * s * 0.6 + s * 0.2 + rng.range(-4.0, 4.0);
+        let out = (x0 / s - 0.5) * 46.0 + rng.range(-8.0, 8.0);
+        let top = rng.range(0.05, 0.26) * s;
+        // Метёлка занимает верхние 34 % стебля, с местом до края картинки.
+        let bend = out.clamp(8.0 - x0, s - 8.0 - x0);
+        blade(&mut px, size, x0, top, bend, 3.4, |k| 175.0 + 45.0 * k);
+        let turn = rng.range(0.0, 6.0);
+        for y in top as usize..size {
             let k = (s - y as f32) / (s - top);
+            if k < 0.66 {
+                break;
+            }
+            let t = (k - 0.66) / 0.34;
             let center = x0 + bend * k * k;
-            let half = width * 0.5 * (1.0 - k).powf(0.8) + 0.35;
+            // Веретено с зубчиками: зёрнышки по бокам.
+            let half = 4.6 * (t * PI).sin().max(0.0).powf(0.7) * (0.9 + 0.12 * (y as f32 * 1.3 + turn).sin()) + 0.4;
             for x in 0..size {
                 let dx = (x as f32 + 0.5 - center).abs();
                 if dx < half {
-                    // Светлее к кончику, середина травинки чуть светлее краёв.
-                    let rib = 1.0 - 0.12 * (dx / half);
-                    let light = ((185.0 + 70.0 * k) * rib * shade).min(255.0) as u8;
-                    px[(y * size + x) as usize] = [light, light, light, 255];
+                    let l = (255.0 - 34.0 * (dx / half)) as u8;
+                    px[y * size + x] = [l, l, l, 255];
                 }
             }
         }
     }
-    let mut image = pixel_image(size, size, px.into_iter().flatten().collect());
-    image.sampler = ImageSampler::linear();
-    image
+    px
 }
 
 fn pixel_image(w: u32, h: u32, data: Vec<u8>) -> Image {

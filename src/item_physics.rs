@@ -48,24 +48,31 @@ pub struct ItemBody {
     pub resting: bool,
     pub floating: bool,
     pub held: bool,
+    /// В этом кадре касается пола (скользит или лежит).
+    pub ground: bool,
 }
 
 impl ItemBody {
     pub fn new(vel: Vec3, half: f32, radius: f32) -> Self {
-        ItemBody { vel, half, radius, resting: false, floating: false, held: false }
+        ItemBody { vel, half, radius, resting: false, floating: false, held: false, ground: false }
     }
 }
 
 /// Наклон и кувырок модели предмета (тело физики — шар, ему поворот не нужен).
-/// В руке предмет отстаёт от движения и раскачивается, брошенный кувыркается, на земле успокаивается.
+/// В руке предмет отстаёт от движения и раскачивается, брошенный кувыркается, на земле валится на ту
+/// сторону, на которую упал (`size`), и так лежит. Без `size` (факел, фонарь, крутящийся) — встаёт прямо.
 /// Модель берёт `rot` (дропы — `drops::spin`, самородки — `underground::nugget_turn`).
 #[derive(Component, Clone, Debug)]
 pub struct Tumble {
     pub rot: Quat,
     /// Угловая скорость, рад/с (ось * скорость).
     pub spin: Vec3,
-    /// Поворот вокруг вертикали (самородок поворачивается, когда скользит).
-    pub yaw: f32,
+    /// Полуразмеры модели в её осях.
+    pub size: Option<Vec3>,
+    /// Вверх ногами не ложится (друза кристаллов: вершинами вниз она не стоит).
+    pub no_flip: bool,
+    /// Поворот в тот миг, когда взяли в руку: вокруг него и качается.
+    grip: Quat,
     last_vel: Vec3,
     was_held: bool,
     started: bool,
@@ -73,7 +80,44 @@ pub struct Tumble {
 
 impl Default for Tumble {
     fn default() -> Self {
-        Tumble { rot: Quat::IDENTITY, spin: Vec3::ZERO, yaw: 0.0, last_vel: Vec3::ZERO, was_held: false, started: false }
+        Tumble { rot: Quat::IDENTITY, spin: Vec3::ZERO, size: None, no_flip: false, grip: Quat::IDENTITY, last_vel: Vec3::ZERO, was_held: false, started: false }
+    }
+}
+
+impl Tumble {
+    /// Лежащий предмет размера `size` (половины), повёрнутый при появлении на `rot`.
+    pub fn lying(size: Vec3, no_flip: bool, rot: Quat) -> Self {
+        Tumble { size: Some(size.max(Vec3::splat(0.02))), no_flip, rot, ..default() }
+    }
+
+    /// На сколько низ модели ниже её середины при нынешнем повороте.
+    pub fn reach(&self) -> Option<f32> {
+        let up = self.rot.inverse() * Vec3::Y;
+        self.size.map(|s| up.abs().dot(s))
+    }
+
+    /// Поворот, в котором предмет ляжет отсюда: на ту грань, куда его валит тяжесть. Коробка с
+    /// полуразмерами h опрокидывается через ребро, когда |d.x|/h.x = |d.y|/h.y (d — «вниз» в её осях),
+    /// поэтому побеждает грань с наибольшим |d|/h. На торец длинное не встаёт.
+    fn rest(&self) -> Quat {
+        let Some(s) = self.size else {
+            return Quat::IDENTITY;
+        };
+        let d = self.rot.inverse() * Vec3::NEG_Y;
+        let thin = s.min_element();
+        let mut best = (f32::MIN, Vec3::NEG_Y);
+        for (i, axis) in Vec3::AXES.into_iter().enumerate() {
+            for side in [axis, -axis] {
+                if s[i] > thin * 1.8 || (self.no_flip && side == Vec3::Y) {
+                    continue;
+                }
+                let score = d.dot(side) / s[i];
+                if score > best.0 {
+                    best = (score, side);
+                }
+            }
+        }
+        (Quat::from_rotation_arc((self.rot * best.1).normalize(), Vec3::NEG_Y) * self.rot).normalize()
     }
 }
 
@@ -94,19 +138,37 @@ pub fn tumble_step(t: &mut Tumble, b: &ItemBody, dt: f32) {
     // Только что брошен (с руки или из инвентаря) — закрутить по скорости: вперёд через голову и чуть вбок.
     if flying && (t.was_held || !t.started) && b.vel.length() > 1.0 {
         let flip = Vec3::Y.cross(b.vel).normalize_or_zero() * b.vel.length().min(12.0) * 0.9;
-        t.spin += flip + Vec3::Y * (b.vel.x - b.vel.z).signum() * 2.0;
+        t.spin += if t.size.is_some() {
+            // Каждый бросок закручен по-своему: иначе предмет всегда ложился бы одинаково.
+            let seed = (t.rot.y * 91.7 + t.rot.w * 47.3 + b.vel.x * 13.1 + b.vel.z * 7.9).sin() * 43758.547;
+            let r = |k: f32| ((seed * k).fract() + 1.0).fract();
+            flip * (0.6 + 0.9 * r(1.0)) + Vec3::new(r(3.7) - 0.5, r(7.3) - 0.5, r(11.9) - 0.5) * 7.0
+        } else {
+            flip + Vec3::Y * (b.vel.x - b.vel.z).signum() * 2.0
+        };
+    }
+    if b.held && !t.was_held {
+        t.grip = if t.size.is_some() { t.rot } else { Quat::IDENTITY };
+    }
+    // Скользит по полу — чуть поворачивается.
+    if b.ground && !b.resting && t.size.is_some() {
+        t.rot = Quat::from_rotation_y(b.vel.xz().length() * dt * 2.0) * t.rot;
     }
     t.started = true;
     t.was_held = b.held;
     t.last_vel = b.vel;
-    let angle = t.rot.to_scaled_axis();
+    let home = if b.held { t.grip } else if flying && !b.ground { t.rot } else { t.rest() };
+    let angle = (t.rot * home.inverse()).to_scaled_axis();
     let (spring, damp, push) = if b.held {
         // Отстаёт от руки: ускорение вправо — верх уходит влево.
         (HELD_SPRING, HELD_DAMP, accel.cross(Vec3::Y) * SWAY)
-    } else if flying {
+    } else if flying && !(b.ground && t.size.is_some()) {
         (0.0, 0.25, Vec3::ZERO)
     } else if b.floating {
         (8.0, 2.5, Vec3::ZERO)
+    } else if t.size.is_some() {
+        // Валится на бок с одним-двумя качками.
+        (60.0, 9.0, Vec3::ZERO)
     } else {
         (70.0, 13.0, Vec3::ZERO)
     };
@@ -114,18 +176,29 @@ pub fn tumble_step(t: &mut Tumble, b: &ItemBody, dt: f32) {
     t.spin *= (-damp * dt).exp();
     t.rot = (Quat::from_scaled_axis(t.spin * dt) * t.rot).normalize();
     if b.held {
-        let a = t.rot.to_scaled_axis();
+        let a = (t.rot * t.grip.inverse()).to_scaled_axis();
         if a.length() > HELD_MAX {
-            t.rot = Quat::from_scaled_axis(a.clamp_length_max(HELD_MAX));
+            t.rot = (Quat::from_scaled_axis(a.clamp_length_max(HELD_MAX)) * t.grip).normalize();
             t.spin *= 0.5;
         }
     }
 }
 
-fn tumble(time: Res<Time>, mut q: Query<(&ItemBody, &mut Tumble)>) {
+fn tumble(time: Res<Time>, mut q: Query<(&mut ItemBody, &mut Tumble, &mut Transform)>) {
     let dt = time.delta_secs().min(1.0 / 30.0);
-    for (b, mut t) in &mut q {
-        tumble_step(&mut t, b, dt);
+    for (mut b, mut t, mut tf) in &mut q {
+        // Давно лежит и не качается — считать нечего.
+        if b.resting && t.size.is_some() && t.spin.length_squared() < 1e-5 && t.started && t.rot.angle_between(t.rest()) < 2e-3 {
+            continue;
+        }
+        tumble_step(&mut t, &b, dt);
+        // Середина выше пола ровно на столько, на сколько вниз достаёт повёрнутая модель.
+        if let Some(h) = t.reach().filter(|h| (h - b.half).abs() > 1e-5) {
+            if b.ground && !b.held {
+                tf.translation.y += h - b.half;
+            }
+            b.half = h;
+        }
     }
 }
 
@@ -301,13 +374,37 @@ fn blocked(obstacles: &Obstacles, p: Vec3, half: f32) -> bool {
 }
 
 /// Скорость в воде на глубине `depth`: вязко и медленно вверх, к глубине плавания.
-fn swim(mut vel: Vec3, depth: f32, dt: f32) -> Vec3 {
+fn swim(vel: Vec3, depth: f32, dt: f32) -> Vec3 {
+    buoy(vel, depth - FLOAT_DEPTH, RISE, dt)
+}
+
+/// Вязкая вода: ход гаснет, тело поднимается не быстрее `rise`, пока не станет `over` = 0.
+fn buoy(mut vel: Vec3, over: f32, rise: f32, dt: f32) -> Vec3 {
     let slow = (-2.5 * dt).exp();
     vel.x *= slow;
     vel.z *= slow;
-    let want = ((depth - FLOAT_DEPTH) * 1.5).clamp(-0.4, RISE);
+    let want = (over * 1.5).clamp(-0.4, rise);
     vel.y += (want - vel.y) * (1.0 - (-3.5 * dt).exp());
     vel
+}
+
+/// Тело утонувшего: та же вода, что у предметов, только всплывает быстрее; под сводом туннеля, камнем
+/// и блоками останавливается. `draft` — насколько ниже поверхности плавает точка `at`.
+pub fn body_rises(at: &mut Vec3, vel: &mut Vec3, draft: f32, dt: f32) {
+    const BODY_RISE: f32 = 1.3;
+    let depth = crate::water::depth_at(*at);
+    if depth < -50.0 {
+        *vel = Vec3::ZERO;
+        return;
+    }
+    *vel = buoy(*vel, depth - draft, BODY_RISE, dt);
+    let to = *at + *vel * dt;
+    let head = to + Vec3::Y * 0.35;
+    if vel.y > 0.0 && (crate::seacave::solid(head) && crate::seacave::inside(*at) || crate::building::grid::solid(head)) {
+        *vel = Vec3::ZERO;
+        return;
+    }
+    *at = to;
 }
 
 /// Касание пола: (новая скорость, лёг ли).
@@ -411,9 +508,12 @@ fn simulate(
             sfx.write(crate::sound::Sfx { id, at: Some(tf.translation) });
         }
         // Упал в воду: всплеск по весу.
-        if fall < -1.5 && crate::water::depth_at(was) <= 0.0 && crate::water::depth_at(tf.translation) > 0.0 {
+        // Море, пруд или речка: у каждой воды свой уровень (раньше в прудах всплеска не было).
+        let pond = crate::water::surface_level(tf.translation.x, tf.translation.z).filter(|l| was.y > *l && tf.translation.y <= *l);
+        let sea = crate::water::depth_at(was) <= 0.0 && crate::water::depth_at(tf.translation) > 0.0;
+        if fall < -1.5 && (sea || pond.is_some()) {
             let kg = dropped.get(e).map_or(2.0, |d| d.stack.item.mass() * (d.stack.count.min(10) as f32).sqrt());
-            splashes.1.push((tf.translation.with_y(crate::water::WATER_Y - 0.05), crate::splash::tier(kg)));
+            splashes.1.push((tf.translation.with_y(pond.unwrap_or(crate::water::WATER_Y) - 0.03), crate::splash::tier(kg)));
             crate::sound::play_at(crate::sound::SfxId::ItemSplash, tf.translation);
         }
         let key = cell(tf.translation);
@@ -471,7 +571,7 @@ fn step(obstacles: &Obstacles, mut b: Mut<ItemBody>, tf: &mut Mut<Transform>, ho
     use crate::camp::{layout, mine};
     let old = tf.translation;
     let mut impact = 0.0;
-    if b.resting {
+    if b.resting && !b.held {
         let ground = support(obstacles, old, b.radius * 0.6, old.y - b.half) + b.half;
         // Землю могли выкопать или насыпать — тогда снова двигается.
         if old.y <= ground + 0.05 && old.y >= ground - 0.3 {
@@ -479,6 +579,7 @@ fn step(obstacles: &Obstacles, mut b: Mut<ItemBody>, tf: &mut Mut<Transform>, ho
         }
         b.resting = false;
     }
+    b.ground = false;
     let depth = crate::water::depth_at(old);
     let wet = depth > 0.0;
     if b.held {
@@ -528,6 +629,7 @@ fn step(obstacles: &Obstacles, mut b: Mut<ItemBody>, tf: &mut Mut<Transform>, ho
     let ground = support(obstacles, p, edge, bottom) + b.half;
     if p.y <= ground {
         p.y = ground;
+        b.ground = !b.held;
         if !b.held {
             if wet {
                 b.vel.y = b.vel.y.max(0.0);
@@ -615,6 +717,77 @@ mod tests {
             tumble_step(&mut t, &b, dt);
         }
         assert!(t.rot.to_scaled_axis().length() < 0.05 && t.rot.is_finite());
+    }
+
+    /// Уронить с поворотом `rot` и дать улечься.
+    fn settle(size: Vec3, no_flip: bool, rot: Quat) -> Tumble {
+        let mut t = Tumble::lying(size, no_flip, rot);
+        let mut b = ItemBody::new(Vec3::ZERO, 0.1, 0.1);
+        b.ground = true;
+        b.resting = true;
+        for _ in 0..240 {
+            tumble_step(&mut t, &b, 1.0 / 60.0);
+        }
+        t
+    }
+
+    #[test]
+    fn landed_item_lies_on_the_side_it_fell_on() {
+        let cube = Vec3::splat(0.18);
+        // Упал с наклоном 80° — остаётся на боку, а не встаёт.
+        let t = settle(cube, true, Quat::from_rotation_z(1.4));
+        assert!((t.rot * Vec3::Y).y.abs() < 0.02, "{}", t.rot * Vec3::Y);
+        assert!((t.reach().unwrap() - 0.18).abs() < 0.01);
+        // Чуть наклонён — садится на основание.
+        assert!((settle(cube, true, Quat::from_rotation_z(0.4)).rot * Vec3::Y).y > 0.99);
+        // Друза вверх ногами не стоит, обычный предмет — может.
+        assert!((settle(cube, true, Quat::from_rotation_z(3.0)).rot * Vec3::Y).y.abs() < 0.02);
+        assert!((settle(cube, false, Quat::from_rotation_z(3.0)).rot * Vec3::Y).y < -0.99);
+        // Кирка, воткнувшаяся торцом, всё равно падает плашмя.
+        let pick = Vec3::new(0.3, 0.5, 0.04);
+        for a in [0.0, 0.3, 1.2, 2.5] {
+            let t = settle(pick, false, Quat::from_rotation_x(a));
+            assert!((t.reach().unwrap() - 0.04).abs() < 0.01, "{a}: {:?}", t.reach());
+        }
+    }
+
+    /// Бросок под ноги (Q) с разным поворотом: кристалл чаще лежит на боку, чем стоит.
+    #[test]
+    fn tossed_crystals_mostly_lie_on_their_sides() {
+        let (mut stands, n) = (0, 60);
+        for k in 0..n {
+            let mut t = Tumble::lying(Vec3::splat(0.18), true, Quat::from_rotation_y(k as f32 * 1.7));
+            let (mut y, mut b) = (1.4f32, ItemBody::new(Vec3::new(0.0, 1.0, -3.5), 0.18, 0.2));
+            for _ in 0..400 {
+                if !b.resting {
+                    b.vel.y -= GRAVITY * DT;
+                    y += b.vel.y * DT;
+                    b.ground = y <= b.half;
+                    if b.ground {
+                        y = b.half;
+                        (b.vel, b.resting) = land(b.vel, DT);
+                    }
+                }
+                tumble_step(&mut t, &b, DT);
+                b.half = t.reach().unwrap();
+            }
+            let up = (t.rot * Vec3::Y).y;
+            assert!(up > 0.98 || up.abs() < 0.05, "стоит на ребре: {up}");
+            stands += usize::from(up > 0.5);
+        }
+        assert!(stands * 5 < n * 2, "стоят {stands} из {n}");
+    }
+
+    #[test]
+    fn grabbed_item_keeps_its_side() {
+        let mut t = settle(Vec3::splat(0.18), true, Quat::from_rotation_z(1.4));
+        let was = t.rot;
+        let mut b = ItemBody::new(Vec3::ZERO, 0.18, 0.18);
+        b.held = true;
+        for _ in 0..60 {
+            tumble_step(&mut t, &b, 1.0 / 60.0);
+        }
+        assert!(t.rot.angle_between(was) < 0.02);
     }
 
     #[test]

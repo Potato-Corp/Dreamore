@@ -1,21 +1,25 @@
 //! Музыка.
 //!
-//! Меню: Creo — Marine Snow (Newgrounds, автор разрешает использование; указан в титрах
-//! меню), `assets/music/marine_snow.ogg`. Играет по кругу в меню, плавно затихает при входе в
+//! Меню: Marine Snow, песня пользователя (с 2026-12-16 вместо одноимённой у Creo; указана в углу
+//! меню), `assets/music/marine_snow.mp3`. Играет по кругу в меню, плавно затихает при входе в
 //! мир и снова появляется при выходе в меню.
 //!
-//! В мире: треки пользователя (Suno) по биомам, папки `assets/music/<биом>/` (mp3 или ogg).
+//! В мире: треки пользователя по биомам, папки `assets/music/<биом>/` (mp3 или ogg).
 //! Трек играет один раз, потом тишина 30–75 с и следующий случайный трек того же биома (не
 //! тот же самый подряд). Смена биома — текущий трек затихает за 3 с, через 3 с начинается
-//! трек нового. В паузе музыка вдвое тише. Пока есть только биом `Dreamcore`; остальные
+//! трек нового. В Esc-меню (и в настройках из него) трек мира стоит, играет своя песня по кругу,
+//! `assets/music/pause/`; следующий раз она продолжается с того же места. Пока есть только биом `Dreamcore`; остальные
 //! папки заполнены заранее и начнут играть, когда появятся их биомы (`CurrentBiome`).
 
 use crate::menu::{Prev, Screen};
 use bevy::audio::{AudioSink, AudioSinkPlayback, PlaybackMode, Volume};
 use bevy::prelude::*;
 
-/// Громкость музыки меню (1 — как в файле). Part 4.3: тише (было 0,42).
-const VOLUME: f32 = 0.28;
+/// Громкость музыки меню (1 — как в файле). Файл на 5 дБ тише прежней песни (у той было 0,28), на слух громкость та же.
+const VOLUME: f32 = 0.5;
+/// Песня Esc-меню: тихая.
+const PAUSE_TRACK: &str = "music/pause/pause_theme.mp3";
+const PAUSE_VOLUME: f32 = 0.35;
 /// Громкость музыки в мире: фон.
 const GAME_VOLUME: f32 = 0.4;
 /// За сколько секунд музыка появляется и затихает.
@@ -42,7 +46,7 @@ pub enum Biome {
     Cave,
     /// Подводные биомы (Floating Crystals).
     Underwater,
-    /// Опасные биомы и погони (Deep Ocean Chase).
+    /// Опасные биомы и погони (Sun-Blasted Dunes).
     Danger,
     /// Серные пещеры (Sulfur Cavern Drones).
     Sulfur,
@@ -75,6 +79,10 @@ pub struct CurrentBiome(pub Biome);
 #[derive(Component)]
 struct MenuMusic;
 
+/// Песня Esc-меню.
+#[derive(Component)]
+struct PauseMusic;
+
 /// Трек в мире и его биом.
 #[derive(Component)]
 struct GameMusic(Biome);
@@ -99,7 +107,7 @@ impl Plugin for MusicPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<CurrentBiome>()
             .add_systems(Startup, find_track)
-            .add_systems(Update, (menu_music, game_music, audio_log));
+            .add_systems(Update, (menu_music, pause_music, game_music, audio_log));
     }
 }
 
@@ -130,7 +138,7 @@ fn find_track(mut commands: Commands) {
 
 fn in_menu(screen: Screen, prev: Option<&Prev>) -> bool {
     match screen {
-        Screen::Main | Screen::Worlds | Screen::Create | Screen::Remote => true,
+        Screen::Main | Screen::Worlds | Screen::Create | Screen::Remote | Screen::Progress => true,
         // Настройки из паузы — мы в игре, музыка меню не нужна.
         Screen::Settings => prev.is_none_or(|p| p.0 != Screen::Pause),
         Screen::Playing | Screen::Pause => false,
@@ -226,9 +234,57 @@ fn menu_music(
     }
 }
 
+/// Сейчас открыто Esc-меню игры: сама пауза или настройки из неё.
+fn in_pause(screen: Screen, prev: Option<&Prev>) -> bool {
+    screen != Screen::Playing && !in_menu(screen, prev)
+}
+
+/// Песня Esc-меню: плавно появляется и затихает, между открытиями стоит на паузе.
+#[allow(clippy::too_many_arguments)]
+fn pause_music(
+    mut commands: Commands,
+    time: Res<Time<Real>>,
+    screen: Res<Screen>,
+    prev: Option<Res<Prev>>,
+    assets: Res<AssetServer>,
+    mut level: Local<f32>,
+    mut music: Query<(Entity, Option<&mut AudioSink>), With<PauseMusic>>,
+    loading: Option<Res<crate::loading::Loading>>,
+    settings: Res<crate::save::Settings>,
+) {
+    if muted() {
+        return;
+    }
+    // Выход в меню: песня затихает уже под экраном «Сохраняем мир…».
+    let want = in_pause(*screen, prev.as_deref()) && !loading.is_some_and(|l| l.active()) && !crate::sector::ending::playing();
+    let step = time.delta_secs().min(0.1) / FADE_SECS;
+    *level = if want { (*level + step).min(1.0) } else { (*level - step).max(0.0) };
+    if music.is_empty() && want {
+        log_line(&format!("пауза: запуск {PAUSE_TRACK}"));
+        commands.spawn((
+            PauseMusic,
+            AudioPlayer::new(assets.load::<AudioSource>(PAUSE_TRACK)),
+            PlaybackSettings { mode: PlaybackMode::Loop, volume: Volume::Linear(0.0), ..default() },
+        ));
+        return;
+    }
+    for (e, sink) in &mut music {
+        if *level <= 0.0 && in_menu(*screen, prev.as_deref()) {
+            commands.entity(e).despawn();
+            continue;
+        }
+        let Some(mut sink) = sink else { continue };
+        sink.set_volume(Volume::Linear(*level * *level * PAUSE_VOLUME * settings.music_volume()));
+        let hold = *level <= 0.0 && !want;
+        if hold != sink.is_paused() {
+            if hold { sink.pause() } else { sink.play() }
+        }
+    }
+}
+
 /// Состояние музыки в мире между кадрами.
 struct GameState {
-    /// Общая громкость: 0 вне мира, 0,5 в паузе, 1 в игре.
+    /// Общая громкость: 1 в игре, 0 в паузе и вне мира.
     level: f32,
     /// Громкость текущего трека: растёт после старта, падает при смене биома.
     fade: f32,
@@ -294,7 +350,7 @@ fn game_music(
     let target = match *screen {
         _ if dead => 0.0,
         Screen::Playing => 1.0,
-        _ if in_world => 0.5,
+        // Esc-меню: трек мира стоит на паузе, играет песня меню (`pause_music`).
         _ => 0.0,
     };
     let step = dt / FADE_SECS;
@@ -321,6 +377,10 @@ fn game_music(
         if let Some(mut sink) = sink {
             let v = st.level * st.level * st.fade * GAME_VOLUME * settings.music_volume();
             sink.set_volume(Volume::Linear(v));
+            let hold = in_world && *screen != Screen::Playing && st.level <= 0.0;
+            if hold != sink.is_paused() {
+                if hold { sink.pause() } else { sink.play() }
+            }
         }
     }
     if playing {
@@ -334,6 +394,10 @@ fn game_music(
     }
     if !in_world {
         st.wait = st.wait.max(START_DELAY);
+        return;
+    }
+    // В паузе новый трек не начинается.
+    if *screen != Screen::Playing {
         return;
     }
     // Пока играет пластинка — ждать; после неё трек биома начнётся через пару секунд.
@@ -358,4 +422,18 @@ fn game_music(
         AudioPlayer::new(assets.load::<AudioSource>(pick)),
         PlaybackSettings { mode: PlaybackMode::Despawn, volume: Volume::Linear(0.0), ..default() },
     ));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pause_song_plays_only_in_the_game_menu() {
+        assert!(in_pause(Screen::Pause, None));
+        assert!(in_pause(Screen::Settings, Some(&Prev(Screen::Pause))), "настройки из паузы");
+        assert!(!in_pause(Screen::Settings, Some(&Prev(Screen::Main))), "настройки из главного меню");
+        assert!(!in_pause(Screen::Playing, None) && !in_pause(Screen::Main, None));
+        assert!(crate::assets_dir().join(PAUSE_TRACK).is_file());
+    }
 }

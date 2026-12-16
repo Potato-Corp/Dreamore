@@ -51,7 +51,7 @@ pub fn cull_surface(
     mut commands: Commands,
     mut fresh: Query<(Entity, &mut Visibility), (With<ChunkOf>, Without<SurfaceCulled>)>,
     mut culled: Query<(Entity, &mut Visibility), (With<ChunkOf>, With<SurfaceCulled>)>,
-    mut sun: Query<&mut DirectionalLight>,
+    mut sun: Query<&mut DirectionalLight, With<crate::sky::SkyLight>>,
 ) {
     let Ok(cam) = camera.single() else {
         return;

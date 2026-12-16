@@ -184,21 +184,30 @@ pub const STILL_SPEED: f32 = 0.3;
 /// Бугор над головой виден, когда до игрока ближе этого, м.
 pub const WAKE_RANGE: f32 = 80.0;
 /// Бугор: длина, ширина, высота, м; сетка точек.
-pub const MOUND_LEN: f32 = 6.0;
-pub const MOUND_WIDTH: f32 = 3.0;
-pub const MOUND_HEIGHT: f32 = 0.6;
-pub const MOUND_GRID: (usize, usize) = (9, 5);
-/// Бугор и кольца обновляются с такой частотой, Гц.
+pub const MOUND_LEN: f32 = 8.0;
+pub const MOUND_WIDTH: f32 = 4.4;
+pub const MOUND_HEIGHT: f32 = 1.2;
+pub const MOUND_GRID: (usize, usize) = (25, 13);
+/// Бугор, борозда, волны и воронки обновляются с такой частотой, Гц.
 pub const WAKE_HZ: f32 = 30.0;
-/// Песчинки, выпрыгивающие из следа: в секунду, скорость вверх, размер (пул — `SAND_POOL`).
-pub const WAKE_CHUNK_RATE: f32 = 22.0;
-pub const WAKE_CHUNK_UP: (f32, f32) = (2.0, 4.5);
-pub const WAKE_CHUNK_SIZE: f32 = 0.12;
-/// Кольца ряби: в пуле, раз в столько секунд, живёт столько, вырастает до радиуса.
-pub const RIPPLES: usize = 4;
-pub const RIPPLE_EVERY: f32 = 0.7;
-pub const RIPPLE_LIFE: f32 = 1.4;
-pub const RIPPLE_RADIUS: f32 = 6.0;
+/// С бугра: песчинок и клубов пыли в секунду.
+pub const WAKE_GRAIN_RATE: f32 = 70.0;
+pub const WAKE_DUST_RATE: f32 = 9.0;
+/// Борозда за бугром: точек, шаг, ширина, высота, м; оседает за столько секунд.
+pub const TRAIL_POINTS: usize = 40;
+pub const TRAIL_STEP: f32 = 1.1;
+pub const TRAIL_WIDTH: f32 = 3.0;
+pub const TRAIL_HEIGHT: f32 = 0.6;
+pub const TRAIL_LIFE: f32 = 6.0;
+/// Волны по песку: в пуле; от бугра — раз в столько секунд, живёт столько, радиус и высота, м;
+/// от извержения силы 1 — радиус и высота.
+pub const WAVES: usize = 5;
+pub const WAVE_EVERY: f32 = 0.7;
+pub const WAVE_LIFE: f32 = 1.4;
+pub const WAVE_RADIUS: f32 = 6.0;
+pub const WAVE_HEIGHT: f32 = 0.14;
+pub const WAVE_ERUPT_RADIUS: f32 = 15.0;
+pub const WAVE_ERUPT_HEIGHT: f32 = 0.6;
 
 // ---------- Тряска камеры: гул ----------
 
@@ -342,29 +351,30 @@ pub const KICK_SECS: f32 = 0.5;
 
 // ---------- Песок: выныривание и удар ----------
 
-/// Пул песчинок и клубов на всё (след, брызги, извержения).
-pub const SAND_POOL: usize = 480;
-/// Извержение силы 1: песчинок, клубов пыли, скорость вверх, разлёт, м/с.
-pub const ERUPT_CHUNKS: usize = 130;
-pub const ERUPT_PUFFS: usize = 42;
-pub const ERUPT_UP: (f32, f32) = (8.0, 20.0);
-pub const ERUPT_OUT: (f32, f32) = (2.5, 8.5);
-/// Размер песчинок извержения и клубов (клуб растёт до x2,5).
-pub const ERUPT_CHUNK_SIZE: (f32, f32) = (0.18, 0.6);
-pub const ERUPT_PUFF_SIZE: (f32, f32) = (2.0, 3.8);
+/// Больше песчинок и клубов пыли одновременно не бывает (след, песок с тела, извержения).
+pub const MAX_GRAINS: usize = 2200;
+pub const MAX_PUFFS: usize = 170;
+/// Извержение силы 1: струй, песчинок в секунду из струи, песчинок короны, клубов вала, столба и дымки.
+pub const ERUPT_JETS: f32 = 15.0;
+pub const ERUPT_JET_RATE: f32 = 180.0;
+pub const ERUPT_CROWN: f32 = 130.0;
+pub const ERUPT_RING: f32 = 26.0;
+pub const ERUPT_COLUMN: f32 = 20.0;
+pub const ERUPT_HAZE: f32 = 7.0;
 /// Сила извержения: обычная дуга без охоты (раньше было 18 песчинок), выныривание и удар.
 pub const ERUPT_ARC: f32 = 0.6;
 pub const ERUPT_BREACH: f32 = 1.0;
 pub const ERUPT_SLAM: f32 = 1.5;
 /// Песок сыплется с тела после выхода из песка: столько секунд, песчинок в секунду в начале.
-pub const POUR_SECS: f32 = 1.5;
-pub const POUR_RATE: f32 = 110.0;
-/// Воронка на песке: радиус, сколько живёт, с (растворяется дизером).
+pub const POUR_SECS: f32 = 2.2;
+pub const POUR_RATE: f32 = 120.0;
+/// Воронка на песке: радиус и высота вала, м; сколько живёт, с (заплывает).
 pub const CRATER_RADIUS: f32 = 5.5;
+pub const CRATER_RIM: f32 = 0.7;
 pub const CRATER_LIFE: f32 = 20.0;
 pub const CRATERS: usize = 4;
 /// Тень у T: радиус в конце падения, рост от доли, песок сверху вокруг T (в секунду, радиус).
 pub const SHADOW_RADIUS: f32 = 4.2;
 pub const SHADOW_START: f32 = 0.3;
-pub const DEBRIS_RATE: f32 = 26.0;
+pub const DEBRIS_RATE: f32 = 60.0;
 pub const DEBRIS_RADIUS: f32 = 7.0;

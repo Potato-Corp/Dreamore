@@ -1,4 +1,4 @@
-// Луч над местом смерти (death_system.rs): без проверки глубины и тумана, медленно пульсирует.
+// Луч над местом смерти (death_system.rs): из пола в небо, стены его закрывают; без тумана, медленно пульсирует.
 
 import bevy_pbr::render::forward_io::VertexOutput;
 import bevy_pbr::render::mesh_view_bindings::globals;

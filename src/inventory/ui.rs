@@ -107,6 +107,7 @@ struct UiFont(Handle<Font>);
 
 /// Клетка: какой номер инвентаря показывает и где стоит (хотбар внизу или окно).
 #[derive(Component)]
+#[require(crate::cursor::Clickable)]
 pub(crate) struct SlotView {
     pub(crate) index: usize,
     pub(crate) panel: bool,
@@ -152,10 +153,12 @@ struct SlotWear;
 
 /// Красный крестик над второй рукой (только в креативе): вещь с курсора удаляется, Shift + клик чистит инвентарь.
 #[derive(Component)]
+#[require(crate::cursor::Clickable)]
 pub(crate) struct TrashButton;
 
 /// Кнопка «Сортировать» в окне инвентаря.
 #[derive(Component)]
+#[require(crate::cursor::Clickable)]
 pub(crate) struct SortButton;
 
 /// Всплывающие справа уведомления о полученном: (предмет, сколько, возраст).
@@ -1287,14 +1290,14 @@ pub(crate) fn panel_clicks(
             None => crate::drops::take(&mut ui.cursor, ctrl),
         };
         if let Some(stack) = stack {
-            drops.write(DropItem { stack, at: None, calm: false });
+            drops.write(DropItem { stack, at: None, calm: true });
         }
         return;
     }
     let Some(index) = hovered else {
         let outside = panel.iter().all(|p| !p.cursor_over());
         if outside && let Some(stack) = crate::drops::take(&mut ui.cursor, left) {
-            drops.write(DropItem { stack, at: None, calm: false });
+            drops.write(DropItem { stack, at: None, calm: true });
         }
         return;
     };

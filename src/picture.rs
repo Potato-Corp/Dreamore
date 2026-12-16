@@ -1,12 +1,11 @@
-//! Картина с БФ (правки 2026-12-12c): ставится на пол или на стену, по I её берут в обе руки
-//! и рассматривают лицом к себе, по I (или сменой предмета) — обратно в руку.
+//! Картина с БФ (правки 2026-12-12c): ставится на пол или на стену, по I она
+//! вылетает к лицу, парит сама по себе (без рук) и через несколько секунд возвращается.
 //!
 //! - Постройка `Item::Picture` в `craft::Placed`, как фонарь и факел: берётся по E, ударом не ломается.
 //!   На полу стоит на подпорке, откинута назад на `LEAN` (поворот в `Transform`); на стене висит ровно.
 //!   Стена или пол — по повороту (`rotation`/`saved_yaw`, как у факела: у настенной `yaw` + `WALL_YAW`).
 //! - Холст — отдельный квадрат с текстурой `textures/posters/picture.png`, рамка — гладкая (`Geo`).
-//! - Осмотр: `VIEWING` опускает обычную руку (`hands`), картина с двумя руками поднимается снизу
-//!   к середине кадра в слое руки.
+//! - Осмотр: `VIEWING` опускает обычную руку (`hands`), картина летает в слое руки (`flight`).
 
 use crate::inventory::{Inventory, Item};
 use crate::structures::geo::{Geo, Rgb, shade};
@@ -129,17 +128,17 @@ struct PictureAssets {
     frame: Handle<StandardMaterial>,
     quad: Handle<Mesh>,
     view_body: Handle<Mesh>,
-    arm: Handle<Mesh>,
 }
 
 /// Холст уже повешен на эту постройку.
 #[derive(Component)]
 struct Hung;
 
-/// Картина в руках при осмотре (корень под камерой игрока).
-#[derive(Component)]
+/// Летающая картина (корень под камерой игрока): секунды с начала и насколько вылетела.
+#[derive(Component, Default)]
 struct ViewRoot {
     t: f32,
+    seen: f32,
 }
 
 fn setup(mut commands: Commands, assets: Res<AssetServer>, mut meshes: ResMut<Assets<Mesh>>, mut mats: ResMut<Assets<StandardMaterial>>) {
@@ -152,7 +151,6 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>, mut meshes: ResMut<As
         frame,
         quad: meshes.add(Rectangle::new(size.x, size.y)),
         view_body: meshes.add(body(true)),
-        arm: meshes.add(crate::hands::models::arm()),
     });
 }
 
@@ -172,7 +170,22 @@ fn hang_canvas(mut commands: Commands, assets: Res<PictureAssets>, q: Query<(Ent
     }
 }
 
-/// I — взять картину в обе руки / вернуть в руку. Рука опускается, картина поднимается к лицу.
+/// Осмотр: картина вылетает снизу, парит перед лицом и сама улетает.
+const FLY_IN: f32 = 0.8;
+const HOLD: f32 = 5.0;
+const FLY_OUT: f32 = 0.7;
+
+/// Место и поворот картины: `t` — секунды с начала, `seen` — насколько она вылетела (0..1).
+fn flight(t: f32, seen: f32) -> Transform {
+    let k = seen * seen * (3.0 - 2.0 * seen);
+    let drift = Vec3::new(0.075 * (t * 1.15).sin(), 0.035 * (t * 2.1).sin(), 0.07 * (t * 0.9).sin());
+    let turn = Quat::from_euler(EulerRot::YXZ, 0.42 * (t * 1.3).sin(), 0.13 * (t * 1.7 + 0.6).sin(), 0.07 * (t * 1.05).sin());
+    let low = Quat::from_euler(EulerRot::YXZ, -0.9 * (1.0 - k), -0.6 * (1.0 - k), 0.0);
+    Transform::from_translation(Vec3::new(0.0, -0.01, -0.84) + drift * k + Vec3::new(0.0, -0.75, 0.1) * (1.0 - k)).with_rotation(low * Quat::IDENTITY.slerp(turn, k))
+}
+
+/// I — рассмотреть картину: рука опускается, картина парит перед лицом без рук и сама возвращается.
+/// Повторное I (или другой предмет в руке) отпускает её раньше.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn view(
     mut commands: Commands,
@@ -185,50 +198,50 @@ fn view(
     assets: Res<PictureAssets>,
     cam: Query<Entity, With<crate::player::PlayerCamera>>,
     held: Query<&RenderLayers, With<crate::hands::HeldModel>>,
-    mut root: Query<(Entity, &mut ViewRoot, &mut Transform, &mut Visibility)>,
+    mut root: Query<(&mut ViewRoot, &mut Transform, &mut Visibility)>,
     mut cmds: MessageReader<crate::chat::ChatCommand>,
 ) {
     let forced = cmds.read().any(|c| c.0.trim() == "picview");
     let holding = inv.held() == Some(Item::Picture);
-    let free = *screen == crate::menu::Screen::Playing && !ui.open && !chat.open;
-    let mut on = viewing();
-    if !holding || *screen != crate::menu::Screen::Playing {
-        on = false;
-    } else if (free && keys.just_pressed(KeyCode::KeyI)) || forced {
-        on = !on;
-    }
-    VIEWING.store(on, Ordering::Relaxed);
-    let Ok((e, mut v, mut tf, mut vis)) = root.single_mut() else {
+    let playing = *screen == crate::menu::Screen::Playing;
+    let free = playing && !ui.open && !chat.open;
+    let Ok((mut v, mut tf, mut vis)) = root.single_mut() else {
         let (Ok(cam), Ok(layer)) = (cam.single(), held.single()) else { return };
         let part = |mesh: &Handle<Mesh>, mat: &Handle<StandardMaterial>, tf: Transform| (Mesh3d(mesh.clone()), MeshMaterial3d(mat.clone()), tf, layer.clone(), NotShadowCaster);
         let (at, _) = canvas(true);
         commands.entity(cam).with_children(|c| {
-            c.spawn((ViewRoot { t: 0.0 }, Transform::IDENTITY, Visibility::Hidden)).with_children(|r| {
+            c.spawn((ViewRoot::default(), Transform::IDENTITY, Visibility::Hidden)).with_children(|r| {
                 r.spawn(part(&assets.view_body, &assets.frame, Transform::IDENTITY));
                 r.spawn(part(&assets.quad, &assets.canvas, Transform::from_translation(at)));
-                // Две руки держат раму за бока: от плеч снизу к середине боковых брусков.
-                for s in [-1.0f32, 1.0] {
-                    let grip = Vec3::new(s * (W * 0.5 + 0.01), -0.04, 0.0);
-                    let shoulder = Vec3::new(s * 0.36, -0.62, 0.38);
-                    let d = grip - shoulder;
-                    let k = d.length() / crate::hands::models::fist().length().max(0.01);
-                    let rot = Quat::from_rotation_arc(Vec3::NEG_Z, d.normalize()) * Quat::from_rotation_z(-s * 1.2);
-                    r.spawn(part(&assets.arm, &assets.frame, Transform::from_translation(shoulder).with_rotation(rot).with_scale(Vec3::new(1.0, 1.0, k))));
-                }
             });
         });
         return;
     };
+    let mut on = viewing();
+    if !holding || !playing {
+        on = false;
+    } else if (free && keys.just_pressed(KeyCode::KeyI)) || forced {
+        on = !on;
+        if on && v.seen == 0.0 {
+            v.t = 0.0;
+        }
+    }
     let dt = time.delta_secs().min(0.1);
-    // Поднимается после того, как опустилась рука; уходит быстрее.
-    v.t = if on { (v.t + dt * 2.4).min(1.0) } else { (v.t - dt * 3.5).max(0.0) };
-    let k = ((v.t - 0.25) / 0.75).clamp(0.0, 1.0);
-    let ease = k * k * (3.0 - 2.0 * k);
-    vis.set_if_neq(if ease > 0.0 { Visibility::Inherited } else { Visibility::Hidden });
-    let rest = Vec3::new(0.0, -0.03, -0.82);
-    tf.translation = rest + Vec3::new(0.0, -0.55, 0.1) * (1.0 - ease);
-    tf.rotation = Quat::from_rotation_x(-0.5 * (1.0 - ease)) * Quat::from_rotation_z(0.015 * (time.elapsed_secs() * 0.9).sin());
-    let _ = e;
+    v.t += dt;
+    if v.t > FLY_IN + HOLD {
+        on = false;
+    }
+    VIEWING.store(on, Ordering::Relaxed);
+    // Вылетает, когда рука уже опустилась.
+    v.seen = if on {
+        if v.t > 0.15 { (v.seen + dt / FLY_IN).min(1.0) } else { v.seen }
+    } else {
+        (v.seen - dt / FLY_OUT).max(0.0)
+    };
+    vis.set_if_neq(if v.seen > 0.0 { Visibility::Inherited } else { Visibility::Hidden });
+    if v.seen > 0.0 {
+        *tf = flight(v.t, v.seen);
+    }
 }
 
 pub struct PicturePlugin;
@@ -255,6 +268,18 @@ mod tests {
             let w = yaw + WALL_YAW;
             assert!(on_wall(saved_yaw(rotation(w))));
         }
+    }
+
+    #[test]
+    fn flight_stays_in_view_and_faces_the_player() {
+        for i in 0..=100 {
+            let t = i as f32 / 100.0 * (FLY_IN + HOLD);
+            let f = flight(t, 1.0);
+            assert!(f.translation.xy().length() < 0.12 && (-1.0..-0.7).contains(&f.translation.z), "{t}: {}", f.translation);
+            assert!((f.rotation * Vec3::Z).z > 0.85, "{t}: картина отвернулась");
+        }
+        // Спрятана — ниже кадра.
+        assert!(flight(0.0, 0.0).translation.y < -0.7);
     }
 
     #[test]

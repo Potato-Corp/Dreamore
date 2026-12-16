@@ -95,6 +95,7 @@ fn pick(
             Some(Hit::Ground(q)) if crate::camp::mine::inside(q) => Some(Item::Stone),
             Some(Hit::Ground(q)) => Some(match ground_at(q.x, q.z) {
                 Ground::Sand | Ground::Underwater => Item::Sand,
+                Ground::Cliff if crate::world::terrain::natural_ground(q.x.round() as i32, q.z.round() as i32) == Ground::Grass => Item::Dirt,
                 Ground::Cliff => Item::Stone,
                 Ground::Grass => Item::Dirt,
             }),

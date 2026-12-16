@@ -19,6 +19,7 @@ pub(super) struct StationLine;
 
 /// Строка рецепта номер N.
 #[derive(Component)]
+#[require(crate::cursor::Clickable)]
 pub(super) struct Row(usize);
 
 #[derive(Component)]

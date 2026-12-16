@@ -54,6 +54,7 @@ struct Panel {
 }
 
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
+#[require(crate::cursor::Clickable)]
 enum Btn {
     Put,
     Take,

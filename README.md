@@ -4,7 +4,7 @@
 
 You wake up on an island with a camp and a mine. Mine minerals, build a base, craft tools and dig deeper and deeper. Then unlock the **Irradiator** and synthesize new elements in it until you fill the **Larbador table**. The world is 3.3 × 3.3 km: an archipelago, the Amber Forest, the Dunes, the seabed and caves. It is home to fish, snails, hamsters and bees. There is a PDA with notes, a record player, a vending machine, and multiplayer over LAN or through playit.gg.
 
-This is a **pre-release (DEMO)**. The in-game text is currently in Russian.
+This is a **pre-release (DEMO)**. The game is in Russian and English (Settings).
 
 ## How to play
 
@@ -27,6 +27,7 @@ Requires Windows 10 or 11 and a graphics card with DirectX 12 or Vulkan support.
 | Q / Ctrl+Q | drop one item / the whole stack |
 | 1–9 | hotbar slots |
 | H | inspect the held item |
+| Z | zoom |
 | V | rotate a block while building |
 | G | pickaxe: round or flat hole |
 | Y | shovel: mode |

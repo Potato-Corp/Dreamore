@@ -211,7 +211,7 @@ fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mats: Res
         mats.add(StandardMaterial { base_color: Color::srgba(0.32, 0.30, 0.29, a), alpha_mode: AlphaMode::Blend, unlit: true, ..default() })
     });
     let flowers = crate::nature::flowers::Species::ALL.iter().map(|s| meshes.add(crate::nature::flowers::held_geo(*s).build())).collect();
-    let pollen = mats.add(StandardMaterial { base_color: Color::srgb(1.0, 0.92, 0.55), emissive: LinearRgba::rgb(2.4, 2.0, 0.8), unlit: true, ..default() });
+    let pollen = mats.add(StandardMaterial { base_color: Color::srgb(1.0, 0.92, 0.55), emissive: LinearRgba::rgb(2.4, 2.0, 0.8), unlit: true, alpha_mode: AlphaMode::Blend, ..default() });
     commands.insert_resource(HeldAssets {
         flowers,
         // Без освещения: лицом к камере цветок оказывался против солнца, и белая ромашка выходила серой.

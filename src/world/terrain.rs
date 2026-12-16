@@ -746,7 +746,8 @@ pub fn node_color(x: i32, z: i32, h: f32, normal_y: f32) -> [f32; 3] {
     } else if shaped {
         c
     } else {
-        rock
+        // Склоны холмов зелёные, голый камень — только у самого берега.
+        mix(c, rock, beach)
     };
     let c = mix(c, wall, steep);
     dune_color(x, z, c, normal_y)
@@ -904,6 +905,29 @@ pub fn water_share() -> f32 {
 #[cfg(test)]
 mod survey {
     use super::*;
+
+    /// Крутые травяные склоны (раньше были лысыми) для снимков: `cargo test steep_spots -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn steep_spots() {
+        let _seed = lock_seed(std::env::var("DREAMORE_SEED").ok().and_then(|s| s.parse().ok()).unwrap_or(0));
+        let mut best: Vec<(usize, i32, i32)> = Vec::new();
+        for z in (-1200..1200).step_by(12) {
+            for x in (-1300..1300).step_by(12) {
+                let steep = |x: i32, z: i32| ground_at(x as f32, z as f32) == Ground::Cliff && natural_ground(x, z) == Ground::Grass;
+                let n = (0..9).filter(|i| steep(x + (i % 3) * 4, z + (i / 3) * 4)).count();
+                if n >= 3 {
+                    best.push((n, x, z));
+                }
+            }
+        }
+        best.sort_by(|a, b| b.0.cmp(&a.0));
+        for (n, x, z) in best.iter().take(6) {
+            let h = |dx, dz| node_height(x + dx, z + dz);
+            println!("STEEP {n} {x} {z} h {:.1} уклон {:.1} {:.1}", h(4, 4), h(8, 4) - h(0, 4), h(4, 8) - h(4, 0));
+        }
+        println!("всего {}", best.len());
+    }
 
     #[test]
     #[ignore]

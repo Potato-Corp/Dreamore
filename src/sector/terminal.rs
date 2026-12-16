@@ -222,7 +222,11 @@ const TYPE_SPEED: f32 = 90.0;
 #[require(crate::ui_flicker::Terminal)]
 pub(super) struct TermRoot;
 #[derive(Component)]
+#[require(crate::cursor::Clickable)]
 pub(super) struct TermClose;
+/// Чёрный экран окна: его свет красится в цвет терминала.
+#[derive(Component)]
+pub(super) struct TermScreen;
 /// Текст окна: что в нём показывать.
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Slot {
@@ -282,7 +286,7 @@ pub(super) fn spawn_ui(mut commands: Commands, root: Query<Entity, With<PanelRoo
             });
             b.spawn((
                 Node { flex_grow: 1.0, column_gap: Val::Px(16.0), padding: UiRect::all(Val::Px(12.0)), border: UiRect::all(Val::Px(3.0)), overflow: Overflow::clip(), ..default() },
-                BackgroundColor(BLACK),
+                BackgroundColor(BLACK), crate::term_fx::CrtScreen::default(), TermScreen,
                 BorderColor::all(Color::srgb_u8(0x3a, 0x35, 0x28)),
             ))
             .with_children(|s| {
@@ -378,7 +382,7 @@ fn texts(i: usize, st: &SectorState, shown: f32) -> [(Slot, String); 5] {
     ]
 }
 
-#[allow(clippy::type_complexity)]
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
 pub(super) fn draw_window(
     time: Res<Time>,
     books: Res<Books>,
@@ -389,6 +393,7 @@ pub(super) fn draw_window(
     mut opened: Local<Option<(usize, f32)>>,
     mut skip: ResMut<SkipTyping>,
     mut scroll: Query<&mut ScrollPosition, With<TermScroll>>,
+    mut glow: Query<&mut crate::term_fx::CrtScreen, With<TermScreen>>,
 ) {
     if ui.closing() {
         return;
@@ -415,6 +420,9 @@ pub(super) fn draw_window(
     let since = if skip.0 { 1.0e6 } else { opened.map_or(0.0, |(_, t)| now - t) };
     let lines = texts(i, &st, since);
     let c = INFO[i].screen;
+    for mut g in &mut glow {
+        g.glow = color(c, 1.0);
+    }
     for (slot, mut t, mut tc) in &mut q {
         if let Some((_, s)) = lines.iter().find(|(k, _)| k == slot)
             && t.0 != *s

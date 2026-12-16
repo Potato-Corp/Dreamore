@@ -39,9 +39,11 @@ pub fn recipe(item: Item) -> Option<&'static Recipe> {
     RECIPES.iter().find(|r| r.out == item)
 }
 
-/// Что закрепить: рецепт крафта или реакция Облучателя (элемент таблицы).
-fn entry(item: Item) -> Option<(u32, Vec<Need>)> {
-    if let Some(r) = recipe(item) {
+/// Что закрепить: рецепт крафта или реакция Облучателя (элемент таблицы). Рецептов на предмет
+/// бывает несколько (верёвка): показывается тот, на который хватает, иначе первый.
+fn entry(item: Item, inv: &Inventory) -> Option<(u32, Vec<Need>)> {
+    let ready = RECIPES.iter().find(|r| r.out == item && super::missing(inv, r).is_empty());
+    if let Some(r) = ready.or_else(|| recipe(item)) {
         return Some((r.count, r.needs.to_vec()));
     }
     let Item::Element(n) = item else { return None };
@@ -88,9 +90,11 @@ pub(super) fn draw(
     let show = *screen == crate::menu::Screen::Playing && !dead.is_some_and(|d| d.hide_hud());
     vis.set_if_neq(if show { Visibility::Inherited } else { Visibility::Hidden });
     let heat = near.furnace.and_then(|e| furnaces.get(e).ok()).map_or(0, |f| f.heat);
-    let list: Vec<(Item, u32, Vec<Need>)> = pins.0.iter().filter_map(|i| entry(*i).map(|(c, n)| (*i, c, n))).collect();
+    let list: Vec<(Item, u32, Vec<Need>)> = pins.0.iter().filter_map(|i| entry(*i, &inv).map(|(c, n)| (*i, c, n))).collect();
     let mut sig: Vec<u32> = vec![];
     for (_, _, needs) in &list {
+        // Какой из рецептов показан.
+        sig.push(needs.iter().filter_map(|n| if let Need::Item(i, _) = n { Some(i.id()) } else { None }).flat_map(str::bytes).fold(0u32, |h, b| h.wrapping_mul(31).wrapping_add(b as u32)));
         sig.extend(needs.iter().map(|n| n.have_with(&inv, heat).min(999)));
     }
     let sig = (pins.0.clone(), sig);
@@ -160,7 +164,8 @@ mod tests {
     #[test]
     fn toggle_and_limit() {
         let mut p = Pins::default();
-        let outs: Vec<Item> = RECIPES.iter().map(|r| r.out).collect();
+        let mut outs: Vec<Item> = RECIPES.iter().map(|r| r.out).collect();
+        outs.dedup();
         for o in &outs[..MAX] {
             assert_eq!(p.toggle(*o), Some(true));
         }
@@ -172,8 +177,22 @@ mod tests {
     /// Закреплённое хранится по предмету: у каждого предмета один рецепт.
     #[test]
     fn one_recipe_per_item() {
-        // Кроме инструментов: у них деревянный и каменный рецепт, закрепляется первый открытый.
-        let outs: std::collections::HashSet<_> = RECIPES.iter().map(|r| (r.out, r.tier)).collect();
-        assert_eq!(outs.len(), RECIPES.len());
+        // Кроме инструментов (деревянный и каменный рецепт) и верёвки: её плетут из трёх трав,
+        // `entry` показывает ту, которой хватает.
+        let list: Vec<_> = RECIPES.iter().filter(|r| r.out != Item::Rope).map(|r| (r.out, r.tier)).collect();
+        let outs: std::collections::HashSet<_> = list.iter().collect();
+        assert_eq!(outs.len(), list.len());
+    }
+
+    #[test]
+    fn pinned_rope_shows_the_grass_you_have() {
+        let mut inv = Inventory::empty();
+        let first = |inv: &Inventory| match entry(Item::Rope, inv).expect("рецепт").1[0] {
+            Need::Item(i, _) => i,
+            _ => panic!(),
+        };
+        assert_eq!(first(&inv), Item::Fiber);
+        inv.add_stack(crate::inventory::Stack::new(Item::Reed, 3));
+        assert_eq!(first(&inv), Item::Reed);
     }
 }

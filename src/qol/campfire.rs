@@ -34,7 +34,7 @@ const FLARE_SECS: f32 = 0.4;
 const MARK_RANGE: f32 = 24.0;
 const MARK_HZ: f32 = 1.5;
 
-const PROFILE: LightProfile = LightProfile { color: Color::srgb(1.0, 0.62, 0.27), radius: 10.5, intensity: 70_000.0, flicker: 1.0 };
+const PROFILE: LightProfile = LightProfile { color: Color::srgb(1.0, 0.62, 0.27), radius: 10.5, intensity: 105_000.0, flicker: 1.0 };
 
 // ---------- правила ----------
 
@@ -210,13 +210,17 @@ impl ChestView {
 const CELL: f32 = 0.055;
 /// Клетка знака «!».
 const MARK_CELL: f32 = 0.032;
-const FRAMES: usize = 4;
-const FRAME_SECS: f32 = 0.125;
+const FRAMES: usize = crate::camp::smooth::FIRE_FRAMES;
+const FRAME_SECS: f32 = 0.07;
 /// Высота решётки в клетках.
 const GRILL: i32 = 4;
 pub const HEIGHT: f32 = (GRILL + 1) as f32 * CELL;
 const SPARKS: usize = 8;
-const SMOKES: usize = 6;
+const SMOKES: usize = 26;
+/// Языков пламени: большой в середине и малые, которые то и дело вспыхивают в новом месте.
+const TONGUES: usize = 8;
+/// Прозрачность дыма по доле жизни клуба.
+const SMOKE_FADE: [f32; 6] = [0.30, 0.60, 0.52, 0.38, 0.24, 0.10];
 /// Места еды на решётке, м.
 const FOOD: [(f32, f32); FIRE_SLOTS] = [(-0.23, -0.23), (0.23, -0.23), (-0.23, 0.23), (0.23, 0.23)];
 
@@ -272,6 +276,32 @@ fn mark() -> Vox {
     m
 }
 
+/// Клуб дыма: неровный кружок лицом в +Z, к краю тает. Шарик давал резкий край, и дым выглядел дисками.
+fn puff() -> Mesh {
+    use bevy::mesh::{Indices, PrimitiveTopology};
+    const N: u32 = 18;
+    let (mut pos, mut col, mut idx) = (vec![[0.0f32; 3]], vec![[1.0f32, 1.0, 1.0, 1.0]], Vec::new());
+    for (k, (r, a)) in [(0.45, 0.75), (1.0, 0.0f32)].into_iter().enumerate() {
+        for i in 0..N {
+            let t = i as f32 / N as f32 * std::f32::consts::TAU;
+            let r = 0.05 * r * (1.0 + 0.16 * (t * 3.0 + 1.0).sin() + 0.10 * (t * 5.0).cos());
+            pos.push([t.cos() * r, t.sin() * r, 0.0]);
+            col.push([1.0, 1.0, 1.0, a]);
+            let (i0, i1) = (1 + i, 1 + (i + 1) % N);
+            if k == 0 {
+                idx.extend([0, i0, i1]);
+            } else {
+                idx.extend([i0, i0 + N, i1 + N, i0, i1 + N, i1]);
+            }
+        }
+    }
+    Mesh::new(PrimitiveTopology::TriangleList, default())
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0, 0.0, 1.0]; pos.len()])
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, col)
+        .with_inserted_indices(Indices::U32(idx))
+}
+
 #[derive(Resource)]
 struct FireAssets {
     flame: [Handle<Mesh>; FRAMES],
@@ -281,8 +311,12 @@ struct FireAssets {
     mark: Handle<Mesh>,
     bit: Handle<Mesh>,
     glow: Handle<StandardMaterial>,
+    flame_mat: Handle<StandardMaterial>,
     spark: Handle<StandardMaterial>,
-    smoke: Handle<StandardMaterial>,
+    smoke: [Handle<StandardMaterial>; SMOKE_FADE.len()],
+    puff: Handle<Mesh>,
+    /// Освещённость, с которой покрашен дым.
+    smoke_light: f32,
     steam: Handle<StandardMaterial>,
     /// Модель еды и как её положить на решётку.
     food: HashMap<Item, (Handle<Mesh>, Transform)>,
@@ -296,18 +330,27 @@ fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials
         })
         .collect();
     let wood = crate::structures::new_material(&mut smats);
-    let mut unlit = |c: Color| materials.add(StandardMaterial { base_color: c, unlit: true, ..default() });
+    // Blend — чтобы огонь и искры не писали глубину: иначе тени в углах (`near_pixels.wesl`) считали
+    // их преградой, и вокруг костра плясало тёмное пятно.
+    let mut unlit = |c: Color| materials.add(StandardMaterial { base_color: c, unlit: true, alpha_mode: AlphaMode::Blend, ..default() });
+    let flame_mat = unlit(Color::WHITE);
+    let (spark, steam) = (unlit(Color::srgb(1.0, 0.66, 0.22)), unlit(Color::srgb(0.88, 0.90, 0.92)));
+    let smoke = SMOKE_FADE.map(|a| unlit(Color::srgba(0.5, 0.5, 0.5, a)));
+    let glow = materials.add(StandardMaterial { base_color: Color::WHITE, unlit: true, ..default() });
     commands.insert_resource(FireAssets {
-        flame: std::array::from_fn(|f| meshes.add(crate::camp::smooth::campfire_flame(f, CELL))),
+        flame: std::array::from_fn(|f| meshes.add(crate::camp::smooth::tongue(f))),
         logs,
         wood,
         mark: meshes.add(crate::craft::models::build(&mark(), MARK_CELL, 0.0)),
         // Искры, дым и пар — гладкие шарики, не кубики.
         bit: meshes.add(Sphere::new(0.024).mesh().ico(1).unwrap_or_else(|_| Cuboid::new(0.04, 0.04, 0.04).into())),
-        glow: unlit(Color::WHITE),
-        spark: unlit(Color::srgb(1.0, 0.66, 0.22)),
-        smoke: unlit(Color::srgb(0.42, 0.41, 0.42)),
-        steam: unlit(Color::srgb(0.88, 0.90, 0.92)),
+        puff: meshes.add(puff()),
+        glow,
+        flame_mat,
+        spark,
+        smoke,
+        smoke_light: -1.0,
+        steam,
         food: HashMap::default(),
     });
 }
@@ -345,7 +388,7 @@ pub struct Campfire {
 
 #[derive(Component, Clone, Copy)]
 enum Part {
-    Flame,
+    Flame(usize),
     Embers,
     Spark(usize),
     Smoke(usize),
@@ -383,19 +426,25 @@ fn furnish(
         let phase = tf.translation.x * 3.1 + tf.translation.z;
         // Куча дров по месту костра: соседние костры выглядят по-разному.
         let pile = &assets.logs[(((tf.translation.x * 7.3 + tf.translation.z * 3.1).abs() * 10.0) as usize) % assets.logs.len()];
-        commands.entity(e).insert(Campfire { fire, out: 1e6, flare: 0.0, phase }).with_children(|c| {
-            c.spawn((Logs, Mesh3d(pile.0.clone()), MeshMaterial3d(assets.wood.clone()), Transform::default(), Visibility::Hidden));
+        // Для снимков: костры сразу горят.
+        let fire = if crate::shot::active() && std::env::var_os("DREAMORE_FIRE").is_some() { Fire { fuel: CAMPFIRE_MAX_BURN, ..default() } } else { fire };
+        // Камни, решётка и дрова стоят в самом огне: их тень от своего же света легла бы на землю
+        // огромной дрожащей решёткой. Тень даёт только то, что вокруг костра.
+        commands.entity(e).insert((Campfire { fire, out: 1e6, flare: 0.0, phase }, NotShadowCaster)).with_children(|c| {
+            c.spawn((Logs, Mesh3d(pile.0.clone()), MeshMaterial3d(assets.wood.clone()), Transform::default(), Visibility::Hidden, NotShadowCaster));
             let mut add = |part: Part, mesh: &Handle<Mesh>, mat: &Handle<StandardMaterial>| {
                 c.spawn((part, Mesh3d(mesh.clone()), MeshMaterial3d(mat.clone()), Transform::default(), Visibility::Hidden, NotShadowCaster));
             };
-            add(Part::Flame, &assets.flame[0], &assets.glow);
+            for i in 0..TONGUES {
+                add(Part::Flame(i), &assets.flame[0], &assets.flame_mat);
+            }
             add(Part::Embers, &pile.1, &assets.glow);
             add(Part::Mark, &assets.mark, &assets.glow);
             for i in 0..SPARKS {
                 add(Part::Spark(i), &assets.bit, &assets.spark);
             }
             for i in 0..SMOKES {
-                add(Part::Smoke(i), &assets.bit, &assets.smoke);
+                add(Part::Smoke(i), &assets.puff, &assets.smoke[0]);
             }
             for i in 0..FIRE_SLOTS {
                 add(Part::Steam(i), &assets.bit, &assets.steam);
@@ -404,7 +453,8 @@ fn furnish(
             }
             let mut light = LightSource::new(PROFILE);
             light.power = 0.0;
-            c.spawn((light, Transform::from_xyz(0.0, 0.85, 0.0)));
+            // Выше пламени: со светом на высоте столешницы тени вещей уходили за край света.
+            c.spawn((light, Transform::from_xyz(0.0, 1.35, 0.0)));
         });
     }
 }
@@ -505,6 +555,19 @@ fn clock(secs: f32) -> String {
     format!("{}:{:02}", s / 60, s % 60)
 }
 
+/// Тень от камней и решётки: есть, только пока костёр не горит. У горящего его же свет положил бы
+/// на землю огромную дрожащую решётку.
+fn shadow(mut commands: Commands, q: Query<(Entity, &Campfire, Has<NotShadowCaster>)>) {
+    for (e, c, hidden) in &q {
+        let burning = c.fire.state() != State::Out || c.out < DIE_SECS;
+        if burning && !hidden {
+            commands.entity(e).insert(NotShadowCaster);
+        } else if !burning && hidden {
+            commands.entity(e).remove::<NotShadowCaster>();
+        }
+    }
+}
+
 /// Пламя, искры, дым, пар, еда и «!».
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
 fn draw(
@@ -514,19 +577,29 @@ fn draw(
     mut materials: ResMut<Assets<StandardMaterial>>,
     cam: Query<&GlobalTransform, With<PlayerCamera>>,
     fires: Query<(&Campfire, &Transform, &Children), Without<Part>>,
-    mut parts: Query<(&Part, &mut Transform, &mut Visibility, &mut Mesh3d, &MeshMaterial3d<StandardMaterial>)>,
+    mut parts: Query<(&Part, &mut Transform, &mut Visibility, &mut Mesh3d, &mut MeshMaterial3d<StandardMaterial>)>,
     mut lights: Query<&mut LightSource>,
+    sky: Res<crate::sky::SkyState>,
     mut logs: Query<&mut Visibility, (With<Logs>, Without<Part>)>,
 ) {
     let Ok(cam) = cam.single() else { return };
     let t = time.elapsed_secs();
+    // Дым без освещения: ночью он должен темнеть вместе с миром.
+    let light = 0.25 + 0.75 * sky.day;
+    if !fires.is_empty() && (assets.smoke_light - light).abs() > 0.02 {
+        assets.smoke_light = light;
+        for (h, a) in assets.smoke.iter().zip(SMOKE_FADE) {
+            if let Some(mut m) = materials.get_mut(h) {
+                m.base_color = Color::srgba(0.56 * light, 0.55 * light, 0.56 * light, a);
+            }
+        }
+    }
     for (c, tf, kids) in &fires {
         let state = c.fire.state();
         let lit = state != State::Out;
         let dying = if lit { 1.0 } else { (1.0 - c.out / DIE_SECS).max(0.0) };
         let k = flame_scale(c.fire.frac()) * dying;
         let flare = 1.0 + 0.6 * (c.flare / FLARE_SECS * std::f32::consts::PI).sin().max(0.0);
-        let frame = ((t / FRAME_SECS + c.phase) as i64).rem_euclid(FRAMES as i64) as usize;
         // Частица `i`: доля жизни 0..1 и случайный угол на этот круг.
         let life = |i: usize, secs: f32| {
             let x = t / secs + i as f32 * 0.618 + c.phase;
@@ -546,14 +619,34 @@ fn draw(
                 }
                 continue;
             }
-            let Ok((part, mut ptf, mut vis, mut mesh, mat)) = parts.get_mut(kid) else { continue };
+            let Ok((part, mut ptf, mut vis, mut mesh, mut mat)) = parts.get_mut(kid) else { continue };
             let on = match *part {
-                Part::Flame => {
+                Part::Flame(i) => {
+                    // У каждого языка своя скорость кадров, иначе они колышутся строем.
+                    let speed = 0.85 + 0.09 * i as f32;
+                    let frame = ((t / FRAME_SECS * speed + c.phase + i as f32 * 5.3) as i64).rem_euclid(FRAMES as i64) as usize;
                     if mesh.0 != assets.flame[frame] {
                         mesh.0 = assets.flame[frame].clone();
                     }
-                    ptf.scale = Vec3::new(0.5 + 0.5 * k, k.max(0.02), 0.5 + 0.5 * k) * flare;
-                    k > 0.02
+                    let (at, w, h, yaw, on) = if i == 0 {
+                        // Большой: дышит по высоте, иногда почти опадает, и медленно поворачивается.
+                        let u = t + c.phase * 5.0;
+                        let h = 11.0 + 1.9 * (u * 1.3).sin() + 1.6 * (u * 2.9 + 1.0).sin() + 1.1 * (u * 5.3 + 2.0).sin();
+                        (Vec3::new((u * 0.9).sin() * 0.5, 0.0, (u * 0.7).cos() * 0.5), 2.6 - 0.07 * (h - 11.0), h, u * 0.5, true)
+                    } else {
+                        // Малые: вспыхнул, вырос, опал — и снова уже в другом месте.
+                        let (p, a) = life(i, 0.9 + 0.23 * i as f32);
+                        let r = (a * 7.7).fract();
+                        let grow = (p * std::f32::consts::PI).sin().max(0.0).powf(0.6);
+                        let out = 1.2 + 2.6 * (a * 3.3).fract();
+                        (Vec3::new(a.cos() * out, 0.0, a.sin() * out), (1.0 + 0.9 * r) * (0.45 + 0.55 * grow), (4.0 + 6.0 * r) * grow, a, grow > 0.08)
+                    };
+                    ptf.translation = (at + Vec3::Y * 1.6) * CELL;
+                    ptf.rotation = Quat::from_rotation_y(yaw);
+                    let wide = w * CELL * (0.5 + 0.5 * k);
+                    let side = wide / crate::camp::smooth::TONGUE_W;
+                    ptf.scale = Vec3::new(side, (h * CELL * k).max(0.002), side) * flare;
+                    k > 0.02 && on
                 }
                 Part::Embers => lit || c.out < DIE_SECS,
                 Part::Spark(i) => {
@@ -565,11 +658,20 @@ fn draw(
                     lit && (i as f32) < SPARKS as f32 * ((k - 0.2) / 0.8)
                 }
                 Part::Smoke(i) => {
-                    let (p, a) = life(i, 3.2);
-                    ptf.translation = Vec3::new(a.cos() * 0.12 * p + 0.2 * p * p, 0.25 + 1.5 * p, a.sin() * 0.12 * p);
-                    ptf.scale = Vec3::splat(1.6 * (p * std::f32::consts::PI).sin().max(0.05));
-                    let from = DIE_SECS;
-                    !lit && (from..from + SMOKE_SECS).contains(&c.out)
+                    // Клуб поднимается над огнём, растёт, уходит по ветру и тает.
+                    let (p, a) = life(i, 5.0);
+                    let from = if lit { 0.30 + 0.45 * k } else { 0.2 };
+                    let sway = 0.07 * (p * 9.0 + a).sin();
+                    ptf.translation = Vec3::new(a.cos() * (0.05 + 0.16 * p) + 0.55 * p * p + sway, from + 2.5 * p, a.sin() * (0.05 + 0.16 * p) + 0.2 * p * p);
+                    ptf.scale = Vec3::new(1.0, 0.85, 1.0) * (1.4 + 3.6 * p.sqrt() + 1.6 * (a * 5.1).fract());
+                    // Лицом к камере, у каждого клуба свой поворот.
+                    ptf.rotation = tf.rotation.inverse() * cam.rotation() * Quat::from_rotation_z(a);
+                    let m = &assets.smoke[((p * SMOKE_FADE.len() as f32) as usize).min(SMOKE_FADE.len() - 1)];
+                    if mat.0 != *m {
+                        mat.0 = m.clone();
+                    }
+                    // Догорел — дымит реже и недолго.
+                    lit || (i % 2 == 0 && c.out < SMOKE_SECS)
                 }
                 Part::Steam(i) => {
                     let (p, a) = life(i, 1.6);
@@ -793,7 +895,7 @@ impl Plugin for CampfirePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<SavedFires>().add_message::<UseFire>().add_systems(Startup, setup).add_systems(
             Update,
-            (furnish, use_fire, clicks.after(crate::inventory::ui::panel_clicks), sync, show, draw).chain().after(crate::inventory::toggle),
+            (furnish, use_fire, clicks.after(crate::inventory::ui::panel_clicks), sync, shadow, show, draw).chain().after(crate::inventory::toggle),
         );
         #[cfg(debug_assertions)]
         app.add_systems(Update, debug_keys.before(use_fire));

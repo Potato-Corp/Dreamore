@@ -67,10 +67,15 @@ pub enum SfxId {
     Craft,
     LampPush,
     SnailSquish,
+    /// Update 5, группа D: ковка, поставили наковальню, режут сено, открыли бочку.
+    AnvilWork,
+    AnvilPlace,
+    HayBreak,
+    BarrelOpen,
 }
 
 impl SfxId {
-    const ALL: [SfxId; 42] = [
+    const ALL: [SfxId; 46] = [
         SfxId::Jump,
         SfxId::Land,
         SfxId::PickRock,
@@ -113,6 +118,10 @@ impl SfxId {
         SfxId::Craft,
         SfxId::LampPush,
         SfxId::SnailSquish,
+        SfxId::AnvilWork,
+        SfxId::AnvilPlace,
+        SfxId::HayBreak,
+        SfxId::BarrelOpen,
     ];
 
     /// Имя файла, число вариантов, громкость.
@@ -149,7 +158,7 @@ impl SfxId {
             SfxId::PdaText => ("pda_text", 3, 0.1),
             SfxId::RecordStart => ("record_start", 2, 0.45),
             SfxId::DoorOpen => ("door_open", 2, 0.5),
-            SfxId::DoorClose => ("door_close", 1, 0.5),
+            SfxId::DoorClose => ("door_close", 1, 0.38),
             SfxId::Trapdoor => ("trapdoor", 2, 0.55),
             SfxId::KevinBurrow => ("kevin_burrow", 2, 0.9),
             SfxId::Eerie => ("eerie", 2, 0.9),
@@ -159,10 +168,14 @@ impl SfxId {
             SfxId::BeeSting => ("bee_sting", 2, 0.14),
             // Отдельных файлов шагов нет: мягкие варианты приземления, тихо.
             SfxId::Step => ("land", 3, 0.16),
-            SfxId::ChestOpen => ("chest_open", 2, 0.45),
+            SfxId::ChestOpen => ("chest_open", 1, 0.45),
             SfxId::Craft => ("craft", 3, 0.5),
             SfxId::LampPush => ("lamp_push", 2, 0.35),
-            SfxId::SnailSquish => ("snail_squish", 2, 0.5),
+            SfxId::SnailSquish => ("snail_squish", 3, 0.5),
+            SfxId::AnvilWork => ("anvil_work", 3, 0.5),
+            SfxId::AnvilPlace => ("anvil_place", 1, 0.6),
+            SfxId::HayBreak => ("hay_break", 2, 0.5),
+            SfxId::BarrelOpen => ("barrel_open", 3, 0.45),
         }
     }
 
@@ -211,6 +224,10 @@ impl SfxId {
             SfxId::Craft => "Стук молотка",
             SfxId::LampPush => "Качнулся фонарь",
             SfxId::SnailSquish => "Плюх",
+            SfxId::AnvilWork => "Звон наковальни",
+            SfxId::AnvilPlace => "Наковальня встала",
+            SfxId::HayBreak => "Шуршит сено",
+            SfxId::BarrelOpen => "Бочка открылась",
         }
     }
 }
@@ -487,12 +504,14 @@ fn doors(mut msgs: MessageReader<crate::building::DoorSound>, mut out: MessageWr
 
 /// Открыли сундук (любой: постройки, бочка, сундук мира, `/chest`) — скрип крышки у него.
 /// Листание ленты сундуков (сундук сменился на другой) звука не даёт.
-fn chests(chest: Res<crate::inventory::ChestView>, at: Query<&GlobalTransform>, mut out: MessageWriter<Sfx>, mut was: Local<Option<Entity>>) {
+fn chests(chest: Res<crate::inventory::ChestView>, at: Query<(&GlobalTransform, Option<&crate::structures::props::Prop>)>, mut out: MessageWriter<Sfx>, mut was: Local<Option<Entity>>) {
     let now = chest.open;
     if was.is_none()
         && let Some(e) = now
     {
-        out.write(Sfx { id: SfxId::ChestOpen, at: at.get(e).ok().map(|g| g.translation()) });
+        let found = at.get(e).ok();
+        let barrel = found.is_some_and(|(_, p)| p.is_some_and(|p| p.barrel()));
+        out.write(Sfx { id: if barrel { SfxId::BarrelOpen } else { SfxId::ChestOpen }, at: found.map(|(g, _)| g.translation()) });
     }
     *was = now;
 }

@@ -289,6 +289,7 @@ const TYPE_SPEED: f32 = 90.0;
 #[derive(Component)]
 struct TableRoot;
 #[derive(Component)]
+#[require(crate::cursor::Clickable)]
 struct TableClose;
 #[derive(Component)]
 struct TableGrid;
@@ -303,6 +304,7 @@ struct TablePan;
 const ZOOM_MIN: f32 = 0.6;
 const ZOOM_MAX: f32 = 3.0;
 #[derive(Component)]
+#[require(crate::cursor::Clickable)]
 struct TableCell(u8);
 #[derive(Component)]
 struct TableCount;
@@ -489,7 +491,7 @@ fn spawn_ui(mut commands: Commands, root: Query<Entity, With<PanelRoot>>, done: 
                     overflow: Overflow::clip(),
                     ..default()
                 },
-                BackgroundColor(BLACK),
+                BackgroundColor(BLACK), crate::term_fx::CrtScreen::default(),
                 BorderColor::all(Color::srgb_u8(0x3a, 0x35, 0x28)),
             ))
             .with_children(|s| {

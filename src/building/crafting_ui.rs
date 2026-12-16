@@ -31,6 +31,7 @@ const LIST_H: f32 = 5.0 * 48.0 - 4.0;
 
 /// Рецепт в списке справа: клик раскладывает набор.
 #[derive(Component)]
+#[require(crate::cursor::Clickable)]
 pub(crate) struct RecipeIcon(usize);
 
 pub fn plugin(app: &mut App) {

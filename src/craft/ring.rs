@@ -21,6 +21,7 @@ const GAP_ARROW: f32 = 76.0;
 
 /// Стрелка: −1 левая, 1 правая.
 #[derive(Component, Clone, Copy)]
+#[require(crate::cursor::Clickable)]
 pub(crate) struct Arrow(i32);
 
 pub(crate) fn spawn_arrows(panel: &mut ChildSpawnerCommands, skin: &Skin, atlas: &IconAtlas) {

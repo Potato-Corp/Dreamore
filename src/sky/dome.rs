@@ -83,7 +83,7 @@ pub fn recolor(state: Res<SkyState>, dome: Res<SkyDome>, mut meshes: ResMut<Asse
         return;
     };
     // Свечение вокруг солнца: сильное на закате, слабое днём.
-    let glow_strength = state.sunset * 0.8 + state.day * 0.35;
+    let glow_strength = state.sunset * 0.8 + state.day * 0.35 * (1.0 - 0.7 * state.overcast);
     let glow_color = [1.0, 0.86, 0.62];
     let colors: Vec<[f32; 4]> = dome
         .dirs

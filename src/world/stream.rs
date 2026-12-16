@@ -31,7 +31,7 @@ pub struct Built {
     water: Option<Mesh>,
     /// Речки и пруды Янтарного Леса.
     /// Вода речек и прудов чанка и растения на их дне.
-    brook: Option<(Mesh, Option<Mesh>)>,
+    brook: Option<(Mesh, Option<super::brooks::Plants>)>,
     far: bool,
 }
 
@@ -93,7 +93,7 @@ fn build(c: IVec2, cuts: Vec<Vec3>) -> Built {
         grass: Some(nature::grass_chunk(c, &cuts)),
         plan: nature::plan_chunk(c),
         water: crate::water::water_chunk_mesh(c),
-        brook: super::brooks::chunk_mesh(c).map(|w| (w, super::brooks::chunk_plants(c))),
+        brook: super::brooks::chunk_mesh(c).map(|w| (w, super::brooks::chunk_plants(c, &cuts))),
         far: false,
     }
 }

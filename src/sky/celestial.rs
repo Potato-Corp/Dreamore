@@ -8,7 +8,13 @@ use bevy::asset::RenderAssetUsages;
 use bevy::image::ImageSampler;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
-use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+use bevy::mesh::MeshVertexBufferLayoutRef;
+use bevy::pbr::{MaterialPipeline, MaterialPipelineKey};
+use bevy::render::render_resource::{
+    AsBindGroup, BlendComponent, BlendFactor, BlendOperation, BlendState, Extent3d, RenderPipelineDescriptor, SpecializedMeshPipelineError,
+    TextureDimension, TextureFormat,
+};
+use bevy::shader::ShaderRef;
 
 const BODY_DISTANCE: f32 = DOME_RADIUS - 100.0;
 const STAR_DISTANCE: f32 = DOME_RADIUS - 50.0;
@@ -26,7 +32,46 @@ pub struct Moon;
 pub struct Stars;
 
 #[derive(Resource)]
-pub struct StarMaterial(Handle<StandardMaterial>);
+pub struct StarSky(Handle<StarMaterial>);
+
+/// Звёзды одной сеткой: размер и место каждой считает `stars.wesl` в пикселях картинки.
+#[derive(Asset, AsBindGroup, TypePath, Clone, Debug)]
+pub struct StarMaterial {
+    /// x — видимость 0..1.
+    #[uniform(0)]
+    sky: Vec4,
+}
+
+impl Material for StarMaterial {
+    fn vertex_shader() -> ShaderRef {
+        "shaders/stars.wesl".into()
+    }
+    fn fragment_shader() -> ShaderRef {
+        "shaders/stars.wesl".into()
+    }
+    fn alpha_mode(&self) -> AlphaMode {
+        AlphaMode::Blend
+    }
+    fn enable_prepass() -> bool {
+        false
+    }
+    fn enable_shadows() -> bool {
+        false
+    }
+    fn specialize(
+        _pipeline: &MaterialPipeline,
+        descriptor: &mut RenderPipelineDescriptor,
+        _layout: &MeshVertexBufferLayoutRef,
+        _key: MaterialPipelineKey<Self>,
+    ) -> Result<(), SpecializedMeshPipelineError> {
+        descriptor.primitive.cull_mode = None;
+        if let Some(Some(t)) = descriptor.fragment.as_mut().and_then(|f| f.targets.first_mut()) {
+            let part = |dst_factor| BlendComponent { src_factor: BlendFactor::One, dst_factor, operation: BlendOperation::Add };
+            t.blend = Some(BlendState { color: part(BlendFactor::One), alpha: part(BlendFactor::Zero) });
+        }
+        Ok(())
+    }
+}
 
 /// Круглый пиксельный диск 16x16. Для луны добавляются тёмные пятна.
 fn disc_texture(color: [u8; 3], craters: bool) -> Image {
@@ -116,6 +161,7 @@ fn star_mesh() -> Mesh {
     let mut rng = Rng::new(777);
     let mut positions = Vec::new();
     let mut colors = Vec::new();
+    let mut uvs = Vec::new();
     let mut indices = Vec::new();
     let mut placed = 0;
     while placed < STAR_COUNT {
@@ -129,21 +175,15 @@ fn star_mesh() -> Mesh {
         }
         let dir = dir.normalize();
         let center = dir * STAR_DISTANCE;
-        // Большинство звёзд размером в пиксель, редкие крупнее и ярче.
+        // Большинство звёзд — ровно один пиксель, редкие — 2×2 и ярче.
         let big = rng.next() > 0.92;
-        let size = if big { 4.5 } else { rng.range(2.0, 3.0) };
-        let bright = if big { 1.0 } else { rng.range(0.45, 0.9) };
-        let a = dir.any_orthonormal_vector() * size * 0.5;
-        let b = dir.cross(a.normalize()) * size * 0.5;
+        let size = if big { 2.0 } else { 1.0 };
+        let bright: f32 = if big { 1.0 } else { rng.range(0.2, 0.8) };
         let base = positions.len() as u32;
-        for corner in [
-            center - a - b,
-            center + a - b,
-            center + a + b,
-            center - a + b,
-        ] {
-            positions.push(corner.to_array());
-            colors.push([bright, bright, bright * 1.05, 1.0]);
+        for corner in [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0f32]] {
+            positions.push(center.to_array());
+            uvs.push(corner);
+            colors.push([bright, bright, bright * 1.05, size]);
         }
         indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
         placed += 1;
@@ -153,6 +193,7 @@ fn star_mesh() -> Mesh {
         RenderAssetUsages::default(),
     )
     .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uvs)
     .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
     .with_inserted_indices(Indices::U32(indices))
 }
@@ -162,6 +203,7 @@ pub fn spawn(
     mut meshes: ResMut<Assets<Mesh>>,
     mut images: ResMut<Assets<Image>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    mut star_mats: ResMut<Assets<StarMaterial>>,
 ) {
     let sun_tex = images.add(sun_texture());
     let moon_tex = images.add(disc_texture([226, 232, 255], true));
@@ -183,10 +225,7 @@ pub fn spawn(
         bevy::light::NotShadowCaster,
     ));
 
-    let star_mat = materials.add(StandardMaterial {
-        alpha_mode: AlphaMode::Blend,
-        ..sky_material(Color::srgba(1.0, 1.0, 1.0, 0.0))
-    });
+    let star_mat = star_mats.add(StarMaterial { sky: Vec4::ZERO });
     commands.spawn((
         Stars,
         Mesh3d(meshes.add(star_mesh())),
@@ -195,15 +234,15 @@ pub fn spawn(
         FollowCamera,
         bevy::light::NotShadowCaster,
     ));
-    commands.insert_resource(StarMaterial(star_mat));
+    commands.insert_resource(StarSky(star_mat));
 }
 
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
 pub fn update(
     time: Res<Time>,
     state: Res<SkyState>,
-    star_mat: Res<StarMaterial>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
+    star_mat: Res<StarSky>,
+    mut materials: ResMut<Assets<StarMaterial>>,
     camera: Query<&GlobalTransform, With<PlayerCamera>>,
     mut sun: Query<(&mut Transform, &mut Visibility), (With<Sun>, Without<Moon>, Without<Stars>)>,
     mut moon: Query<(&mut Transform, &mut Visibility), (With<Moon>, Without<Sun>, Without<Stars>)>,
@@ -233,7 +272,9 @@ pub fn update(
     if let Ok(mut tf) = stars.single_mut() {
         tf.rotation = Quat::from_rotation_y(time.elapsed_secs() * STAR_SPIN);
     }
-    if let Some(mut m) = materials.get_mut(&star_mat.0) {
-        m.base_color = Color::srgba(1.0, 1.0, 1.0, state.stars);
+    if materials.get(&star_mat.0).is_some_and(|m| m.sky.x != state.stars)
+        && let Some(mut m) = materials.get_mut(&star_mat.0)
+    {
+        m.sky.x = state.stars;
     }
 }

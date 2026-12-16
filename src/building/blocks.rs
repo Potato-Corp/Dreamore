@@ -75,6 +75,9 @@ pub enum Block {
     TumbaYellow,
     TumbaBlue,
     TumbaPink,
+    /// Краситель из камыша (2026-12-16).
+    PoufBrown,
+    TumbaBrown,
 }
 
 /// Форма блока.
@@ -113,7 +116,7 @@ pub enum Stuff {
 
 impl Block {
     /// Новые — в конец.
-    pub const ALL: [Block; 61] = [
+    pub const ALL: [Block; 63] = [
         Block::Stone,
         Block::Bricks,
         Block::PalmLog,
@@ -175,6 +178,8 @@ impl Block {
         Block::TumbaYellow,
         Block::TumbaBlue,
         Block::TumbaPink,
+        Block::PoufBrown,
+        Block::TumbaBrown,
     ];
 
     /// (id, имя, из какого блока сделан, форма).
@@ -242,6 +247,8 @@ impl Block {
             Block::TumbaYellow => ("roundstandyellow", "Жёлтая тумба", Block::Stone, Furniture),
             Block::TumbaBlue => ("roundstandblue", "Синяя тумба", Block::Stone, Furniture),
             Block::TumbaPink => ("roundstandpink", "Розовая тумба", Block::Stone, Furniture),
+            Block::PoufBrown => ("poufbrown", "Коричневый пуфик", Block::Roof, Furniture),
+            Block::TumbaBrown => ("roundstandbrown", "Коричневая тумба", Block::Stone, Furniture),
         }
     }
 

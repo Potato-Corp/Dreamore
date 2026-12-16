@@ -175,6 +175,11 @@ pub const RECIPES: &[Recipe] = &[
     lock(Block::Tumba, 1, ANY, dye!(Block::TumbaYellow, Item::Dye(Bloom::Daisy))),
     lock(Block::Tumba, 1, ANY, dye!(Block::TumbaBlue, Item::Dye(Bloom::Daisy))),
     lock(Block::Tumba, 1, ANY, dye!(Block::TumbaPink, Item::Dye(Bloom::Daisy))),
+    // Коричневый — из камыша.
+    lock(Block::PoufBrown, 1, ANY, dye!(Block::Pouf, Item::BrownDye)),
+    lock(Block::TumbaBrown, 1, ANY, dye!(Block::Tumba, Item::BrownDye)),
+    lock(Block::Pouf, 1, ANY, dye!(Block::PoufBrown, Item::Dye(Bloom::Daisy))),
+    lock(Block::Tumba, 1, ANY, dye!(Block::TumbaBrown, Item::Dye(Bloom::Daisy))),
 ];
 
 /// Клетки рисунка со сдвигом в угол: чего ждёт каждая из девяти. `None` — не влезло.

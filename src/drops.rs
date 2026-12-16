@@ -1,5 +1,6 @@
 //! Предметы на земле: выброшенные на Q или мышью из инвентаря. Лежат 3D-кусочком (та же воксельная
-//! модель, что в руке), медленно крутятся, из них вылетают искорки. Навёлся и нажал E — предмет
+//! модель, что в руке) на той стороне, на которую упали; выпавшие сами (раковина, добыча Кевина) крутятся
+//! и искрятся. Навёлся и нажал E — предмет
 //! летит в инвентарь. Q коротко — под ноги, Q зажата — заряд и бросок далеко вперёд.
 //! Здесь же общее «взаимодействие»: на что смотрит игрок и подсказка под прицелом.
 
@@ -590,12 +591,23 @@ fn spawn_drops(
             Quat::IDENTITY
         };
         // Спокойный лежит прямо на полу: центр выше пола на половину высоты модели.
-        let flat = if gem.is_some() { 0.12 } else { ((lay * half).y.abs() * scale).max(0.03) };
+        let flat = if gem.is_some() { 0.12 * crate::camp::underground::GEM_SIZE } else { ((lay * half).y.abs() * scale).max(0.03) };
         // Тело по размеру модели, а не шар 0,2 м в середине (крупные предметы вроде нуба
         // проваливались наполовину и пропускали сквозь себя). Мелкие остаются как были.
         let extent = if gem.is_some() { Vec3::splat(HALF) } else { (lay * half).abs() * scale };
         let radius = extent.x.max(extent.z).max(HALF);
         let tall = if m.calm { flat } else { extent.y.max(HALF) };
+        let phase = (now * 7.3 + k as f32 * 1.7) % std::f32::consts::TAU;
+        // Спокойный падает на ту сторону, на которую приземлился. Факел и фонарь стоят: огонь сверху.
+        let tumble = if m.calm && !glow {
+            let size = if gem.is_some() { Vec3::splat(flat) } else { (lay * half).abs() * scale };
+            // Из сохранения (без скорости) — сразу на каком-нибудь боку, а не строем.
+            let still = vel.length() < 0.1;
+            let side = if still { (at.x * 3.7 + at.z * 5.3).rem_euclid(std::f32::consts::TAU) } else { 0.0 };
+            crate::item_physics::Tumble::lying(size, gem.is_some(), Quat::from_rotation_y(phase) * Quat::from_rotation_x(side))
+        } else {
+            crate::item_physics::Tumble::default()
+        };
         let mat = assets.mat.clone();
         let ent = commands
             .spawn((
@@ -603,10 +615,11 @@ fn spawn_drops(
                     stack: m.stack,
                     born: now,
                     spark: 0.0,
-                    phase: (now * 7.3 + k as f32 * 1.7) % std::f32::consts::TAU,
+                    phase,
                     calm: m.calm,
                 },
                 ItemBody::new(vel, tall, radius),
+                tumble,
                 Transform::from_translation(at),
                 Visibility::Visible,
             ))
@@ -678,14 +691,15 @@ fn spin(
         let yaw = if b.held || d.calm { d.phase } else { t * 1.1 + d.phase };
         let dt = time.delta_secs();
         // Скользит — чуть поворачивается, как кристалл.
-        if d.calm && !b.held && !b.resting {
+        if d.calm && tumble.size.is_none() && !b.held && !b.resting {
             d.phase = (d.phase + b.vel.xz().length() * dt * 2.0) % std::f32::consts::TAU;
         }
         // Наклон и кувырок — `item_physics::Tumble`: в руке раскачивается, в полёте крутится.
         for c in children.iter() {
             if let Ok(mut s) = sprites.get_mut(c) {
                 s.translation = Vec3::Y * bob;
-                s.rotation = tumble.rot * Quat::from_rotation_y(yaw);
+                // Лежащий на боку поворачивает сама физика (`Tumble::size`).
+                s.rotation = if tumble.size.is_some() { tumble.rot } else { tumble.rot * Quat::from_rotation_y(yaw) };
             }
         }
     }

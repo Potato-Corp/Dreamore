@@ -803,7 +803,7 @@ fn draw(item: Item) -> Canvas {
                 }
             });
         }
-        Item::Fish(s) => fish_icon(&mut c, s),        Item::Fiber => {
+        Item::Fish(s) => fish_icon(&mut c, s),        Item::Fiber | Item::AmberGrass => {
             // Сноп травы по диагонали (как предметы в Террарии): отдельные стебли двух оттенков,
             // вверху справа кончики расходятся веером, посередине соломенная перевязка,
             // внизу слева светлый ровный срез.
@@ -822,6 +822,13 @@ fn draw(item: Item) -> Canvas {
                 c.disc(start - d * 0.6, 1.0, &STRAW);
             }
             c.stroke(v(14.5, 17.5) - n * 4.6, v(14.5, 17.5) + n * 4.6, 2.4, 2.4, &STRAW, |_, s| if s > 0.0 { 1 } else { 0 });
+        }
+        Item::Reed => {
+            // Рогоз: три стебля с коричневыми початками.
+            for (x, top) in [(9.0, 9.0), (16.0, 5.0), (23.0, 10.0)] {
+                c.stroke(v(16.0, 30.0), v(x, top), 2.0, 1.2, &GRASS, |_, _| 0);
+                c.stroke(v(x, top + 1.0), v(x, top + 8.0), 4.0, 4.0, &GOLD_BAR, |_, s| if s > 0.0 { 2 } else { 1 });
+            }
         }
         Item::Rope => {
             // Моток верёвки: три витка и хвостик.
@@ -1105,9 +1112,9 @@ fn draw(item: Item) -> Canvas {
                 c.disc(o, 2.6, &bloom_ramp(s.heart()));
             }
         }
-        Item::Dye(s) => {
+        Item::Dye(_) | Item::BrownDye => {
             // Баночка с краской и пробкой.
-            let paint = bloom_ramp(s.dye_color());
+            let paint = bloom_ramp(if let Item::Dye(s) = item { s.dye_color() } else { crate::building::furniture::BROWN });
             c.poly(&[v(8.0, 12.0), v(24.0, 12.0), v(25.0, 28.0), v(7.0, 28.0)], &GEM, |p| if p.x < 11.0 { -1 } else { 0 });
             c.poly(&[v(9.0, 17.0), v(23.0, 17.0), v(24.0, 27.0), v(8.0, 27.0)], &paint, |p| if p.y < 19.0 { -1 } else if p.x > 20.0 { 1 } else { 0 });
             c.poly(&[v(11.0, 6.0), v(21.0, 6.0), v(21.0, 12.0), v(11.0, 12.0)], &CORK, |p| if p.y < 8.0 { -1 } else { 0 });

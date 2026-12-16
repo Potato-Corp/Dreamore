@@ -6,13 +6,41 @@ use bevy::asset::RenderAssetUsages;
 use bevy::mesh::{PrimitiveTopology, VertexAttributeValues};
 use bevy::prelude::*;
 
+/// Обычных облаков и ещё столько же добавляется в пасмурную погоду (`weather`).
 const CLOUD_COUNT: usize = 26;
+const EXTRA: usize = 22;
 const DRIFT_SPEED: f32 = 1.4;
 /// Облака летают в квадрате чуть больше мира и перескакивают с края на край.
 const SPREAD: f32 = 620.0;
 
+/// Облако: при какой облачности начинает расти и когда вырастает целиком.
 #[derive(Component)]
-pub struct Cloud;
+pub struct Cloud {
+    from: f32,
+    full: f32,
+}
+
+impl Cloud {
+    /// Первые облака видны и в ясный день, остальные обычные — к `NORMAL`, добавочные — к пасмурному.
+    fn new(i: usize) -> Self {
+        use super::weather::NORMAL;
+        if i < 5 {
+            return Self { from: -1.0, full: 0.0 };
+        }
+        let (k, a, b) = if i < CLOUD_COUNT {
+            ((i - 5) as f32 / (CLOUD_COUNT - 5) as f32, 0.0, NORMAL - 0.15)
+        } else {
+            ((i - CLOUD_COUNT) as f32 / EXTRA as f32, NORMAL + 0.1, 0.8)
+        };
+        let from = a + (b - a) * k;
+        Self { from, full: from + 0.13 }
+    }
+
+    /// Размер 0..: в пасмурную погоду все облака крупнее.
+    fn size(&self, cloudy: f32, overcast: f32) -> f32 {
+        super::smoothstep(self.from, self.full, cloudy) * (1.0 + 0.4 * overcast)
+    }
+}
 
 #[derive(Resource)]
 pub struct CloudMaterial(Handle<StandardMaterial>);
@@ -149,7 +177,7 @@ pub fn spawn(
         ..default()
     });
     let mut rng = Rng::new(2026);
-    for _ in 0..CLOUD_COUNT {
+    for i in 0..CLOUD_COUNT + EXTRA {
         let mesh = cloud_mesh(&mut rng, &ball, &small);
         let pos = Vec3::new(
             rng.range(-SPREAD, SPREAD),
@@ -158,7 +186,7 @@ pub fn spawn(
         );
         let yaw = rng.range(-0.4, 0.4);
         commands.spawn((
-            Cloud,
+            Cloud::new(i),
             Mesh3d(meshes.add(mesh)),
             MeshMaterial3d(material.clone()),
             Transform::from_translation(pos).with_rotation(Quat::from_rotation_y(yaw)),
@@ -168,19 +196,24 @@ pub fn spawn(
     commands.insert_resource(CloudMaterial(material));
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn update(
     time: Res<Time>,
     state: Res<SkyState>,
     material: Res<CloudMaterial>,
     mut materials: ResMut<Assets<StandardMaterial>>,
-    mut clouds: Query<&mut Transform, With<Cloud>>,
+    mut clouds: Query<(&Cloud, &mut Transform, &mut Visibility)>,
+    weather: Res<super::weather::Weather>,
     cam: Query<&GlobalTransform, With<crate::player::PlayerCamera>>,
     dust: Res<super::SkyTint>,
 ) {
     let dx = DRIFT_SPEED * time.delta_secs();
     // Облака держатся квадратом вокруг игрока: мир 4 км, по всему его не хватило бы.
     let at = cam.single().map(|t| t.translation().xz()).unwrap_or(Vec2::ZERO);
-    for mut tf in &mut clouds {
+    for (cloud, mut tf, mut vis) in &mut clouds {
+        let size = cloud.size(weather.cloudy, state.overcast);
+        vis.set_if_neq(if size > 0.02 { Visibility::Inherited } else { Visibility::Hidden });
+        tf.scale = Vec3::splat(size.max(0.02));
         tf.translation.x += dx;
         let rel = tf.translation.xz() - at;
         if rel.x > SPREAD {
@@ -200,6 +233,9 @@ pub fn update(
     let day = [1.0, 1.0, 1.0];
     let sunset = [1.0, 0.80, 0.70];
     let tint = mix3(mix3(night, day, state.day), sunset, state.sunset * 0.6);
+    // Пасмурные облака серее: света сквозь них меньше.
+    let grey = [tint[0] * 0.80, tint[1] * 0.82, tint[2] * 0.90];
+    let tint = mix3(tint, grey, state.overcast);
     // В пыльном небе Дюн облака желтоватые и тусклее.
     let dusty = [tint[0] * 0.92, tint[1] * 0.84, tint[2] * 0.62];
     let tint = mix3(tint, dusty, dust.amount);

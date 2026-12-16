@@ -559,8 +559,10 @@ const PER_PAGE: usize = 8;
 #[require(crate::ui_flicker::Terminal)]
 struct ShopRoot;
 #[derive(Component)]
+#[require(crate::cursor::Clickable)]
 struct ShopClose;
 #[derive(Component, Clone, Copy, PartialEq)]
+#[require(crate::cursor::Clickable)]
 enum ShopButton {
     Sell(Mineral, bool),
     SellAll,
@@ -642,7 +644,7 @@ fn spawn_ui(mut commands: Commands, root: Query<Entity, With<PanelRoot>>, done: 
                     overflow: Overflow::clip(),
                     ..default()
                 },
-                BackgroundColor(BLACK),
+                BackgroundColor(BLACK), crate::term_fx::CrtScreen::default(),
                 BorderColor::all(Color::srgb_u8(0x3a, 0x35, 0x28)),
             ))
             .with_children(|s| {
