@@ -440,13 +440,17 @@ pub fn bush(rng: &mut Rng) -> Mesh {
             rng.range(-0.5, 0.5),
         );
         let r = rng.range(0.5, 0.85);
+        // Граней 180 на ком (просьба 2026-12-16, было 80). Прежний комок тратит те же случайные числа:
+        // камни и прочее после кустов в старых мирах не меняются.
+        blob(&mut Builder::default(), rng, 1, off, Vec3::ONE, 0.2, None, [[0.0; 2]; 3], |_, _| [0.0; 3]);
+        let mut own = Rng::new((off.x * 1e5) as i64 as u64 ^ ((r * 1e6) as u64) << 20);
         blob(
             &mut b,
-            rng,
-            1,
+            &mut own,
+            2,
             off,
             Vec3::new(r, r * 0.8, r),
-            0.2,
+            0.13,
             Some(0.0),
             [[0.0; 2]; 3],
             |light, _| {

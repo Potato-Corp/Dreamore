@@ -1464,8 +1464,10 @@
 = Placed: {} (variant {}) at {} {} {}
 [E] Бросить монетку в колодец
 = [E] Throw a coin into the well
-Монетка упала в колодец. Ничего не произошло.
-= The coin fell into the well. Nothing happened.
+Монетка упала
+= The coin has landed
+Монетка упала в ведро
+= The coin landed in the bucket
 {} (вариант {}) в этом мире нет
 = {} (variant {}) isn't in this world
 {} в этом мире нет

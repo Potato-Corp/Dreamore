@@ -1320,11 +1320,11 @@ fn ink(look: Look) -> (TextColor, TextShadow) {
 
 /// Большая кнопка: пластина, которая наклоняется за мышью, значок и надпись. Главное действие тёплое.
 fn pill(b: &mut ChildSpawnerCommands, f: &Fonts, label: &str, act: Act, width: f32) {
-    pill_tone(b, f, label, act, width, None);
+    pill_tone(b, f, label, act, width, None, None);
 }
 
 /// Большая кнопка в цвет режима (`tone`), без него — обычная.
-fn pill_tone(b: &mut ChildSpawnerCommands, f: &Fonts, label: &str, act: Act, width: f32, tone: Option<Tone>) {
+fn pill_tone(b: &mut ChildSpawnerCommands, f: &Fonts, label: &str, act: Act, width: f32, tone: Option<Tone>, lit: Option<std::time::Instant>) {
     let icon = icon_of(&act);
     let main = matches!(act, Act::Play | Act::Create | Act::NewWorld | Act::Resume);
     let look = if main { Look::Warm(tone.unwrap_or(Tone::Sunset)) } else { tone.map_or(Look::Calm, Look::Dim) };
@@ -1365,6 +1365,9 @@ fn pill_tone(b: &mut ChildSpawnerCommands, f: &Fonts, label: &str, act: Act, wid
             ));
         });
         letters(p, f, &crate::lang::tr(label), 27.0, look);
+        if let (Some(at), Some(tone)) = (lit, tone) {
+            glare(p, at, tone, 0.45, 20.0);
+        }
     });
 }
 
@@ -1382,7 +1385,7 @@ fn return_button(b: &mut ChildSpawnerCommands, f: &Fonts, label: &str, act: Act,
 }
 
 /// Кнопка с одной надписью. `rest` — вид невыбранного варианта, если это вариант выбора.
-fn plain(b: &mut ChildSpawnerCommands, f: &Fonts, label: &str, act: Act, look: Look, rest: Option<Look>, (width, height, size): (f32, f32, f32)) {
+fn plain(b: &mut ChildSpawnerCommands, f: &Fonts, label: &str, act: Act, look: Look, rest: Option<Look>, (width, height, size): (f32, f32, f32), lit: Option<(std::time::Instant, Tone)>) {
     // Все розово-золотые кнопки наклоняются за мышью, синие мелкие — нет.
     let mut fx = fx(&act, look, 0.05, if matches!(look, Look::Chosen(_)) { Depth::SMALL } else { Depth::FLAT });
     // Вариант выбора: между вариантами одного действия выделение переезжает (`ui_fx::Slide`).
@@ -1409,22 +1412,26 @@ fn plain(b: &mut ChildSpawnerCommands, f: &Fonts, label: &str, act: Act, look: L
         } else {
             p.spawn((Text::new(crate::lang::tr(label)), tfont(f, size), ink(look)));
         }
+        if let Some((at, tone)) = lit {
+            glare(p, at, tone, 0.45, height * 0.34);
+        }
     });
 }
 
 /// Маленькая кнопка.
 fn small(b: &mut ChildSpawnerCommands, f: &Fonts, label: &str, act: Act, width: f32) {
-    plain(b, f, label, act, Look::Calm, None, (width, 42.0, 19.0));
+    plain(b, f, label, act, Look::Calm, None, (width, 42.0, 19.0), None);
 }
 
 /// Кнопка-вариант: выбранная золотая.
 fn choice(b: &mut ChildSpawnerCommands, f: &Fonts, label: &str, act: Act, width: f32, on: bool) {
-    plain(b, f, label, act, if on { Look::Chosen(Tone::Sunset) } else { Look::Calm }, Some(Look::Calm), (width, 38.0, 18.0));
+    plain(b, f, label, act, if on { Look::Chosen(Tone::Sunset) } else { Look::Calm }, Some(Look::Calm), (width, 38.0, 18.0), None);
 }
 
 /// Кнопка-вариант в цвет режима: выбранная яркая и живая, остальные тёмные того же цвета.
-fn choice_tone(b: &mut ChildSpawnerCommands, f: &Fonts, label: &str, act: Act, width: f32, on: bool, tone: Tone) {
-    plain(b, f, label, act, if on { Look::Chosen(tone) } else { Look::Dim(tone) }, Some(Look::Dim(tone)), (width, 38.0, 18.0));
+fn choice_tone(b: &mut ChildSpawnerCommands, f: &Fonts, label: &str, act: Act, width: f32, on: bool, tone: Tone, flash: Option<std::time::Instant>) {
+    // Вспыхивают только выбранные варианты (правка 2026-12-16: не всё окно).
+    plain(b, f, label, act, if on { Look::Chosen(tone) } else { Look::Dim(tone) }, Some(Look::Dim(tone)), (width, 38.0, 18.0), flash.filter(|_| on).map(|at| (at, tone)));
 }
 
 fn full<'a>(commands: &'a mut Commands, dim: f32) -> EntityCommands<'a> {
@@ -1804,7 +1811,7 @@ fn create_screen(commands: &mut Commands, assets: &MenuAssets, form: &Form) {
                     let opt_row = |c: &mut ChildSpawnerCommands, label: &str, items: &[(&str, Act, bool)], width: f32| {
                         setting_row(c, f, label, |b| {
                             for (name, act, on) in items {
-                                choice_tone(b, f, name, act.clone(), width, *on, tone);
+                                choice_tone(b, f, name, act.clone(), width, *on, tone, form.flash);
                             }
                         });
                     };
@@ -1839,17 +1846,14 @@ fn create_screen(commands: &mut Commands, assets: &MenuAssets, form: &Form) {
                 });
             });
             p.spawn(Node { column_gap: Val::Px(14.0), ..default() }).with_children(|b| {
-                pill_tone(b, f, "Создать", Act::Create, 280.0, Some(tone));
+                pill_tone(b, f, "Создать", Act::Create, 280.0, Some(tone), form.flash);
                 return_button(b, f, "Вернуться", Act::Back, 220.0, Look::Dim(tone));
             });
-            if let Some(at) = form.flash {
-                glare(p, at, tone, 0.26, 24.0);
-            }
         });
     });
 }
 
-/// Вспышка при смене режима: цвета под ней уже новые, а свет в их тон гаснет.
+/// Вспышка при смене режима, только на кнопках: цвета под ней уже новые, а свет в их тон гаснет.
 #[derive(Component)]
 struct Glare {
     at: std::time::Instant,

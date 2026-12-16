@@ -297,7 +297,14 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         // Поглощение (Бер—Ламберт): красный гаснет первым, вода зеленеет и синеет с глубиной.
         let trans = exp(-ray * water.absorb.rgb * water.absorb.a);
         let inscatter = water.scatter.rgb * light * (1.0 - exp(-ray * water.scatter.a));
-        let under = bottom * trans + inscatter;
+        var under = bottom * trans + inscatter;
+        if (pond) {
+            // С высоты видна сама вода, а не дно: иначе яркие рыбы и растения на дне смотрелись
+            // лежащими поверх пруда (правка 2026-12-16). Вблизи вода по-прежнему прозрачная.
+            let high = smoothstep(2.5, 14.0, to_eye.y);
+            let body = water.scatter.rgb * light * 0.85;
+            under = mix(under, body, (0.12 + 0.55 * high) * smoothstep(0.02, 0.35, depth));
+        }
 
         // Отражение: планарная камера, искажённое рябью.
         let refl_uv = clamp(vec2<f32>(uv.x, 1.0 - uv.y) + n.xz * 0.06 * mix(0.3, 1.0, far_fade), vec2<f32>(0.001), vec2<f32>(0.999));

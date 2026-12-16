@@ -30,8 +30,8 @@ use crate::water::WATER_Y;
 use bevy::prelude::*;
 
 /// Где появляются (от игрока) и где пропадают, метры.
-pub const SPAWN_MIN: f32 = 12.0;
-pub const SPAWN_MAX: f32 = 45.0;
+pub const SPAWN_MIN: f32 = 9.0;
+pub const SPAWN_MAX: f32 = 34.0;
 pub const DESPAWN: f32 = 65.0;
 /// Круче этого (высота на метр) не ходят.
 const MAX_SLOPE: f32 = 0.9;

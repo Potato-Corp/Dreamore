@@ -20,10 +20,11 @@ use std::sync::RwLock;
 const CELL: f32 = 16.0;
 /// Кромка берега над водой, м (правки 2026-12-12c, этап D: «вода клеится к поверхности»).
 /// С 0,12 м и плавным дном вода сходила на нет плёнкой по песку; теперь у воды есть край.
-const LIP: f32 = 0.3;
-/// Крутизна дна: доля глубины `1 − t^BOWL` от середины к кромке. Дно ровное почти до берега
-/// и круто поднимается у кромки, поэтому у самой воды уже ~0,25 м глубины.
-const BOWL: i32 = 4;
+const LIP: f32 = 0.45;
+/// Уклон берега у кромки, м на метр, одинаковый над водой и под ней. Раньше дно обрывалось ступенькой
+/// сразу за кромкой: сетка рельефа метровая, и берег косой речки выходил зубцами («майнкрафт-река»,
+/// правка 2026-12-16). Когда высота у кромки меняется ровно, линия воды на сетке гладкая.
+const BANK: f32 = 0.9;
 /// Ширина песчаной полосы вокруг воды, м.
 const SAND: f32 = 2.5;
 /// Дальше этого от кромки воды рельеф уже не трогается (берег + запас на крутом склоне).
@@ -66,10 +67,10 @@ enum Feat {
 struct Hit {
     /// Насколько дальше кромки воды (отрицательно — внутри).
     edge: f32,
-    /// Доля от середины до кромки (0 — середина, 1 — кромка).
-    t: f32,
     level: f32,
     depth: f32,
+    /// От середины до кромки, м.
+    half: f32,
 }
 
 pub struct Brooks {
@@ -278,7 +279,7 @@ impl Brooks {
                 let a = v.y.atan2(v.x);
                 let r = q.r * (1.0 + 0.12 * (2.0 * a + q.phase[0]).sin() + 0.08 * (3.0 * a + q.phase[1]).sin() + 0.05 * (5.0 * a + q.phase[2]).sin());
                 let d = v.length();
-                Hit { edge: d - r, t: d / r, level: q.level, depth: q.depth }
+                Hit { edge: d - r, level: q.level, depth: q.depth, half: r }
             }
             Feat::Seg(ri, s) => {
                 let r = &self.rivers[ri as usize];
@@ -287,9 +288,10 @@ impl Brooks {
                 let ab = b - a;
                 let k = ((p - a).dot(ab) / ab.length_squared().max(1e-4)).clamp(0.0, 1.0);
                 let d = p.distance(a + ab * k);
-                let w = r.w[s] + (r.w[s + 1] - r.w[s]) * k;
+                // Родник не уже сетки рельефа, иначе он рвётся на лужицы.
+                let w = (r.w[s] + (r.w[s + 1] - r.w[s]) * k).max(if OLD_BANKS.get() { 0.0 } else { 0.8 });
                 let level = r.level[s] + (r.level[s + 1] - r.level[s]) * k;
-                Hit { edge: d - w, t: d / w, level, depth: r.depth * (w / 1.3).min(1.0) }
+                Hit { edge: d - w, level, depth: r.depth * (w / 1.3).min(1.0), half: w }
             }
         }
     }
@@ -304,6 +306,33 @@ impl Brooks {
     }
 }
 
+thread_local! {
+    static OLD_BANKS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Считать `f` по берегам, какими они были до правки 2026-12-16. Только для выбора мест построек:
+/// с новыми берегами в части миров появлялся лишний мост, номера построек сдвигались, а по номерам
+/// в сохранении записано, какие сундуки уже открыты.
+pub fn old_banks<R>(f: impl FnOnce() -> R) -> R {
+    let was = OLD_BANKS.replace(true);
+    let out = f();
+    OLD_BANKS.set(was);
+    out
+}
+
+/// Прежний берег: доля до кромки `t` в четвёртой степени и полка 0,3 м над водой.
+fn old_bank(hit: Hit, h: f32) -> Option<f32> {
+    const LIP: f32 = 0.3;
+    let bank = SAND + 0.6 * (h - hit.level).clamp(0.0, 6.0);
+    if hit.edge < 0.0 {
+        Some(hit.level + LIP - (hit.depth + LIP) * (1.0 - ((hit.edge + hit.half) / hit.half).powi(4)))
+    } else if hit.edge < bank {
+        Some(hit.level + LIP + (h - hit.level - LIP) * smooth(hit.edge / bank))
+    } else {
+        None
+    }
+}
+
 /// Рельеф `h` с руслами и прудами. Вне леса возвращает `h` как есть.
 pub fn carve(x: f32, z: f32, h: f32) -> f32 {
     with(|b| {
@@ -311,13 +340,17 @@ pub fn carve(x: f32, z: f32, h: f32) -> f32 {
         let mut out: Option<f32> = None;
         for &f in b.feats(p) {
             let hit = b.hit(f, p);
-            // Чем выше земля над водой, тем шире склон берега.
-            let bank = SAND + 0.6 * (h - hit.level).clamp(0.0, 6.0);
-            let v = if hit.edge < 0.0 {
-                hit.level + LIP - (hit.depth + LIP) * (1.0 - hit.t.powi(BOWL))
-            } else if hit.edge < bank {
-                let k = smooth(hit.edge / bank);
-                hit.level + LIP + (h - hit.level - LIP) * k
+            let d = hit.edge;
+            let v = if OLD_BANKS.get() {
+                let Some(v) = old_bank(hit, h) else { continue };
+                v
+            } else if d < 0.0 {
+                // Дно: у кромки ровный уклон, к середине выходит на полную глубину.
+                hit.level - hit.depth * (BANK * -d / hit.depth).tanh()
+            } else if d < REACH {
+                // Низкая земля у воды поднята до берега, высокая срезана склоном, который вдали круче.
+                let land = h + (hit.level + LIP - h).max(0.0) * (1.0 - smooth(d / REACH));
+                land.min(hit.level + BANK * d + 0.1 * d * d)
             } else {
                 continue;
             };
@@ -627,12 +660,13 @@ fn reeds(b: &mut crate::nature::models::Builder, rng: &mut crate::nature::models
 fn weed(b: &mut crate::nature::models::Builder, rng: &mut crate::nature::models::Rng, at: Vec3, depth: f32) {
     let n = 5 + (rng.next() * 4.0) as usize;
     for _ in 0..n {
-        let h = depth * rng.range(0.6, 0.95);
+        // Верхушки всегда под водой, даже когда она опускается (`pond_lift`).
+        let h = (depth - 0.18) * rng.range(0.5, 0.8);
         let dir = Vec2::from_angle(rng.range(0.0, std::f32::consts::TAU));
         let lean = rng.range(0.1, 0.35);
         let face = Vec3::new(-dir.y, 0.0, dir.x);
         let base = at + Vec3::new(dir.x, 0.0, dir.y) * rng.range(0.0, 0.15);
-        let (dark, light) = ([0.16, 0.56, 0.30], [0.58, 0.96, 0.44]);
+        let (dark, light) = ([0.08, 0.30, 0.18], [0.26, 0.48, 0.26]);
         let pt = move |s: f32| base + Vec3::Y * h * s + Vec3::new(dir.x, 0.0, dir.y) * lean * h * s * s;
         ribbon(b, pt, |s| 0.11 * (1.0 - s * 0.7), |s| [0, 1, 2].map(|k| dark[k] + (light[k] - dark[k]) * s), face, 5, 1.0, false);
     }
@@ -650,7 +684,7 @@ fn rosette(b: &mut crate::nature::models::Builder, rng: &mut crate::nature::mode
         let tip = at + d * size + Vec3::Y * size * 0.45;
         let mid = at + d * size * 0.5 + Vec3::Y * size * 0.3;
         let w = size * 0.32;
-        let (base_c, tip_c) = ([0.20, 0.58, 0.30], [0.55, 0.88, 0.40]);
+        let (base_c, tip_c) = ([0.09, 0.30, 0.18], [0.22, 0.43, 0.24]);
         let nrm = (Vec3::Y + d * 0.3).normalize();
         for (p, s, u, c) in [
             (at, 0.0, 0.5, base_c),

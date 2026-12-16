@@ -28,20 +28,20 @@ use std::f32::consts::{PI, TAU};
 // ---------- Числа ----------
 
 /// Раз во столько секунд бросок на появление группы.
-const ROLL_SECS: f32 = 5.0;
+const ROLL_SECS: f32 = 2.5;
 /// Шанс группы за бросок: обычная трава и середина Янтарного леса.
-const CHANCE_DREAM: f32 = 0.03;
-const CHANCE_AMBER: f32 = 0.15;
+const CHANCE_DREAM: f32 = 0.3;
+const CHANCE_AMBER: f32 = 0.5;
 /// Больше стольких вокруг игрока сами не появляются (`/critter` не ограничен).
-const MAX_ALIVE: usize = 6;
+const MAX_ALIVE: usize = 9;
 /// Где трава реже этого, не появляются; гуще этого — можно спрятаться.
 const SPAWN_COVER: f32 = 0.35;
 const HIDE_COVER: f32 = 0.5;
 /// Радиус для прицела и обхода препятствий, м.
-const RADIUS: f32 = 0.17;
+const RADIUS: f32 = 0.26;
 /// Модель в метрах как у настоящего джунгарика (~11 см); в игре крупнее, чтобы не казались бобами (просьба 2026-12-11).
-/// Ещё крупнее по просьбе 2026-12-12 (×1.35).
-const SIZE: (f32, f32) = (2.6, 2.9);
+/// Ещё крупнее: 2026-12-12 (×1.35), 2026-12-16 (×1.6: в траве их не было видно).
+const SIZE: (f32, f32) = (4.2, 4.7);
 /// Голова крупнее тела (просьба 2026-12-11).
 const HEAD_SCALE: f32 = 1.35;
 /// Скорости, м/с.
@@ -766,8 +766,8 @@ mod tests {
         assert_eq!(group_chance(1.0, true), 0.0);
         assert_eq!(group_chance(0.0, true), 0.0);
         let (dream, amber) = (group_chance(0.0, false), group_chance(1.0, false));
-        assert!(dream > 0.0 && dream < 0.1, "редкие");
-        assert!(amber > dream * 3.0);
+        assert!(dream >= 0.2 && amber < 1.0, "должны встречаться (просьба 2026-12-16)");
+        assert!(amber > dream * 1.5);
         assert!(group_chance(0.5, false) > dream && group_chance(0.5, false) < amber);
         assert_eq!(group_chance(3.0, false), amber);
     }

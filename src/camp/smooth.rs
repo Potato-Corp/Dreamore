@@ -525,6 +525,8 @@ pub fn torch_flame(frame: usize, y0: f32, cell: f32) -> Mesh {
 /// Дрова — отдельно (`campfire_logs`): их видно, только пока в костре есть топливо.
 pub fn campfire(cell: f32, grill: i32) -> Mesh {
     let mut g = Geo::default();
+    // Камни и зола — явно камень: по серому цвету `classify` принимал их за железо, выходила ржавчина.
+    g.kind = Some(4);
     let mut d = Dice::new(41);
     let top = (grill as f32 + 0.5) * cell;
     // Камни: 10 штук по кругу, сплюснутые и разные, касаются соседей; верх у решётки.
@@ -554,6 +556,7 @@ pub fn campfire(cell: f32, grill: i32) -> Mesh {
     // Решётка: обод и прутья поперёк, лежат на камнях.
     let rr = 7.4 * cell;
     let iron = [0.25, 0.25, 0.28];
+    g.kind = Some(3);
     let ring: Vec<Vec3> = (0..=28).map(|k| {
         let a = k as f32 / 28.0 * TAU;
         Vec3::new(a.cos() * rr, top, a.sin() * rr)
@@ -624,6 +627,21 @@ pub fn tongue(frame: usize) -> Mesh {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Камни и зола костра — камень (4), железо (3) — только решётка наверху.
+    #[test]
+    fn campfire_stones_are_not_iron() {
+        use bevy::mesh::VertexAttributeValues as V;
+        let m = campfire(0.055, 4);
+        let (Some(V::Float32x4(col)), Some(V::Float32x3(pos))) = (m.attribute(Mesh::ATTRIBUTE_COLOR), m.attribute(Mesh::ATTRIBUTE_POSITION)) else {
+            panic!("нет цвета или точек");
+        };
+        let kind = |c: &[f32; 4]| (c[3] * 8.0).round() as u8;
+        assert!(col.iter().any(|c| kind(c) == 4) && col.iter().any(|c| kind(c) == 3));
+        for (c, p) in col.iter().zip(pos) {
+            assert!(kind(c) == 4 || (kind(c) == 3 && p[1] > 0.2), "вид {} на высоте {}", kind(c), p[1]);
+        }
+    }
 
     /// Ни одной NaN в вершинах (одна NaN прячет весь меш) и меши не пустые.
     #[test]

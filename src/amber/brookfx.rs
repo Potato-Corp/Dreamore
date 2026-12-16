@@ -36,6 +36,7 @@ struct PondFish {
     centre: Vec2,
     radius: f32,
     y: f32,
+    level: f32,
     phase: f32,
     speed: f32,
 }
@@ -145,7 +146,7 @@ fn stock(mut commands: Commands, assets: Res<FxAssets>, player: Query<&Transform
         for k in 0..n {
             let h = ((i * 31 + k * 17) % 100) as f32 / 100.0;
             commands.spawn((
-                PondFish { pond: i, centre: *c, radius: (r * (0.3 + 0.45 * h)).max(0.8), y: level - (0.14 + 0.2 * h).min(depth - 0.15), phase: h * std::f32::consts::TAU + k as f32, speed: 0.35 + 0.3 * h },
+                PondFish { pond: i, centre: *c, radius: (r * (0.25 + 0.35 * h)).max(0.8), y: level - (0.38 + 0.25 * h).min(depth - 0.2), level: *level, phase: h * std::f32::consts::TAU + k as f32, speed: 0.35 + 0.3 * h },
                 Mesh3d(assets.fish[k % 2].clone()),
                 MeshMaterial3d(assets.fish_mat.clone()),
                 Transform::from_translation(c.extend(*level).xzy()).with_scale(Vec3::splat(1.4)),
@@ -163,7 +164,10 @@ fn swim(time: Res<Time>, mut q: Query<(&PondFish, &mut Transform)>) {
         let r = f.radius * (1.0 + 0.18 * (t * 0.3 + f.phase).sin());
         let at = f.centre + Vec2::new(a.cos(), a.sin()) * r;
         let dir = Vec2::new(-a.sin(), a.cos());
-        tf.translation = Vec3::new(at.x, f.y + 0.04 * (t * 1.1 + f.phase).sin(), at.y);
+        // Над мелким дном рыба поднимается, но спина всегда под водой.
+        let bed = crate::world::terrain::surface_y(at.x, at.y) + 0.16;
+        let y = (f.y + 0.04 * (t * 1.1 + f.phase).sin()).max(bed).min(f.level - 0.28);
+        tf.translation = Vec3::new(at.x, y, at.y);
         let yaw = (-dir.x).atan2(-dir.y);
         tf.rotation = Quat::from_rotation_y(yaw + 0.18 * (t * 7.0 + f.phase).sin());
     }

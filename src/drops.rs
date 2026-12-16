@@ -37,6 +37,8 @@ pub struct Interact {
     /// Имя стопки (своё или по материалу) вместо обычного.
     pub name: Option<String>,
     dist: f32,
+    /// Где держать значок «E», если у цели нет своей рамки (у постройки — корень без меша).
+    anchor: Option<Vec3>,
     /// Дальше этого стена из блоков: целей за ней нет.
     pub wall: Option<f32>,
 }
@@ -58,6 +60,15 @@ impl Interact {
             self.item = None;
             self.note = None;
             self.name = None;
+            self.anchor = None;
+        }
+    }
+
+    /// Как `offer`, но значок «E» стоит в точке мира `at`.
+    pub fn offer_at(&mut self, e: Entity, dist: f32, prompt: String, at: Vec3) {
+        self.offer(e, dist, prompt);
+        if self.target == Some(e) {
+            self.anchor = Some(at);
         }
     }
 
@@ -1053,7 +1064,8 @@ pub(crate) fn prompt(
         img.image = images.add(crate::death_system::key_badge('E'));
     }
     let look = cam_tf.translation() + cam_tf.forward() * interact.dist;
-    let top = targets.get(e).ok().and_then(|(tf, aabb)| {
+    let top = interact.anchor.or_else(|| {
+        let (tf, aabb) = targets.get(e).ok()?;
         let a = aabb?;
         Some(tf.transform_point(Vec3::from(a.center) + Vec3::Y * a.half_extents.y))
     });
@@ -1065,7 +1077,7 @@ pub(crate) fn prompt(
     let (w, h) = crate::death_system::KEY_BADGE;
     if settings.prompt_screen {
         // Середина объекта (по рамке) или точка взгляда.
-        let mid = targets.get(e).ok().and_then(|(tf, aabb)| aabb.map(|a| tf.transform_point(Vec3::from(a.center)))).unwrap_or(look);
+        let mid = interact.anchor.or_else(|| targets.get(e).ok().and_then(|(tf, aabb)| aabb.map(|a| tf.transform_point(Vec3::from(a.center))))).unwrap_or(look);
         let Some(want) = on(mid) else {
             vis.set_if_neq(Visibility::Hidden);
             *smooth = None;

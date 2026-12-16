@@ -346,6 +346,15 @@ fn ore_pile(g: &mut Geo, d: &mut Dice, at: Vec3, half: Vec2, height: f32, ore: R
 
 // ---------- 1. Старый колодец ----------
 
+/// Гладь воды в колодце и низ ведра (в осях постройки). У третьего варианта ведро лежит снаружи.
+pub const WELL_WATER: f32 = -2.4;
+const BUCKET: Vec3 = Vec3::new(0.1, 0.58, 0.11);
+
+/// Где висит ведро колодца, если висит.
+pub fn well_bucket(site: &Site) -> Option<Vec3> {
+    (site.variant() != 3).then_some(BUCKET)
+}
+
 /// Варианты (`Site::variant`): на крыше не хватает разных досок, навес кренится в разные
 /// стороны, у третьего ведро сорвалось и лежит у кладки.
 fn well(m: &mut Model, d: &mut Dice, site: &Site) {
@@ -354,6 +363,8 @@ fn well(m: &mut Model, d: &mut Dice, site: &Site) {
     let (r_out, r_in) = (1.05, 0.70);
     let rm = (r_out + r_in) * 0.5;
     let th = r_out - r_in;
+    // Всё каменное — явно камень: по серо-зелёному цвету `classify` принимал мох за железо и рисовал ржавчину.
+    g.kind = Some(4);
     // Кладка: 4 ряда гнутых камней вперевязку, внизу мох.
     for course in 0..4 {
         let y = -0.12 + course as f32 * 0.25;
@@ -379,9 +390,29 @@ fn well(m: &mut Model, d: &mut Dice, site: &Site) {
             g.rbox_ex(Vec3::new(0.0, 0.94, rm), Vec3::new(arc * 0.5 - 0.03, 0.07, th * 0.5 + 0.06), 0.05, |_, n| shade(c, 0.88 + 0.14 * n.y.max(0.0)), 0.0, Some(rm));
         });
     }
-    // Тёмный ствол вниз и вода на дне.
-    g.lathe(Vec3::ZERO, &[(r_in + 0.01, 0.95), (r_in + 0.01, -3.2)], 16, |k| if k == 0 { [0.30, 0.30, 0.29] } else { [0.08, 0.08, 0.08] });
-    g.lathe(Vec3::ZERO, &[(r_in + 0.02, -2.4), (0.0, -2.4)], 16, |_| [0.07, 0.14, 0.18]);
+    // Ствол: ряды камней вниз, темнее с глубиной; за ними тёмный раствор. Раньше тут была гладкая труба,
+    // сквозь которую торчала кладка, и узор на ней тянулся полосами (правка 2026-12-16).
+    g.lathe(Vec3::ZERO, &[(0.80, 0.9), (0.80, -0.1), (0.80, -2.7)], 20, |k| [[0.20, 0.20, 0.21], [0.12, 0.12, 0.13], [0.04, 0.04, 0.05]][k]);
+    let mut deep = Dice::new(site.seed ^ 0xC01D);
+    for course in 0..9 {
+        let y = -0.12 - (course as f32 + 0.5) * 0.28;
+        let off = if course % 2 == 1 { 0.5 } else { 0.0 };
+        let dark = (0.80 - course as f32 * 0.085).max(0.14);
+        for k in 0..10 {
+            let a = (k as f32 + off) / 10.0 * TAU;
+            let c = shade(mix(stone(&mut deep), MOSS, deep.next() * 0.35), dark);
+            g.at(Transform::from_rotation(Quat::from_rotation_y(a)), |g| {
+                g.rbox_ex(Vec3::new(0.0, y, 0.78), Vec3::new(TAU * 0.78 / 20.0 - 0.012, 0.128, 0.07 + deep.range(-0.012, 0.012)), 0.04, |_, _| c, 0.0, Some(0.78));
+            });
+        }
+    }
+    // Вода на дне: полуглянцевая гладь.
+    g.kind = Some(6);
+    let from = g.verts();
+    g.lathe(Vec3::ZERO, &[(0.80, WELL_WATER), (0.0, WELL_WATER)], 20, |_| [0.05, 0.13, 0.17]);
+    g.plane_uv(from, Vec3::ZERO, Vec3::X, Vec3::Z);
+    // Дерево, верёвка и железо — каждое по своему цвету.
+    g.kind = None;
 
     // Скат крыши: высота над точкой |z| (верх стропил + доска), уклон в радианах.
     const SLOPE: f32 = 0.64;
@@ -447,7 +478,7 @@ fn well(m: &mut Model, d: &mut Dice, site: &Site) {
         // Верёвка и ведро над водой.
         let hang = Vec3::new(0.1, 1.34, 0.11);
         // У третьего варианта верёвка оборвана, ведро лежит на земле у кладки.
-        let bucket = if v == 3 { Vec3::new(1.15, 0.02, -1.05) } else { Vec3::new(0.1, 0.58, 0.11) };
+        let bucket = if v == 3 { Vec3::new(1.15, 0.02, -1.05) } else { BUCKET };
         if v == 3 {
             g.rope(&[hang, hang - Vec3::Y * 0.45, hang - Vec3::new(-0.05, 0.62, 0.0)], 0.018, ROPE);
         } else {
@@ -465,19 +496,21 @@ fn well(m: &mut Model, d: &mut Dice, site: &Site) {
         g.rope(&arc, 0.01, IRON);
     });
     // Выпавший камень у основания.
+    g.kind = Some(4);
     let c = mix(stone(d), MOSS, 0.3);
     g.at(Transform::from_xyz(1.35, 0.08, 0.75).with_rotation(Quat::from_rotation_y(0.6) * Quat::from_rotation_z(0.25)), |g| {
         g.rbox_ex(Vec3::ZERO, Vec3::new(0.22, 0.11, 0.15), 0.06, |_, n| shade(c, 0.86 + 0.14 * n.y.max(0.0)), 0.0, None);
     });
     // Под плитами — сплошной слой утоптанного камня: в швах не видно травы.
-    g.lathe(Vec3::ZERO, &[(1.72, -0.02), (1.7, 0.0), (0.98, 0.0), (0.98, -0.1)], 24, |_| shade(STONE, 0.55));
-    // Отмостка из плит вокруг: закрывает углы дыры в земле под стволом.
+    g.lathe(Vec3::ZERO, &[(1.62, -0.05), (1.6, 0.012), (0.98, 0.012), (0.98, -0.1)], 24, |_| shade(STONE, 0.5));
+    // Отмостка из плит вокруг: закрывает углы дыры в земле под стволом. Между плитами щель: раньше они
+    // заходили друг на друга в одной плоскости, и стыки мигали.
     for k in 0..12 {
         let a = (k as f32 + 0.5) / 12.0 * TAU;
         let c = mix(stone(d), MOSS, 0.25 + d.next() * 0.25);
         let rr = 1.32 + d.range(-0.04, 0.04);
         g.at(Transform::from_rotation(Quat::from_rotation_y(a)), |g| {
-            g.rbox_ex(Vec3::new(0.0, -0.02, rr), Vec3::new(TAU * rr / 24.0 + 0.02, 0.06, 0.34), 0.04, |_, n| shade(c, 0.84 + 0.16 * n.y.max(0.0)), 0.0, Some(rr));
+            g.rbox_ex(Vec3::new(0.0, -0.02, rr), Vec3::new(TAU * rr / 24.0 - 0.008, 0.06, 0.34), 0.04, |_, n| shade(c, 0.84 + 0.16 * n.y.max(0.0)), 0.0, Some(rr));
         });
     }
     // Кладка твёрдая кольцом (ствол открыт): четыре стенки и четыре угла.
@@ -488,6 +521,7 @@ fn well(m: &mut Model, d: &mut Dice, site: &Site) {
             g.solid(Vec3::new(s * 0.45, -0.5, t * 0.45), Vec3::new(s * 0.88, 1.0, t * 0.88));
         }
     }
+    g.kind = None;
 }
 
 // ---------- 2. Заброшенная шахта ----------

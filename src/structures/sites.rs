@@ -612,6 +612,10 @@ fn bridges(seed: u32, out: &mut Vec<Site>) {
 }
 
 fn build(seed: u32) -> Sites {
+    brooks::old_banks(|| build_sites(seed))
+}
+
+fn build_sites(seed: u32) -> Sites {
     let mut list: Vec<Site> = Vec::new();
     if seed == crate::testworld::TEST_SEED {
         list = crate::testworld::sites();

@@ -33,6 +33,9 @@ const JUMP: f32 = 8.0;
 const LEDGE: f32 = 0.7;
 const LEDGE_CLIMB: f32 = 4.0;
 const GRAVITY: f32 = 26.0;
+/// Прыжок не чаще раза в столько секунд: под низким свесом (крыша колодца) голова упиралась сразу,
+/// прыжок кончался за миг, и с зажатым пробелом тело часто-часто дёргалось.
+const JUMP_GAP: f32 = 0.7;
 /// Скорость по лестнице, м/с.
 const CLIMB_LADDER: f32 = 3.2;
 const SENSITIVITY: f32 = 0.0022;
@@ -78,6 +81,8 @@ pub struct Player {
     pub pitch: f32,
     /// Сколько ещё нельзя прыгать после жёсткого приземления.
     land_cd: f32,
+    /// Сколько ещё ждать до следующего прыжка (`JUMP_GAP`).
+    jump_cd: f32,
     /// Время с приземления и глубина приседа камеры.
     land_t: f32,
     land_dip: f32,
@@ -106,6 +111,7 @@ impl Player {
         self.velocity = Vec3::ZERO;
         self.on_ground = false;
         self.land_cd = 0.0;
+        self.jump_cd = 0.0;
         self.land_t = 1.0;
         self.land_dip = 0.0;
         self.air_time = 0.0;
@@ -187,6 +193,7 @@ impl Player {
             yaw: 0.0,
             pitch: 0.0,
             land_cd: 0.0,
+            jump_cd: 0.0,
             land_t: 1.0,
             land_dip: 0.0,
             air_time: 0.0,
@@ -504,6 +511,7 @@ fn movement(
     let can_jump = !rules.hardcore() || vitals.stamina >= crate::survival::JUMP_STAMINA;
 
     p.land_cd = (p.land_cd - dt).max(0.0);
+    p.jump_cd = (p.jump_cd - dt).max(0.0);
     p.land_t += dt;
 
     let feet = tf.translation.y;
@@ -576,9 +584,10 @@ fn movement(
         p.velocity.z = h.y;
 
         // В лифте не прыгают.
-        if pressed(KeyCode::Space) && can_jump && p.on_ground && p.land_cd <= 0.0 && !crate::camp::mine::in_cage(tf.translation) {
+        if pressed(KeyCode::Space) && can_jump && p.on_ground && p.land_cd <= 0.0 && p.jump_cd <= 0.0 && !crate::camp::mine::in_cage(tf.translation) {
             p.velocity.y = JUMP * if depth > 0.3 { 0.8 } else { 1.0 };
             p.on_ground = false;
+            p.jump_cd = JUMP_GAP;
             ex.jumps += 1;
         }
         // Лестница (главный корпус Velora): W — вверх, S — вниз, без клавиш — висим.

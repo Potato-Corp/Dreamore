@@ -128,7 +128,7 @@ impl SfxId {
     fn spec(self) -> (&'static str, u32, f32) {
         match self {
             SfxId::Jump => ("jump", 4, 0.35),
-            SfxId::Land => ("land", 3, 0.45),
+            SfxId::Land => ("land", 3, 0.6),
             SfxId::PickRock => ("pick_rock", 4, 0.6),
             SfxId::PickWood => ("pick_wood", 4, 0.6),
             SfxId::PickDirt => ("pick_dirt", 3, 0.55),
@@ -278,6 +278,44 @@ pub fn play_here(id: SfxId) {
     }
 }
 
+/// Общее усиление звуков (просьба 2026-12-16: «все звуки, кроме музыки, оч тихие»). Записи уже доведены
+/// до предела, поэтому пики мягко прижимает `Soft`, а не обрезает вывод.
+const BOOST: f32 = 2.0;
+/// Петли (волны, вода, лифт, костёр) играют через Bevy без `Soft`: им прибавка поменьше.
+const LOOP_BOOST: f32 = 1.5;
+
+/// Пик сигнала: до 0,6 как есть, выше плавно прижимается к 1.
+fn soft(v: f32) -> f32 {
+    const KNEE: f32 = 0.6;
+    let a = v.abs();
+    if a <= KNEE { v } else { v.signum() * (KNEE + (1.0 - KNEE) * ((a - KNEE) / (1.0 - KNEE)).tanh()) }
+}
+
+/// Источник, у которого громкие места прижаты (`soft`).
+struct Soft<S>(S);
+
+impl<S: rodio::Source> Iterator for Soft<S> {
+    type Item = f32;
+    fn next(&mut self) -> Option<f32> {
+        self.0.next().map(soft)
+    }
+}
+
+impl<S: rodio::Source> rodio::Source for Soft<S> {
+    fn current_span_len(&self) -> Option<usize> {
+        self.0.current_span_len()
+    }
+    fn channels(&self) -> rodio::ChannelCount {
+        self.0.channels()
+    }
+    fn sample_rate(&self) -> rodio::SampleRate {
+        self.0.sample_rate()
+    }
+    fn total_duration(&self) -> Option<std::time::Duration> {
+        self.0.total_duration()
+    }
+}
+
 /// Сколько звуков может звучать сразу.
 const MAX_PLAYING: usize = 14;
 /// Дальше этого звук не слышен, м.
@@ -397,7 +435,7 @@ fn play(
             (Some(at), Some(me)) => (1.0 - at.distance(me) / HEAR_RANGE).clamp(0.0, 1.0).powi(2),
             _ => 1.0,
         };
-        let volume = master * gain * fade;
+        let volume = master * gain * fade * BOOST;
         if volume < 0.01 {
             continue;
         }
@@ -410,7 +448,7 @@ fn play(
             use bevy::audio::Decodable;
             use rodio::Source;
             let voice = rodio::Player::connect_new(out.mixer());
-            voice.append(src.decoder().amplify(volume).speed(speed));
+            voice.append(Soft(src.decoder().amplify(volume)).speed(speed));
             let e = commands.spawn(FastVoice(voice)).id();
             if settings.subtitles {
                 captions.sound(s.id.caption(), s.at, e);
@@ -453,9 +491,9 @@ fn body(
             if was_ground && !p.on_ground && p.velocity.y > 4.0 {
                 out.write(Sfx::here(SfxId::Jump));
             }
-            // В креативе посадка после полёта или с высоты — без звука (обычный прыжок звучит).
-            let soft = rules.creative() && (fly.0 || vy < -9.0);
-            if !was_ground && p.on_ground && vy < -4.0 && !soft {
+            // Без звука — только посадка из полёта в креативе; с любой высоты приземление слышно.
+            let flying = rules.creative() && fly.0;
+            if !was_ground && p.on_ground && vy < -3.0 && !flying {
                 out.write(Sfx::here(SfxId::Land));
             }
             if was_depth < 0.15 && depth >= 0.15 {
@@ -560,6 +598,17 @@ fn vitals(time: Res<Time>, v: Option<Res<crate::hud::Vitals>>, mut out: MessageW
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Усиление не даёт треска: тихое не меняется, громкое не выше 1, порядок сохраняется.
+    #[test]
+    fn soft_limit_keeps_peaks_below_one() {
+        assert_eq!(soft(0.3), 0.3);
+        assert_eq!(soft(-0.3), -0.3);
+        for k in 1..200 {
+            let (a, b) = (soft((k - 1) as f32 * 0.01), soft(k as f32 * 0.01));
+            assert!(b > a && b < 1.0);
+        }
+    }
 
     /// Число вариантов в `spec` совпадает с файлами в assets/sfx (после замены звуков легко забыть).
     #[test]
@@ -744,7 +793,7 @@ fn ambient(
         };
         let rate = if *l == Loop::Lift { 4.0 } else { 1.2 };
         level.0 += (want - level.0).clamp(-rate * dt, rate * dt);
-        let volume = level.0 * l.spec().1 * master;
+        let volume = level.0 * l.spec().1 * master * LOOP_BOOST;
         if let Some(mut sink) = sink {
             sink.set_volume(Volume::Linear(volume));
         }

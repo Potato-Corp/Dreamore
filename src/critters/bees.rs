@@ -37,8 +37,8 @@ use std::f32::consts::{PI, TAU};
 
 /// Шанс улья на пальме и на клёне.
 /// Своих роёв у полянок нет (пчёлы — только где улей, правки 2026-12-12c), поэтому ульев больше.
-const HIVE_CHANCE_PALM: f32 = 0.07;
-const HIVE_CHANCE_MAPLE: f32 = 0.16;
+const HIVE_CHANCE_PALM: f32 = 0.12;
+const HIVE_CHANCE_MAPLE: f32 = 0.24;
 /// Рой появляется ближе, пропадает дальше, м.
 const SWARM_NEAR: f32 = 40.0;
 const SWARM_FAR: f32 = 60.0;
@@ -56,7 +56,7 @@ const STING_REACH: f32 = 0.55;
 /// Игрок дальше от разбитого улья — всё пропадает.
 const INCIDENT_FAR: f32 = 40.0;
 /// Пчела крупнее настоящей, иначе на пиксельном экране не видно (как хомячки).
-const BEE_SCALE: f32 = 2.0;
+const BEE_SCALE: f32 = 2.8;
 /// Улей: верх (точка крепления) в нуле, высота модели.
 const HIVE_H: f32 = 0.44;
 /// Гость: дома ближе этого к хосту ведёт хост (его рой придёт по сети), м.
@@ -824,8 +824,8 @@ mod tests {
         let _lock = terrain::lock_seed(0);
         let palms = (0..10_000u64).filter(|k| hive_roll(*k, false)).count();
         let maples = (0..10_000u64).filter(|k| hive_roll(*k, true)).count();
-        assert!((580..820).contains(&palms), "пальмы: {palms}");
-        assert!((1450..1750).contains(&maples), "клёны: {maples}");
+        assert!((1080..1320).contains(&palms), "пальмы: {palms}");
+        assert!((2250..2550).contains(&maples), "клёны: {maples}");
         assert_eq!(hive_roll(42, false), hive_roll(42, false));
     }
 

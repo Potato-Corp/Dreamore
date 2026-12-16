@@ -273,10 +273,96 @@ struct Flicker {
 /// Монетка летит в колодец.
 #[derive(Component)]
 struct FallingCoin {
-    from: Vec3,
-    mouth: Vec3,
-    t: f32,
-    vy: f32,
+    vel: Vec3,
+    /// Середина колодца у земли и низ ведра (если висит).
+    well: Vec3,
+    bucket: Option<Vec3>,
+    /// Уже в стволе: стенки держат.
+    inside: bool,
+    /// Лежит в ведре: сколько секунд.
+    rest: Option<f32>,
+}
+
+/// Чем кончился шаг монетки.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum CoinStep {
+    Fly,
+    /// Звякнула о край или бок ведра.
+    Clang,
+    Bucket,
+    Water,
+}
+
+/// Ведро: верх, внутренний и внешний радиус (с запасом на монетку).
+const BUCKET_TOP: f32 = 0.31;
+const BUCKET_IN: f32 = 0.125;
+const BUCKET_OUT: f32 = 0.2;
+/// Радиус ствола для монетки.
+const WELL_IN: f32 = 0.62;
+const COIN_G: f32 = 9.8;
+
+/// Шаг полёта: ведро, стенки, вода.
+fn coin_step(c: &mut FallingCoin, pos: &mut Vec3, dt: f32) -> CoinStep {
+    let old = *pos;
+    c.vel.y -= COIN_G * dt;
+    *pos += c.vel * dt;
+    let mut out = CoinStep::Fly;
+    if let Some(b) = c.bucket {
+        let top = b.y + BUCKET_TOP;
+        let flat = |p: Vec3| p.xz() - b.xz();
+        let (was, now) = (flat(old).length(), flat(*pos).length());
+        if old.y >= top && pos.y < top && now >= BUCKET_IN && now < BUCKET_OUT {
+            // В край: подскок и в сторону от середины ведра.
+            let away = flat(*pos).normalize_or(Vec2::X) * 0.7;
+            pos.y = top;
+            c.vel = Vec3::new(c.vel.x * 0.3 + away.x, c.vel.y.abs() * 0.4 + 0.5, c.vel.z * 0.3 + away.y);
+            out = CoinStep::Clang;
+        } else if pos.y < top && pos.y > b.y - 0.02 {
+            if now < BUCKET_IN || was < BUCKET_IN {
+                // Внутри ведра: стенки держат, дно ловит.
+                let f = flat(*pos).clamp_length_max(BUCKET_IN - 0.03);
+                pos.x = b.x + f.x;
+                pos.z = b.z + f.y;
+                c.vel.x *= 0.8;
+                c.vel.z *= 0.8;
+                if pos.y <= b.y + 0.055 {
+                    pos.y = b.y + 0.055;
+                    return CoinStep::Bucket;
+                }
+            } else if now < BUCKET_OUT {
+                // Сбоку о стенку.
+                let n = flat(*pos).normalize_or(Vec2::X);
+                pos.x = b.x + n.x * BUCKET_OUT;
+                pos.z = b.z + n.y * BUCKET_OUT;
+                let v = c.vel.xz();
+                let v = v - n * (v.dot(n).min(0.0) * 1.5);
+                (c.vel.x, c.vel.z) = (v.x, v.y);
+            }
+        }
+    }
+    // Стенки ствола.
+    let off = pos.xz() - c.well.xz();
+    if pos.y < c.well.y + 1.0 {
+        c.inside |= off.length() < WELL_IN;
+        if c.inside && off.length() > WELL_IN {
+            let n = off.normalize_or(Vec2::X);
+            pos.x = c.well.x + n.x * WELL_IN;
+            pos.z = c.well.z + n.y * WELL_IN;
+            let v = c.vel.xz();
+            let v = v - n * (v.dot(n).max(0.0) * 1.4);
+            (c.vel.x, c.vel.z) = (v.x, v.y);
+        }
+    }
+    if pos.y < c.well.y + models::WELL_WATER {
+        return CoinStep::Water;
+    }
+    out
+}
+
+/// Скорость броска: за `T` секунд монетка прилетает в точку над стволом.
+fn coin_throw(from: Vec3, to: Vec3) -> Vec3 {
+    const T: f32 = 0.45;
+    (to - from) / T + Vec3::Y * COIN_G * T * 0.5
 }
 
 struct Cached {
@@ -594,12 +680,12 @@ fn aim_well(camera: Query<&GlobalTransform, With<PlayerCamera>>, wells: Query<(E
         let t = to.dot(fwd);
         // Подсказка только с монеткой в инвентаре, без монетки колодец молчит.
         if t > 0.0 && t < 3.5 && (to - fwd * t).length() < 0.9 && has_coin(&inv).is_some() {
-            interact.offer(e, t, "[E] Бросить монетку в колодец".into());
+            interact.offer_at(e, t, "[E] Бросить монетку в колодец".into(), mouth);
         }
     }
 }
 
-/// E у колодца: монетка улетает вниз. И всё. Совсем ничего не происходит (так задумано).
+/// E у колодца: монетка летит вниз, может звякнуть о ведро или остаться в нём (`falling_coins`).
 #[allow(clippy::too_many_arguments)]
 fn throw_coin(
     mut commands: Commands,
@@ -608,9 +694,9 @@ fn throw_coin(
     wells: Query<(&StructureRoot, &Transform)>,
     camera: Query<&GlobalTransform, With<PlayerCamera>>,
     mut inv: ResMut<Inventory>,
-    mut notice: ResMut<Notice>,
     mut sp: ResMut<Spawned>,
     mut meshes: ResMut<Assets<Mesh>>,
+    mut rng: Local<Option<crate::nature::models::Rng>>,
 ) {
     if !keys.just_pressed(KeyCode::KeyE) {
         return;
@@ -633,31 +719,67 @@ fn throw_coin(
         .clone();
     let Some((body, _)) = sp.mats.clone() else { return };
     let from = cam.translation() + cam.forward().as_vec3() * 0.5 - Vec3::Y * 0.2;
+    let well = tf.translation;
+    let site = sites::all().into_iter().filter(|s| s.kind == Kind::Well).min_by(|a, b| a.pos.distance_squared(well.xz()).total_cmp(&b.pos.distance_squared(well.xz())));
+    let bucket = site.and_then(|s| models::well_bucket(&s)).map(|b| tf.transform_point(b));
+    // Куда попадёт — случай: мимо ведра, в край или внутрь.
+    let rng = rng.get_or_insert_with(|| {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(7, |d| d.as_nanos() as u64);
+        crate::nature::models::Rng::new(now)
+    });
+    let to = well + Vec3::Y * 1.08 + coin_aim(rng.next(), rng.next());
     commands.spawn((
         Mesh3d(mesh),
         MeshMaterial3d(body),
         Transform::from_translation(from),
-        FallingCoin { from, mouth: tf.translation + Vec3::Y * 1.0, t: 0.0, vy: 0.0 },
+        FallingCoin { vel: coin_throw(from, to), well, bucket, inside: false, rest: None },
     ));
-    notice.0 = Some("Монетка упала в колодец. Ничего не произошло.".into());
 }
 
-fn falling_coins(mut commands: Commands, time: Res<Time>, mut q: Query<(Entity, &mut FallingCoin, &mut Transform)>) {
-    let dt = time.delta_secs();
+/// Точка броска вокруг середины ствола по двум случайным числам 0..1.
+fn coin_aim(a: f32, r: f32) -> Vec3 {
+    let d = Vec2::from_angle(a * std::f32::consts::TAU) * r.sqrt() * 0.32;
+    Vec3::new(d.x, 0.0, d.y)
+}
+
+/// Сколько монетка лежит в ведре, с.
+const COIN_REST: f32 = 120.0;
+
+fn falling_coins(mut commands: Commands, time: Res<Time>, mut notice: ResMut<Notice>, mut q: Query<(Entity, &mut FallingCoin, &mut Transform)>) {
+    use crate::sound::{SfxId, play_at};
     for (e, mut c, mut tf) in &mut q {
-        c.t += dt;
-        // Сначала дугой к середине колодца, потом просто вниз.
-        let k = (c.t / 0.35).min(1.0);
-        if k < 1.0 {
-            tf.translation = c.from.lerp(c.mouth, k) + Vec3::Y * (k * std::f32::consts::PI).sin() * 0.25;
-        } else {
-            c.vy -= 9.8 * dt;
-            tf.translation.y += c.vy * dt;
+        if let Some(t) = &mut c.rest {
+            *t += time.delta_secs();
+            if *t > COIN_REST {
+                commands.entity(e).despawn();
+            }
+            continue;
         }
-        tf.rotate_local_x(dt * 14.0);
-        tf.rotate_local_y(dt * 5.0);
-        if tf.translation.y < c.mouth.y - 3.2 {
-            commands.entity(e).despawn();
+        // Мелкими шагами: на редком кадре монетка не проскочит сквозь ведро.
+        let dt = time.delta_secs().min(0.1);
+        let n = (dt / 0.005).ceil().max(1.0);
+        for _ in 0..n as usize {
+            match coin_step(&mut c, &mut tf.translation, dt / n) {
+                CoinStep::Fly => {}
+                CoinStep::Clang => play_at(SfxId::CrystalLight, tf.translation),
+                CoinStep::Bucket => {
+                    play_at(SfxId::CrystalLight, tf.translation);
+                    notice.0 = Some("Монетка упала в ведро".into());
+                    tf.rotation = Quat::from_rotation_z(0.15);
+                    c.rest = Some(0.0);
+                    break;
+                }
+                CoinStep::Water => {
+                    play_at(SfxId::ItemSplash, tf.translation);
+                    notice.0 = Some("Монетка упала".into());
+                    commands.entity(e).despawn();
+                    break;
+                }
+            }
+        }
+        if c.rest.is_none() {
+            tf.rotate_local_x(dt * 14.0);
+            tf.rotate_local_y(dt * 5.0);
         }
     }
 }
@@ -979,6 +1101,56 @@ mod tests {
         }
         let first_slots: std::collections::HashSet<_> = rolls.iter().map(|r| r.iter().position(|s| s.is_some())).collect();
         assert!(first_slots.len() > 3, "слоты не случайные");
+    }
+
+    /// Монетка не проходит сквозь ведро: то в нём, то отскакивает, то мимо — и всегда куда-то падает.
+    #[test]
+    fn coin_never_passes_through_the_bucket() {
+        use super::{BUCKET_IN, BUCKET_OUT, BUCKET_TOP, CoinStep, FallingCoin, coin_aim, coin_step, coin_throw};
+        let (mut inside, mut clang, mut water) = (0, 0, 0);
+        let bucket = Vec3::new(0.1, 0.58, 0.11);
+        for k in 0..900 {
+            let (a, r) = ((k % 30) as f32 / 30.0, (k / 30) as f32 / 30.0);
+            let side = Vec2::from_angle(k as f32) * 1.5;
+            let from = Vec3::new(side.x, 1.5, side.y);
+            let mut pos = from;
+            let mut c = FallingCoin { vel: coin_throw(from, Vec3::Y * 1.08 + coin_aim(a, r)), well: Vec3::ZERO, bucket: Some(bucket), inside: false, rest: None };
+            let mut end = CoinStep::Fly;
+            for _ in 0..2000 {
+                let was = pos;
+                end = coin_step(&mut c, &mut pos, 0.005);
+                let flat = (pos - bucket).xz().length();
+                // В стенке ведра (между внутренним и внешним радиусом, ниже края) монетки не бывает.
+                assert!(pos.y >= bucket.y + BUCKET_TOP || pos.y < bucket.y || !(BUCKET_IN + 0.01..BUCKET_OUT - 0.01).contains(&flat), "{was} -> {pos}");
+                // Сквозь дно ведра тоже не проходит.
+                assert!(!(flat < BUCKET_IN && was.y >= bucket.y && pos.y < bucket.y), "сквозь дно: {was} -> {pos}");
+                match end {
+                    CoinStep::Clang => clang += 1,
+                    CoinStep::Fly => {}
+                    _ => break,
+                }
+            }
+            match end {
+                CoinStep::Bucket => inside += 1,
+                CoinStep::Water => water += 1,
+                e => panic!("не упала: {e:?} {pos}"),
+            }
+        }
+        eprintln!("в ведро {inside}, о край {clang}, в воду {water}");
+        assert!(inside > 60 && clang > 60 && water > 300);
+    }
+
+    /// Номера построек записаны в сохранениях (открытые сундуки): правка рельефа не должна их двигать.
+    #[test]
+    fn old_worlds_keep_their_sites() {
+        let _seed = terrain::lock_seed(12345);
+        let (first, hq) = sites::all().into_iter().fold((None, None), |(o, h), s| match s.kind {
+            Kind::Outpost if o.is_none() => (Some(s), h),
+            Kind::Hq => (o, Some(s)),
+            _ => (o, h),
+        });
+        assert_eq!(first.map(|s| (s.id, s.pos)), Some((3, Vec2::new(134.0, 358.0))));
+        assert_eq!(hq.map(|s| (s.id, s.pos)), Some((27, Vec2::new(-294.0, 1543.0))));
     }
 
     #[test]
