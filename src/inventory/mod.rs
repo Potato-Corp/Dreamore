@@ -489,6 +489,13 @@ pub fn inventory_closed(ui: Res<InventoryUi>) -> bool {
 }
 
 impl InventoryUi {
+    /// Закрытое окно убрать сразу, без затухания (поверх открылась пауза).
+    pub fn vanish(&mut self) {
+        if !self.open && self.anim > 0.0 {
+            self.anim = 0.0;
+        }
+    }
+
     /// Окно закрыто, но ещё тает: вид не меняем, иначе мелькают части другой станции.
     pub fn closing(&self) -> bool {
         !self.open && self.anim > 0.0
@@ -616,6 +623,19 @@ fn wear_tools(
     }
 }
 
+/// Цифры клеток хотбара по порядку.
+pub const DIGITS: [KeyCode; HOTBAR] = [
+    KeyCode::Digit1,
+    KeyCode::Digit2,
+    KeyCode::Digit3,
+    KeyCode::Digit4,
+    KeyCode::Digit5,
+    KeyCode::Digit6,
+    KeyCode::Digit7,
+    KeyCode::Digit8,
+    KeyCode::Digit9,
+];
+
 /// Цифры 1-9 и колёсико выбирают клетку хотбара.
 fn select(
     keys: Res<ButtonInput<KeyCode>>,
@@ -626,17 +646,6 @@ fn select(
     lock: Res<crate::hands::HandLock>,
     zoom: Res<crate::qol::zoom::Zoom>,
 ) {
-    const DIGITS: [KeyCode; HOTBAR] = [
-        KeyCode::Digit1,
-        KeyCode::Digit2,
-        KeyCode::Digit3,
-        KeyCode::Digit4,
-        KeyCode::Digit5,
-        KeyCode::Digit6,
-        KeyCode::Digit7,
-        KeyCode::Digit8,
-        KeyCode::Digit9,
-    ];
     for (i, k) in DIGITS.iter().enumerate() {
         if keys.just_pressed(*k) && inv.selected != i {
             inv.selected = i;

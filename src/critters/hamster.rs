@@ -4,7 +4,8 @@
 //!   (`grass_cover`), не в Дюнах, шанс `group_chance` выше в Янтарном лесу. Обычно 2–3 рядом (`group_size`).
 //! - Раскраски `Coat`: классическая, сапфировая, мандариновая, золотистая (как Лимон), белая (как Ананас).
 //! - Модель гладкая (`Geo`): тело и голова — два меша, голова отдельным дочерним объектом (кивки, принюхивание).
-//! - Поведение `State`: стоит, перебегает, принюхивается, умывается (садится). Игрок ближе `SCARE` — бежит
+//! - Поведение `State`: стоит, перебегает, принюхивается, умывается (садится), сидит столбиком и смотрит по
+//!   сторонам, спит клубком или блинчиком (проснётся, если подойти вплотную). Игрок ближе `SCARE` — бежит
 //!   в самую густую траву в стороне от игрока и прячется: приседает и замирает, пока игрок не уйдёт.
 //!   Без травы рядом — отбегает и замирает. Никогда не идёт к игроку и не наносит урона.
 //! - Удар по хомячку (`CritterHit`) — игрок мгновенно погибает (`DamageCause::Hamster`, обычный терминал
@@ -55,6 +56,8 @@ const ACCEL: f32 = 4.5;
 /// Игрок ближе — убегают; спрятанный срывается, только если игрок совсем рядом; дальше `SAFE` — успокаиваются.
 const SCARE: f32 = 4.5;
 const BOLT: f32 = 1.3;
+/// Спящий просыпается, только если подойти вплотную.
+const WAKE: f32 = 1.6;
 const SAFE: f32 = 8.0;
 /// Как далеко ищут траву, чтобы спрятаться, м.
 const HIDE_SEARCH: f32 = 6.0;
@@ -216,6 +219,7 @@ fn paw_geo(coat: Coat) -> Geo {
 /// Лапки на ходу: диагональные пары шагают вместе (как у настоящих), шаг по `phase`.
 /// Сидя (умывается) передние подняты к мордочке, присев — поджаты.
 pub fn paws(phase: f32, speed: f32, sit: f32, crouch: f32) -> [Transform; 4] {
+    let sit = sit.min(1.0);
     let go = (speed / DASH_SPEED).clamp(0.0, 1.6);
     let stride = 0.011 * go.min(1.0) + 0.006 * (go - 1.0).max(0.0);
     let lift = 0.007 * go.min(1.0);
@@ -258,19 +262,29 @@ fn head_geo(coat: Coat) -> Geo {
     g
 }
 
-type CoatMeshes = (Coat, Handle<Mesh>, Handle<Mesh>, Handle<Mesh>);
+/// Закрытые веки поверх глаз (в осях головы): цвета шерсти, с тёмной щёлкой.
+fn lids_geo(coat: Coat) -> Geo {
+    let p = coat.palette();
+    let mut g = geo();
+    for s in [-1.0f32, 1.0] {
+        ellipsoid(&mut g, Vec3::new(s * 0.0168, 0.010, -0.0395), Vec3::splat(0.0068), (10, 8), |d| if d.y.abs() < 0.16 { mix(p.back, EYE, 0.8) } else { shade(p.back, 0.95) });
+    }
+    g
+}
+
+type CoatMeshes = (Coat, Handle<Mesh>, Handle<Mesh>, Handle<Mesh>, Handle<Mesh>);
 
 #[derive(Resource)]
 struct HamsterAssets {
-    /// Раскраска: тело, голова, лапка.
+    /// Раскраска: тело, голова, лапка, веки.
     meshes: Vec<CoatMeshes>,
     mat: Handle<StandardMaterial>,
 }
 
 impl HamsterAssets {
-    fn meshes(&self, coat: Coat) -> (Handle<Mesh>, Handle<Mesh>, Handle<Mesh>) {
-        let (_, b, h, p) = self.meshes.iter().find(|(c, ..)| *c == coat).unwrap_or(&self.meshes[0]);
-        (b.clone(), h.clone(), p.clone())
+    fn meshes(&self, coat: Coat) -> [Handle<Mesh>; 4] {
+        let (_, b, h, p, l) = self.meshes.iter().find(|(c, ..)| *c == coat).unwrap_or(&self.meshes[0]);
+        [b, h, p, l].map(Handle::clone)
     }
 }
 
@@ -280,7 +294,7 @@ struct HamRng(Rng);
 fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
     let list = Coat::ALL
         .into_iter()
-        .map(|c| (c, meshes.add(body_geo(c).build()), meshes.add(head_geo(c).build()), meshes.add(paw_geo(c).build())))
+        .map(|c| (c, meshes.add(body_geo(c).build()), meshes.add(head_geo(c).build()), meshes.add(paw_geo(c).build()), meshes.add(lids_geo(c).build())))
         .collect();
     let mat = materials.add(StandardMaterial { perceptual_roughness: 0.85, reflectance: 0.2, ..default() });
     commands.insert_resource(HamsterAssets { meshes: list, mat });
@@ -302,11 +316,23 @@ pub enum State {
     Hide,
     /// Отбежал, а травы нет: замер на месте.
     Freeze,
+    /// Сидит на попе и смотрит по сторонам.
+    Sit,
+    /// Спит, свернувшись в кружочек.
+    Ball,
+    /// Спит блинчиком: распластался на земле.
+    Flat,
 }
 
 impl State {
     /// Порядок для сети (`NetAnim`): только в конец.
-    pub const ALL: [State; 7] = [State::Idle, State::Dash, State::Sniff, State::Groom, State::Flee, State::Hide, State::Freeze];
+    pub const ALL: [State; 10] =
+        [State::Idle, State::Dash, State::Sniff, State::Groom, State::Flee, State::Hide, State::Freeze, State::Sit, State::Ball, State::Flat];
+
+    /// Спит: не замечает игрока, пока тот не подойдёт вплотную.
+    pub fn asleep(self) -> bool {
+        matches!(self, State::Ball | State::Flat)
+    }
 
     pub fn index(self) -> u8 {
         State::ALL.iter().position(|s| *s == self).unwrap_or(0) as u8
@@ -342,12 +368,17 @@ pub struct Hamster {
     /// Плавные доли позы 0..1: присел (прячется) и сел (умывается).
     crouch: f32,
     sit: f32,
+    /// Доли поз сна 0..1: клубок и блинчик.
+    curl: f32,
+    flat: f32,
 }
 
 #[derive(Component, Clone, Copy)]
 enum Part {
     Body,
     Head,
+    /// Веки: видны, только когда спит.
+    Lids,
     Paw(usize),
 }
 
@@ -359,6 +390,7 @@ pub fn pose(state: State, t: f32, phase: f32, speed: f32, crouch: f32, sit: f32,
     let sway = (phase * TAU).sin() * 0.07 * go.min(1.0);
     let nod = (phase * TAU * 2.0).cos() * 0.05 * go.min(1.0);
     let breathe = (t * 5.0 + seed).sin() * 0.002;
+    // Больше 1 — сидит столбиком (`State::Sit`).
     let sit_rot = Quat::from_rotation_x(sit * 0.65) * Quat::from_rotation_z(sway) * Quat::from_rotation_x(nod);
     let mut body = Transform::from_translation(HAUNCH + sit_rot * -HAUNCH + Vec3::Y * (bounce + 0.006 - crouch * 0.016)).with_rotation(sit_rot);
     body.scale = Vec3::new(1.0 + 0.12 * crouch + breathe, 1.0 - 0.25 * crouch + breathe, 1.0 + 0.05 * crouch);
@@ -366,6 +398,9 @@ pub fn pose(state: State, t: f32, phase: f32, speed: f32, crouch: f32, sit: f32,
         State::Sniff => (0.12 + 0.16 * (t * 15.0).sin() * (t * 2.1 + seed).sin().abs(), 0.3 * (t * 1.7 + seed).sin()),
         State::Groom => (-0.35 + 0.18 * (t * 11.0).sin(), 0.12 * (t * 5.5).sin()),
         State::Idle => (0.05 * (t * 1.3).sin(), 0.45 * (t * 0.8 + seed).sin()),
+        // Тело стоит столбиком, голова смотрит вперёд; повернётся, замрёт и повернётся обратно.
+        State::Sit => (-0.85 + 0.06 * (t * 1.1 + seed).sin(), (1.7 * (t * 0.75 + seed).sin()).clamp(-1.0, 1.0) * 0.95),
+        State::Ball | State::Flat => (0.0, 0.0),
         State::Hide => (-0.15, 0.0),
         State::Freeze => (0.1, 0.0),
         State::Dash | State::Flee => (-0.05 - nod * 0.8, 0.0),
@@ -376,7 +411,43 @@ pub fn pose(state: State, t: f32, phase: f32, speed: f32, crouch: f32, sit: f32,
 
 impl Hamster {
     fn pose(&self, speed: f32) -> (Transform, Transform) {
-        pose(self.state, self.t, self.phase, speed, self.crouch, self.sit, self.seed)
+        let (mut body, mut head) = pose(self.state, self.t, self.phase, speed, self.crouch, self.sit, self.seed);
+        for (k, flat) in [(self.curl, false), (self.flat, true)] {
+            if k > 1e-3 {
+                let (b, h) = sleep_pose(flat, self.t, self.seed);
+                (body, head) = (blend(body, b, k), blend(head, h, k));
+            }
+        }
+        (body, head)
+    }
+}
+
+/// Между двумя позами по доле `k`.
+fn blend(a: Transform, b: Transform, k: f32) -> Transform {
+    Transform { translation: a.translation.lerp(b.translation, k), rotation: a.rotation.slerp(b.rotation, k), scale: a.scale.lerp(b.scale, k) }
+}
+
+/// Позы сна (тело, голова) в осях корня: клубок — почти круглый, нос к хвосту; блинчик — плоский,
+/// подбородок на земле. Дышит медленно и заметно.
+fn sleep_pose(flat: bool, t: f32, seed: f32) -> (Transform, Transform) {
+    let breathe = (t * 1.6 + seed).sin();
+    let head = Vec3::splat(HEAD_SCALE);
+    if flat {
+        let body = Transform::from_xyz(0.0, -0.010, 0.0).with_scale(Vec3::new(1.40 + 0.03 * breathe, 0.60 + 0.035 * breathe, 1.10));
+        (body, Transform::from_xyz(0.0, 0.019, -0.028).with_rotation(Quat::from_rotation_x(-0.05)).with_scale(head * Vec3::new(1.02, 0.68, 0.95)))
+    } else {
+        let body = Transform::from_xyz(0.0, -0.006, 0.0).with_scale(Vec3::new(1.26 + 0.02 * breathe, 0.98 + 0.035 * breathe, 0.84));
+        (body, Transform::from_xyz(0.004, 0.027, -0.024).with_rotation(Quat::from_rotation_y(-2.1) * Quat::from_rotation_x(-0.25)).with_scale(head * 0.86))
+    }
+}
+
+/// Лапка во сне: в клубке спрятана под телом, у блинчика раскинута в сторону.
+fn sleep_paw(i: usize, flat: bool) -> Transform {
+    let p = PAWS[i];
+    if flat {
+        Transform::from_translation(Vec3::new(p.x.signum() * 0.040, 0.0, p.z * 1.2)).with_rotation(Quat::from_rotation_y(-p.x.signum() * p.z.signum() * -0.6)).with_scale(Vec3::new(1.0, 0.45, 1.25))
+    } else {
+        Transform::from_translation(p * 0.4 + Vec3::Y * 0.012).with_scale(Vec3::splat(0.35))
     }
 }
 
@@ -446,7 +517,7 @@ fn start_flee(h: &mut Hamster, rng: &mut Rng, at: Vec2, player: Vec2, env: &Env)
 fn next_calm(h: &mut Hamster, w: &mut Walker, rng: &mut Rng, at: Vec2, env: &Env) {
     let r = rng.next();
     h.t = 0.0;
-    let (state, time) = if r < 0.45 {
+    let (state, time) = if r < 0.42 {
         // Перебежка: из трёх направлений — туда, где трава гуще.
         let mut best = (f32::MIN, w.heading);
         for _ in 0..3 {
@@ -458,10 +529,16 @@ fn next_calm(h: &mut Hamster, w: &mut Walker, rng: &mut Rng, at: Vec2, env: &Env
         }
         h.target = at + Vec2::new(-best.1.sin(), -best.1.cos()) * 2.0;
         (State::Dash, rng.range(0.6, 1.5))
-    } else if r < 0.75 {
+    } else if r < 0.60 {
         (State::Sniff, rng.range(1.0, 2.5))
-    } else if r < 0.9 {
+    } else if r < 0.70 {
         (State::Groom, rng.range(1.5, 3.0))
+    } else if r < 0.82 {
+        (State::Sit, rng.range(4.0, 9.0))
+    } else if r < 0.88 {
+        (State::Ball, rng.range(14.0, 35.0))
+    } else if r < 0.94 {
+        (State::Flat, rng.range(12.0, 30.0))
     } else {
         (State::Idle, rng.range(0.6, 2.0))
     };
@@ -508,7 +585,17 @@ fn think(h: &mut Hamster, w: &mut Walker, rng: &mut Rng, at: Vec2, player: Optio
                 next_calm(h, w, rng, at, env);
             }
         }
-        State::Idle | State::Dash | State::Sniff | State::Groom => {
+        State::Ball | State::Flat => {
+            if d < WAKE {
+                start_flee(h, rng, at, pl, env);
+            } else if h.timer <= 0.0 {
+                // Проснулся — сначала сел и осмотрелся.
+                h.t = 0.0;
+                h.state = State::Sit;
+                h.timer = rng.range(2.0, 4.0);
+            }
+        }
+        State::Idle | State::Dash | State::Sniff | State::Groom | State::Sit => {
             if d < SCARE {
                 start_flee(h, rng, at, pl, env);
                 diff = steer(w, at, h.target, TURN_FLEE);
@@ -572,7 +659,17 @@ impl Hamster {
     fn settle(&mut self, dt: f32) {
         let k = (dt * 8.0).min(1.0);
         self.crouch += (f32::from(u8::from(self.state == State::Hide)) - self.crouch) * k;
-        self.sit += (f32::from(u8::from(self.state == State::Groom)) - self.sit) * k;
+        let sit = match self.state {
+            State::Groom => 1.0,
+            State::Sit => 1.45,
+            _ => 0.0,
+        };
+        self.sit += (sit - self.sit) * k;
+        // Укладывается не спеша, вскакивает быстро.
+        for (v, on) in [(&mut self.curl, self.state == State::Ball), (&mut self.flat, self.state == State::Flat)] {
+            let rate = if on { 2.5 } else { 9.0 };
+            *v += (f32::from(u8::from(on)) - *v) * (dt * rate).min(1.0);
+        }
     }
 }
 
@@ -608,7 +705,11 @@ fn animate(roots: Query<(&Hamster, &Walker)>, mut parts: Query<(&Part, &ChildOf,
         *tf = match part {
             Part::Body => body,
             Part::Head => head,
-            Part::Paw(i) => paws(h.phase, w.speed, h.sit, h.crouch)[*i],
+            Part::Lids => head.with_scale(head.scale * (h.curl + h.flat).clamp(0.0, 1.0).max(0.01)),
+            Part::Paw(i) => {
+                let p = paws(h.phase, w.speed, h.sit, h.crouch)[*i];
+                blend(blend(p, sleep_paw(*i, false), h.curl), sleep_paw(*i, true), h.flat)
+            }
         };
     }
 }
@@ -623,8 +724,8 @@ fn spawn_one(commands: &mut Commands, assets: &HamsterAssets, rng: &mut Rng, at:
 
 #[allow(clippy::too_many_arguments)]
 fn build(commands: &mut Commands, assets: &HamsterAssets, coat: Coat, seed: f32, at: Vec3, heading: f32, scale: f32, timer: f32) -> Entity {
-    let (body, head, paw) = assets.meshes(coat);
-    let ham = Hamster { state: State::Idle, timer, t: 0.0, phase: 0.0, target: at.xz(), seed, crouch: 0.0, sit: 0.0 };
+    let [body, head, paw, lids] = assets.meshes(coat);
+    let ham = Hamster { state: State::Idle, timer, t: 0.0, phase: 0.0, target: at.xz(), seed, crouch: 0.0, sit: 0.0, curl: 0.0, flat: 0.0 };
     let (body_tf, head_tf) = ham.pose(0.0);
     let root = commands
         .spawn((
@@ -636,7 +737,7 @@ fn build(commands: &mut Commands, assets: &HamsterAssets, coat: Coat, seed: f32,
             Visibility::default(),
         ))
         .id();
-    for (part, mesh, tf) in [(Part::Body, body, body_tf), (Part::Head, head, head_tf)] {
+    for (part, mesh, tf) in [(Part::Body, body, body_tf), (Part::Head, head, head_tf), (Part::Lids, lids, head_tf.with_scale(Vec3::splat(0.01)))] {
         commands.spawn((part, Mesh3d(mesh), MeshMaterial3d(assets.mat.clone()), tf, Visibility::Inherited, NotShadowCaster, ChildOf(root)));
     }
     for (i, tf) in paws(0.0, 0.0, 0.0, 0.0).into_iter().enumerate() {
@@ -716,6 +817,21 @@ pub fn scare(ham: &mut Hamster) {
     ham.timer = 6.0;
 }
 
+/// Отладка: `/critter pose sit|ball|flat` — все хомячки рядом на минуту в этой позе (для снимков).
+fn pose_command(mut cmds: MessageReader<crate::chat::ChatCommand>, mut q: Query<&mut Hamster, Without<NetCritter>>) {
+    for c in cmds.read() {
+        let state = match c.0.trim().strip_prefix("critter pose ") {
+            Some("sit") => State::Sit,
+            Some("ball") => State::Ball,
+            Some("flat") => State::Flat,
+            _ => continue,
+        };
+        for mut h in &mut q {
+            (h.state, h.t, h.timer) = (state, 0.0, 60.0);
+        }
+    }
+}
+
 pub struct HamsterPlugin;
 
 impl Plugin for HamsterPlugin {
@@ -727,6 +843,7 @@ impl Plugin for HamsterPlugin {
                 summon,
                 hit,
                 net_spawn,
+                pose_command,
                 (behave.run_if(super::simulate), puppet, animate).chain().run_if(crate::sky::ticking),
             ),
         );
@@ -830,7 +947,7 @@ mod tests {
 
     #[test]
     fn poses_are_finite_and_hiding_is_lower() {
-        for s in [State::Idle, State::Dash, State::Sniff, State::Groom, State::Flee, State::Hide, State::Freeze] {
+        for s in State::ALL {
             for i in 0..50 {
                 let t = i as f32 * 0.137;
                 let (b, h) = pose(s, t, t * 3.0, if i % 2 == 0 { 0.0 } else { FLEE_SPEED }, 0.5, 0.5, 1.0);
@@ -846,6 +963,30 @@ mod tests {
         let (sat, _) = pose(State::Groom, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0);
         assert!(sat.transform_point(Vec3::new(0.0, 0.03, -0.04)).y > 0.05);
         assert!(sat.transform_point(HAUNCH).distance(HAUNCH + Vec3::Y * 0.006) < 1e-4, "зад на месте (тело на лапках на 6 мм выше)");
+    }
+
+    #[test]
+    fn sleep_poses_lie_on_the_ground() {
+        let span = |g: &Geo, tf: Transform| {
+            g.triangles().iter().flat_map(|(t, _)| t.iter()).map(|p| tf.transform_point(*p)).fold((Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)), |(a, b), p| (a.min(p), b.max(p)))
+        };
+        let stand = span(&body_geo(Coat::Classic), pose(State::Idle, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0).0);
+        for flat in [false, true] {
+            for k in 0..20 {
+                let (b, h) = sleep_pose(flat, k as f32 * 0.4, 0.0);
+                for (lo, _) in [span(&body_geo(Coat::Classic), b), span(&head_geo(Coat::Classic), h)] {
+                    assert!((-0.012..0.004).contains(&lo.y), "спит на земле (блинчик {flat}): {lo}");
+                }
+                let (lo, hi) = span(&body_geo(Coat::Classic), b);
+                let size = hi - lo;
+                if flat {
+                    assert!(size.y < (stand.1.y - stand.0.y) * 0.75, "блинчик плоский: {size}");
+                } else {
+                    assert!((size.x / size.z - 1.0).abs() < 0.25, "клубок круглый: {size}");
+                }
+            }
+        }
+        assert!(State::ALL.len() < 256 && State::from_index(State::Flat.index()) == State::Flat);
     }
 
     #[test]

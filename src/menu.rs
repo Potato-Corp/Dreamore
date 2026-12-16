@@ -275,7 +275,7 @@ impl Plugin for MenuPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<MenuDirty>()
             .init_resource::<MenuMsg>()
-            .init_resource::<Confirm>()
+            .init_resource::<vanish::RowShot>().init_resource::<Confirm>()
             .init_resource::<Form>()
             .init_resource::<SettingsScroll>()
             .init_resource::<NetUi>()
@@ -285,7 +285,7 @@ impl Plugin for MenuPlugin {
             .add_systems(Startup, setup)
             .add_systems(
                 Update,
-                (focus_pause, rebind_key, esc_key, typing, clicks, lan_search, swallow_resume_click, vanish::vanish, rebuild, (note::note, flash, progress::run_intro, progress::hover_cells).chain(), fit_panel, settings_wheel, menu_camera, free_cursor, apply_pixel).chain(),
+                (focus_pause, rebind_key, esc_key, pause_closes_windows, typing, clicks, lan_search, swallow_resume_click, vanish::vanish, rebuild, (note::note, flash, progress::run_intro, progress::hover_cells).chain(), fit_panel, settings_wheel, menu_camera, free_cursor, apply_pixel).chain(),
             )
             .add_systems(PreUpdate, swallow_resume_click.after(bevy::input::InputSystems));
     }
@@ -713,6 +713,39 @@ fn fire(
         if *act != Act::SaveNow {
             msg.0.clear();
         }
+    }
+}
+
+/// Пауза открылась — всё, что было открыто в игре (инвентарь, КПК, станции, карта, окно лифта, чат),
+/// закрывается: меню паузы ни на что не ложится (правка 2026-12-16).
+fn pause_closes_windows(
+    screen: Res<Screen>,
+    mut inv_ui: ResMut<InventoryUi>,
+    mut inv: ResMut<crate::inventory::Inventory>,
+    mut books: ResMut<crate::books::Books>,
+    mut map: ResMut<crate::map::MapUi>,
+    mut lift: ResMut<crate::camp::lift_panel::LiftPanel>,
+    mut chat: ResMut<ChatState>,
+) {
+    if *screen != Screen::Pause {
+        return;
+    }
+    if inv_ui.open {
+        crate::inventory::set_open(&mut inv_ui, &mut inv, false);
+    }
+    inv_ui.vanish();
+    if books.page.is_some() || books.overlay() {
+        books.page = None;
+        books.close_overlay();
+    }
+    if map.busy() {
+        map.close();
+    }
+    if lift.open {
+        lift.open = false;
+    }
+    if chat.open && !crate::shot::active() {
+        chat.open = false;
     }
 }
 
@@ -2407,7 +2440,7 @@ mod sheet {
             .insert_resource(Slot(None))
             .init_resource::<MenuDirty>()
             .init_resource::<MenuMsg>()
-            .init_resource::<Confirm>()
+            .init_resource::<vanish::RowShot>().init_resource::<Confirm>()
             .init_resource::<Form>()
             .init_resource::<SettingsScroll>()
             .init_resource::<crate::net::Net>()
@@ -2506,7 +2539,7 @@ mod sheet {
     #[ignore]
     fn menu_motion() {
         let (mut app, target) = sheet_app();
-        app.init_resource::<Confirm>().init_resource::<MenuDirty>().add_systems(Update, vanish::vanish);
+        app.init_resource::<vanish::RowShot>().init_resource::<Confirm>().init_resource::<MenuDirty>().add_systems(Update, vanish::vanish);
         fn show(app: &mut App, draw: impl Fn(&mut Commands, &MenuAssets)) {
             let old: Vec<Entity> = app.world_mut().query_filtered::<Entity, With<MenuRoot>>().iter(app.world()).collect();
             for e in old {

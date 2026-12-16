@@ -336,16 +336,33 @@ pub fn shell_geo(base: Rgb, band: Rgb, light: Rgb) -> Geo {
         let k = if (phi * 9.0).sin() > 0.86 { 0.86 } else { 1.0 };
         (p, shade(c, k))
     });
-    // Устье закрыто тёмным (там тело).
-    let (c, er, r) = whorl(1.0);
-    let ring: Vec<Vec3> = (0..10)
-        .map(|k| {
-            let beta = k as f32 / 10.0 * TAU;
-            c + (er * beta.cos() + Vec3::X * beta.sin()) * r * 0.98
-        })
-        .collect();
-    let tangent = (c - whorl(0.99).0).normalize_or(Vec3::Y);
-    g.fan(&ring, tangent, shade(base, 0.35));
+    // Середина завитка: первый виток — колечко, и сквозь него было видно насквозь.
+    g.blob(SHELL_C + Vec3::X * 0.0095, Vec3::new(0.0085, 0.0085, 0.0085), shade(base, 0.85), 0.0, 0);
+    // Устье: светлый валик по краю и перламутровая воронка внутрь. Раньше там был плоский почти чёрный
+    // круг, и панцирь смотрелся дырявым (правка 2026-12-16).
+    let lip = mix(light, [1.0, 0.97, 0.90], 0.5);
+    let ring = |s: f32, k: f32, b: f32| {
+        let (c, er, r) = whorl(s);
+        let beta = b * TAU;
+        c + (er * beta.cos() + Vec3::X * beta.sin()) * r * k
+    };
+    let axis = (whorl(1.0).0 - whorl(0.99).0).normalize_or(Vec3::Y);
+    let edge = |u: f32, b: f32| {
+        // Валик: полкруга от наружной стенки через край внутрь.
+        let a = u * PI;
+        let p = ring(1.0, 0.97 + 0.13 * a.cos(), b) + axis * (a.sin() * 0.006);
+        (p, lip)
+    };
+    let out = |u: f32, b: f32| edge(u, b).0;
+    let flip = outward_flip(&out, |_, b| ring(1.0, 0.97, b) - axis * 0.004);
+    g.surface(6, 16, flip, edge);
+    let funnel = |u: f32, b: f32| ring(1.0 - 0.07 * u, 0.86 * (1.0 - 0.35 * u * u), b);
+    // Наружу здесь — к оси воронки.
+    let flip = !outward_flip(&funnel, |u, _| whorl(1.0 - 0.07 * u).0);
+    g.surface(6, 16, flip, |u, b| (funnel(u, b), mix(lip, shade(base, 0.6), u)));
+    let end: Vec<Vec3> = (0..12).map(|k| funnel(1.0, k as f32 / 12.0)).collect();
+    let deep = (whorl(0.93).0 - whorl(0.92).0).normalize_or(Vec3::Y);
+    g.fan(&end, deep, shade(base, 0.55));
     g
 }
 

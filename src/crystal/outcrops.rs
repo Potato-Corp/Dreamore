@@ -111,6 +111,8 @@ fn bump(buf: &mut Buf, rng: &mut Rng, rx: f32, rz: f32, h: f32) {
         let j = (i + 1) % N;
         buf.quad(inside, (low[i], 0.0), (low[j], 0.0), (mid[j], 0.0), (mid[i], 0.0));
         buf.tri(inside, [(mid[i], 0.0), (mid[j], 0.0), (top, 0.0)]);
+        // Низ: в стене его не видно, а у выпавшего куска без него была дыра.
+        buf.tri(Vec3::ZERO, [(low[i], 0.0), (low[j], 0.0), (Vec3::Y * (-0.06 - h * 0.3), 0.0)]);
     }
 }
 

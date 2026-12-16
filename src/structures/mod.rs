@@ -1153,6 +1153,39 @@ mod tests {
         assert_eq!(hq.map(|s| (s.id, s.pos)), Some((27, Vec2::new(-294.0, 1543.0))));
     }
 
+    /// Крыши держат тело: сверху не провалиться, снизу не пролететь (обычным прыжком и полётом креатива).
+    #[test]
+    fn roofs_are_solid_from_both_sides() {
+        for (kind, variant_seed, at) in [(Kind::Tower, 1u64, Vec2::new(0.6, 0.4)), (Kind::Cabin, 0, Vec2::new(-1.0, 1.5)), (Kind::Cabin, 0, Vec2::new(2.0, -1.2)), (Kind::Storage, 0, Vec2::new(0.5, 0.5))] {
+            let site = sites::Site { id: 9100, kind, pos: Vec2::ZERO, turn: 0, level: 0.0, span: 0.0, seed: variant_seed };
+            let m = models::build(&site);
+            let top = m.body.solids.iter().filter(|b| b.0.x < at.x && b.1.x > at.x && b.0.z < at.y && b.1.z > at.y).map(|b| b.1.y).fold(0.0f32, f32::max);
+            assert!(top > 2.4, "{kind:?}: крыши нет ({top})");
+            collide::register(9100, m.body.solids.clone());
+            for speed in [3.0f32, 12.0, 25.0] {
+                // Сверху вниз.
+                let mut p = Vec3::new(at.x, top + 3.0, at.y);
+                for _ in 0..240 {
+                    let s = collide::step(p, p - Vec3::Y * speed / 60.0, 0.3, 1.75, false);
+                    p = s.pos;
+                    if let Some(f) = s.floor.filter(|f| p.y <= *f) {
+                        p.y = f;
+                        break;
+                    }
+                }
+                assert!(p.y > top - 0.5, "{kind:?}: провалился сквозь крышу при {speed}: {p}, верх {top}");
+                // Снизу вверх.
+                let low = m.body.solids.iter().filter(|b| b.0.x < at.x && b.1.x > at.x && b.0.z < at.y && b.1.z > at.y && b.1.y > top - 0.6).map(|b| b.0.y).fold(f32::MAX, f32::min);
+                let mut p = Vec3::new(at.x, low - 2.0, at.y);
+                for _ in 0..120 {
+                    p = collide::step(p, p + Vec3::Y * speed / 60.0, 0.3, 1.75, false).pos;
+                }
+                assert!(p.y + 1.75 < top + 0.05, "{kind:?}: вылетел сквозь крышу при {speed}: {p}, верх {top}");
+            }
+            collide::register(9100, vec![(Vec3::splat(-1e6), Vec3::splat(-1e6 + 0.1))]);
+        }
+    }
+
     #[test]
     fn well_blocks_the_body() {
         let _seed = terrain::lock_seed(0);

@@ -110,6 +110,11 @@ fn entries() -> Vec<Stack> {
                 s.mods.parts = if item == Item::FishingRod { [l, l, l] } else { [l, l, 0] };
                 v.push(s);
             }
+            // И с рукоятью из панциря улитки: лезвие железное (сам панцирь лезвием не бывает).
+            let (iron, shell) = (super::mods::IRON, super::mods::Material::SnailShell.level());
+            let mut s = Stack::new(item, 1);
+            s.mods.parts = if item == Item::FishingRod { [iron, shell, shell] } else { [iron, shell, 0] };
+            v.push(s);
         } else {
             v.push(Stack::new(item, 1));
         }
@@ -401,6 +406,15 @@ pub(crate) fn take(one: Stack, cursor: &mut Option<Stack>, inv: &mut Inventory, 
     true
 }
 
+/// Полная стопка в клетку хотбара `i`. Что там лежало, уходит в рюкзак (нет места — пропадает: это каталог).
+pub(crate) fn put(one: Stack, inv: &mut Inventory, i: usize) {
+    let full = Stack { count: one.item.max_stack(), ..one };
+    let old = inv.slots[i].replace(full);
+    if let Some(old) = old.filter(|o| !(o.item == full.item && o.mods == full.mods)) {
+        inv.add_stack(old);
+    }
+}
+
 /// Клики по каталогу (идёт в цепочке кликов окна, `ui::panel_clicks` их не трогает).
 pub(crate) fn clicks(
     mouse: Res<ButtonInput<MouseButton>>,
@@ -409,10 +423,26 @@ pub(crate) fn clicks(
     over: Res<CatalogHover>,
     mut ui: ResMut<InventoryUi>,
     mut inv: ResMut<Inventory>,
+    mut drops: MessageWriter<super::DropItem>,
 ) {
     let (left, right) = (mouse.just_pressed(MouseButton::Left), mouse.just_pressed(MouseButton::Right));
     let Some(stack) = over.0 else { return };
-    if !ui.open || chat.open || !(left || right) {
+    if !ui.open || chat.open || ui.typing {
+        return;
+    }
+    // Q — выбросить один (Ctrl+Q — стопку), в каталоге предмет остаётся. Со стопкой в курсоре Q бросает её (`ui::panel_clicks`).
+    if keys.just_pressed(KeyCode::KeyQ) && ui.cursor.is_none() {
+        let count = if keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]) { stack.item.max_stack() } else { 1 };
+        crate::sound::play_here(crate::sound::SfxId::Drop);
+        drops.write(super::DropItem { stack: Stack { count, ..stack }, at: None, calm: true });
+        return;
+    }
+    // 1–9 — полная стопка сразу в эту клетку хотбара.
+    if let Some(i) = super::DIGITS.iter().position(|k| keys.just_pressed(*k)) {
+        put(stack, &mut inv, i);
+        return;
+    }
+    if !(left || right) {
         return;
     }
     let shift = keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
@@ -444,6 +474,19 @@ mod tests {
     }
 
     #[test]
+    fn digit_puts_a_stack_into_the_hotbar_and_keeps_the_old_one() {
+        let mut inv = Inventory::empty();
+        put(Stack::new(Item::Stone, 1), &mut inv, 3);
+        assert_eq!(inv.slots[3], Some(Stack::new(Item::Stone, Item::Stone.max_stack())));
+        put(Stack::new(Item::Wood, 1), &mut inv, 3);
+        assert_eq!(inv.slots[3].map(|s| s.item), Some(Item::Wood));
+        assert!(inv.slots.iter().flatten().any(|s| s.item == Item::Stone), "камень ушёл в рюкзак");
+        // Тот же предмет второй раз — не плодит стопки.
+        put(Stack::new(Item::Wood, 1), &mut inv, 3);
+        assert_eq!(inv.slots.iter().flatten().filter(|s| s.item == Item::Wood).count(), 1);
+    }
+
+    #[test]
     fn minerals_go_ores_ingots_crystals_geodes() {
         let groups: Vec<u8> = entries().iter().map(|s| mineral_group(s.item)).filter(|g| *g < 6).collect();
         assert_eq!(groups.len(), crate::camp::ore::Mineral::ALL.len() + 2);
@@ -457,7 +500,7 @@ mod tests {
     fn every_tool_material_and_every_item_is_in_a_tab() {
         let e = entries();
         let picks = e.iter().filter(|s| s.item == Item::Pickaxe).count();
-        assert_eq!(picks, super::super::mods::Material::BLADES.len());
+        assert_eq!(picks, super::super::mods::Material::BLADES.len() + 1, "все лезвия и рукоять из панциря");
         for item in Item::all() {
             assert!(e.iter().any(|s| s.item == item));
             assert!((1..TABS.len()).contains(&tab_of(item)));

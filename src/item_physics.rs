@@ -471,7 +471,7 @@ fn cell(p: Vec3) -> IVec3 {
 
 #[allow(clippy::type_complexity)]
 #[allow(clippy::too_many_arguments)]
-fn simulate(
+pub(crate) fn simulate(
     time: Res<Time>,
     obstacles: Res<Obstacles>,
     carry: Res<Carry>,
@@ -505,6 +505,15 @@ fn simulate(
         {
             use crate::sound::SfxId as S;
             let id = if n.size < 0.35 { S::CrystalLight } else if n.size < 0.7 { S::CrystalMedium } else { S::CrystalHeavy };
+            sfx.write(crate::sound::Sfx { id, at: Some(tf.translation) });
+        }
+        // Выброшенный из инвентаря минерал звенит так же (раньше звук был только у выпавших из стены).
+        if impact > CLINK_SPEED
+            && let Ok(d) = dropped.get(e)
+            && let crate::inventory::Item::Ore(m) = d.stack.item
+        {
+            use crate::sound::SfxId as S;
+            let id = [S::CrystalLight, S::CrystalMedium, S::CrystalHeavy][if impact > 7.0 { 2 } else { m as usize % 2 }];
             sfx.write(crate::sound::Sfx { id, at: Some(tf.translation) });
         }
         // Упал в воду: всплеск по весу.

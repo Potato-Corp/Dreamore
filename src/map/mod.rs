@@ -104,7 +104,7 @@ impl MapUi {
         self.open || self.modal.is_some()
     }
 
-    fn close(&mut self) {
+    pub fn close(&mut self) {
         self.open = false;
         self.modal = None;
         self.list = false;

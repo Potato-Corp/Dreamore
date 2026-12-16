@@ -130,9 +130,14 @@ fn frame(shape: &[[f32; 2]], side: u32, h: f32, p: f32, flow: f32) -> Image {
     Image::new(Extent3d { width: side, height: side, depth_or_array_layers: 1 }, TextureDimension::D2, data, TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::MAIN_WORLD)
 }
 
+/// Сторона картинки игрового курсора: в полтора раза больше, чем в меню (просьба 2026-12-16).
+fn pixel_side(side: u32) -> u32 {
+    side * 3 / 2
+}
+
 /// Сторона клетки пиксельного курсора, точек экрана.
 fn pixel_cell(sf: f32) -> u32 {
-    ((sf * 2.0).round() as u32).max(2)
+    ((sf * 3.0).round() as u32).max(3)
 }
 
 /// Тот же курсор клетками `cell`: контур в одну клетку, цвет ступенями с шахматкой Байера, как в
@@ -222,14 +227,15 @@ fn animate(
     }
     let side = side_px(w.scale_factor());
     if art.side != side {
-        let spot = (PAD / SIDE * side as f32).round() as u16;
+        let big = pixel_side(side);
         let shape = shape(side);
         // Сначала гладкие кадры меню, за ними такие же пиксельные для игры.
         let cell = pixel_cell(w.scale_factor());
         art.frames = (0..FRAMES * 2)
             .map(|i| {
                 let (h, p, flow) = state(i % FRAMES);
-                let handle = images.add(if i < FRAMES { frame(&shape, side, h, p, flow) } else { pixel_frame(side, cell, h, p, flow) });
+                let handle = images.add(if i < FRAMES { frame(&shape, side, h, p, flow) } else { pixel_frame(big, cell, h, p, flow) });
+                let spot = (PAD / SIDE * if i < FRAMES { side } else { big } as f32).round() as u16;
                 CursorIcon::Custom(CustomCursor::Image(CustomCursorImage { handle, hotspot: (spot, spot), ..default() }))
             })
             .collect();

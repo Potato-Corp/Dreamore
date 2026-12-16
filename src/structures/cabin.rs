@@ -300,6 +300,27 @@ pub fn build(m: &mut Model, d: &mut Dice, site: &Site) {
         let eave_z = hz + 0.65;
         let eave_y = roof_y(eave_z);
         let roof_rows = 10;
+        // Кровля твёрдая: ступени по скату (ниже шага), изнутри держат голову, снаружи по ним ходят.
+        // У заброшенной избы дыра в скате остаётся дырой.
+        const STEPS: usize = 20;
+        let y_at = |t: f32| ridge - (ridge - eave_y) * t;
+        for s in [-1.0f32, 1.0] {
+            for k in 0..STEPS {
+                let (t0, t1) = (k as f32 / STEPS as f32, (k + 1) as f32 / STEPS as f32);
+                let (za, zb) = (s * eave_z * t0, s * eave_z * t1);
+                let hole = ruined && s > 0.0 && (8..12).contains(&k);
+                let spans: &[(f32, f32)] = if hole { &[(-hx - 0.5, 0.4), (1.8, hx + 0.5)] } else { &[(-hx - 0.5, hx + 0.5)] };
+                for &(x0, x1) in spans {
+                    g.solid(Vec3::new(x0, y_at(t1) - 0.06, za.min(zb)), Vec3::new(x1, y_at(t0) + 0.03, za.max(zb)));
+                }
+                // Фронтоны: треугольные стены под скатом.
+                if y_at(t1) > wall_top {
+                    for x in [-hx, hx] {
+                        g.solid(Vec3::new(x - 0.1, wall_top, za.min(zb)), Vec3::new(x + 0.1, y_at(t1), za.max(zb)));
+                    }
+                }
+            }
+        }
         for s in [-1.0f32, 1.0] {
             for row in 0..roof_rows {
                 let (t0, t1) = (row as f32 / roof_rows as f32, (row + 1) as f32 / roof_rows as f32 + 0.04);

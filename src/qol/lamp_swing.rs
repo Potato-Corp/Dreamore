@@ -55,9 +55,23 @@ impl Swing {
     }
 }
 
-fn swing(time: Res<Time>, cam: Query<&GlobalTransform, With<PlayerCamera>>, player: Query<&Player>, mut q: Query<(&mut Swing, &mut Transform)>) {
+/// С какой скоростью фонарь отодвигает, м/с.
+const SHOVE: f32 = 1.4;
+
+/// Скорость тела после касания: `away` — от фонаря к голове. Ход внутрь гаснет, наружу — не медленнее `SHOVE`.
+fn shove(vel: Vec3, away: Vec3) -> Vec3 {
+    // Фонарь ровно над головой или под ней: в сторону толкать некуда, держит по высоте.
+    let n = away.with_y(0.0);
+    if n.length() < 0.08 {
+        return if vel.y * away.y < 0.0 { vel.with_y(vel.y * 0.3) } else { vel };
+    }
+    let n = n.normalize();
+    vel + n * (SHOVE - vel.dot(n)).max(0.0)
+}
+
+fn swing(time: Res<Time>, cam: Query<&GlobalTransform, With<PlayerCamera>>, mut player: Query<&mut Player>, mut q: Query<(&mut Swing, &mut Transform)>) {
     let dt = time.delta_secs().clamp(1e-4, 1.0 / 30.0);
-    let (Ok(cam), Ok(pl)) = (cam.single(), player.single()) else { return };
+    let (Ok(cam), Ok(mut pl)) = (cam.single(), player.single_mut()) else { return };
     let head = cam.translation();
     for (mut s, mut tf) in &mut q {
         let yaw = tf.rotation.to_euler(EulerRot::YXZ).0;
@@ -77,6 +91,10 @@ fn swing(time: Res<Time>, cam: Query<&GlobalTransform, With<PlayerCamera>>, play
             crate::sound::play_at(crate::sound::SfxId::LampPush, body);
         }
         s.touching = near;
+        // Фонарь тоже толкает: дальше в него не пройти, тело чуть отходит (правка 2026-12-16).
+        if near {
+            pl.velocity = shove(pl.velocity, head - body);
+        }
         if s.angle.length() < 1e-3 && s.speed.length() < 1e-3 {
             continue;
         }
@@ -96,6 +114,15 @@ impl Plugin for LampSwingPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lamp_pushes_the_body_back() {
+        let v = shove(Vec3::new(5.0, 0.0, 1.0), Vec3::new(-0.3, 0.1, 0.0));
+        assert!((v.x + SHOVE).abs() < 1e-5 && v.z == 1.0, "внутрь не идёт, вбок скользит: {v}");
+        let out = Vec3::new(-4.0, 0.0, 0.0);
+        assert_eq!(shove(out, Vec3::new(-0.3, 0.0, 0.0)), out, "уходящего не трогает");
+        assert!(shove(Vec3::Y * 6.0, Vec3::NEG_Y * 0.3).y < 2.0, "прыжок снизу упирается");
+    }
 
     #[test]
     fn bump_swings_then_settles() {

@@ -1151,10 +1151,20 @@ fn tower(m: &mut Model, d: &mut Dice, site: &Site) {
         g.beam_to(a, b, 0.08, 0.14, wood(d));
     }
     // Крыша и её столбы держат тело: прыжком в крышу не влезть.
-    for k in 0..3 {
-        let r = ec - k as f32 * 0.9;
-        let y = eave + (apex - eave) * (1.0 - r / ec);
-        g.solid(Vec3::new(-r, y - 0.05, -r), Vec3::new(r, y + 0.15, r));
+    // Кольца-ступени ровно по скату: изнутри держат голову, снаружи по ним ходят.
+    const RINGS: usize = 9;
+    for k in 0..RINGS {
+        let (ro, ri) = (ec * (1.0 - k as f32 / RINGS as f32), ec * (1.0 - (k + 1) as f32 / RINGS as f32));
+        let y = |r: f32| eave + (apex - eave) * (1.0 - r / ec);
+        let (lo, hi) = (y(ro) - 0.08, y(ri) + 0.02);
+        if k + 1 == RINGS {
+            g.solid(Vec3::new(-ro, lo, -ro), Vec3::new(ro, hi, ro));
+            break;
+        }
+        g.solid(Vec3::new(-ro, lo, -ro), Vec3::new(ro, hi, -ri));
+        g.solid(Vec3::new(-ro, lo, ri), Vec3::new(ro, hi, ro));
+        g.solid(Vec3::new(-ro, lo, -ri), Vec3::new(-ri, hi, ri));
+        g.solid(Vec3::new(ri, lo, -ri), Vec3::new(ro, hi, ri));
     }
     for (sx, sz) in corners {
         g.solid(Vec3::new(sx * half - 0.12, top, sz * half - 0.12), Vec3::new(sx * half + 0.12, eave, sz * half + 0.12));
@@ -1333,6 +1343,8 @@ fn storage(m: &mut Model, d: &mut Dice, site: &Site) {
         if (v == 2 && k == 9) || (v == 3 && (k == 4 || k == 5)) {
             continue;
         }
+        let step = (z1 - z0 + 1.2) / n as f32 * 0.5;
+        g.solid(Vec3::new(-hx - 0.5, y - 0.1, z - step), Vec3::new(hx + 0.5, y + 0.06, z + step));
         g.at(Transform::from_xyz(0.0, y, z).with_rotation(Quat::from_rotation_x(0.18)), |g| {
             g.beam(Vec3::ZERO, Vec3::new(hx + 0.5, 0.035, (z1 - z0 + 1.2) / n as f32 * 0.6), c);
         });

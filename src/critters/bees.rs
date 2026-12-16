@@ -80,6 +80,10 @@ pub struct Hive {
     pub tree: Entity,
 }
 
+/// Ульи, сбитые броском: на эти деревья (зерно мира, номер) новый не вешается, пока игра запущена.
+#[derive(Resource, Default)]
+struct Knocked(std::collections::HashSet<(u32, u64)>);
+
 /// Улей падает.
 #[derive(Component, Debug)]
 struct HiveFall {
@@ -587,8 +591,11 @@ fn spawn_hive(commands: &mut Commands, a: &BeeAssets, tree: Entity, at: Vec3, ou
 }
 
 /// Новые деревья мира: на некоторых висит улей.
-fn hang_hives(mut commands: Commands, assets: Res<BeeAssets>, trees: Query<(Entity, &Solid, &Transform, &PlanIdx), Added<Solid>>) {
+fn hang_hives(mut commands: Commands, assets: Res<BeeAssets>, trees: Query<(Entity, &Solid, &Transform, &PlanIdx), Added<Solid>>, knocked: Res<Knocked>) {
     for (e, sd, tf, idx) in &trees {
+        if knocked.0.contains(&(terrain::world_seed(), idx.0)) {
+            continue;
+        }
         if sd.kind != TreeKind::Palm || terrain::biome_at(tf.translation.x, tf.translation.z) == terrain::Biome::Dunes {
             continue;
         }
@@ -620,6 +627,36 @@ fn drop_hives(
         } else {
             commands.entity(e).despawn();
         }
+    }
+}
+
+/// Легче этого предмет улей не сбивает, кг (камень, руда, слиток, инструмент — сбивают).
+const KNOCK_MASS: f32 = 2.0;
+
+/// Сильно брошенный тяжёлый предмет сбивает улей.
+fn knock(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut items: Query<(&mut crate::item_physics::ItemBody, &Transform, &crate::drops::Dropped)>,
+    hives: Query<(Entity, &Hive, &Transform), (Without<HiveFall>, Without<crate::drops::Dropped>)>,
+    trees: Query<&PlanIdx>,
+    mut knocked: ResMut<Knocked>,
+) {
+    let dt = time.delta_secs().min(1.0 / 30.0);
+    for (mut b, tf, d) in &mut items {
+        if b.held || b.resting || b.vel.length_squared() < super::HARD_THROW * super::HARD_THROW || d.stack.item.mass() < KNOCK_MASS {
+            continue;
+        }
+        let step = b.vel * dt;
+        let hit = hives.iter().find(|(_, _, h)| super::pass_distance(tf.translation, step, h.translation - Vec3::Y * HIVE_H * 0.5) < HIVE_H * 0.5 + b.radius * 0.8);
+        let Some((e, hive, _)) = hit else { continue };
+        let push = b.vel * 0.08;
+        commands.entity(e).insert(HiveFall { vel: push.with_y(0.4), spin: Vec3::new(push.z, 0.0, -push.x) * 2.0 });
+        if let Ok(idx) = trees.get(hive.tree) {
+            knocked.0.insert((terrain::world_seed(), idx.0));
+        }
+        crate::sound::play_at(crate::sound::SfxId::PickWood, tf.translation);
+        b.vel = b.vel * -0.2;
     }
 }
 
@@ -791,10 +828,12 @@ pub struct BeesPlugin;
 
 impl Plugin for BeesPlugin {
     fn build(&self, app: &mut App) {
+        app.init_resource::<Knocked>();
         app.add_systems(Startup, setup).add_systems(
             Update,
             (
                 hang_hives,
+                knock.before(crate::item_physics::simulate).run_if(crate::menu::in_world),
                 command,
                 leave_world,
                 (swarms, drop_hives, forget).run_if(crate::menu::playing),

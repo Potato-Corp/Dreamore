@@ -199,6 +199,11 @@ fn mound(g: &mut Geo, rx: f32, rz: f32, h: f32, seed: u32) {
         g.tri([low[k], mid[j], mid[k]], z, Vec2::ZERO, inside, tone(k as u32 + 20));
         g.tri([mid[k], mid[j], top], z, Vec2::ZERO, inside, tone(k as u32 + 40));
     }
+    // Низ: самородок катается и ложится на бок, без него снизу была дыра (правка 2026-12-16).
+    let under = Vec3::new(0.0, -0.03 - h * 0.35, 0.0);
+    for k in 0..n {
+        g.tri([low[k], low[(k + 1) % n], under], z, Vec2::ZERO, Vec3::ZERO, tone(k as u32 + 60));
+    }
 }
 
 /// Выпуклый многогранник из четырёхугольников: 8 углов коробки с осями `ax` (половины размеров).
@@ -332,6 +337,9 @@ mod tests {
             for seed in 0..20 {
                 for big in [true, false] {
                     let c = cluster(m, big, seed);
+                    // Бугор закрыт и снизу: есть грани, глядящие вниз.
+                    let Some(bevy::mesh::VertexAttributeValues::Float32x3(n)) = c.mound.attribute(Mesh::ATTRIBUTE_NORMAL) else { panic!() };
+                    assert!(n.iter().filter(|n| n[1] < -0.5).count() >= 24, "{m:?}: снизу пусто");
                     for mesh in [&c.crystal, &c.mound] {
                         let Some(bevy::mesh::VertexAttributeValues::Float32x3(p)) = mesh.attribute(Mesh::ATTRIBUTE_POSITION) else {
                             panic!()

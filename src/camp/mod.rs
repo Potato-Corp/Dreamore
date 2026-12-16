@@ -860,5 +860,30 @@ mod roof_tests {
         let top = level + roof_height(Vec2::new(GAZEBO_HALF, 0.0)) + 0.6;
         let m = crate::structures::collide::step(edge.with_y(top), edge.with_y(top - 0.2), 0.3, 1.75, false);
         assert!(m.floor.is_some_and(|f| f > level + 2.0), "на крыше не стоится: {:?}", m.floor);
+        // Полёт в любую сторону с любой скоростью: сквозь скат не проходит ни вверх, ни вниз.
+        for k in 0..400 {
+            let a = k as f32 * 0.73;
+            let speed = [2.0, 9.0, 18.0, 26.0][k % 4] / 60.0;
+            let up = k % 2 == 0;
+            let r = GAZEBO_HALF * 0.8 * ((k % 7) as f32 / 7.0);
+            let off = Vec2::new(a.cos(), a.sin()) * r;
+            let y = level + roof_height(off) + if up { -2.6 } else { 2.0 };
+            let mut p = Vec3::new(GAZEBO.x + off.x, y, GAZEBO.y + off.y);
+            let dir = Vec3::new((a * 2.3).cos() * 0.5, if up { 1.0 } else { -1.0 }, (a * 1.7).sin() * 0.5).normalize();
+            for _ in 0..200 {
+                let s = crate::structures::collide::step(p, p + dir * speed, 0.3, 1.75, false);
+                p = s.pos;
+                if let Some(f) = s.floor {
+                    p.y = p.y.max(f);
+                }
+                let off = p.xz() - GAZEBO;
+                // Вышел за край крыши — дальше не проверяем.
+                if off.abs().max_element() > GAZEBO_HALF + ROOF_OVERHANG - 0.3 {
+                    break;
+                }
+                let roof = level + roof_height(off);
+                assert!(if up { p.y + 1.62 < roof + 0.25 } else { p.y > roof - 0.25 }, "сквозь крышу ({k}, вверх {up}): {p}, крыша {roof}");
+            }
+        }
     }
 }

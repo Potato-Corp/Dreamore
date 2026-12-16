@@ -1042,6 +1042,7 @@ pub(crate) fn prompt(
     window: Query<&Window, With<bevy::window::PrimaryWindow>>,
     camera: Query<(&Camera, &GlobalTransform), With<PlayerCamera>>,
     targets: Query<(&GlobalTransform, Option<&bevy::camera::primitives::Aabb>)>,
+    kids: Query<&Children>,
     mut q: Query<(&mut ImageNode, &mut Node, &mut Visibility), With<PromptText>>,
 ) {
     let Ok((mut img, mut node, mut vis)) = q.single_mut() else {
@@ -1064,7 +1065,25 @@ pub(crate) fn prompt(
         img.image = images.add(crate::death_system::key_badge('E'));
     }
     let look = cam_tf.translation() + cam_tf.forward() * interact.dist;
-    let top = interact.anchor.or_else(|| {
+    // Рамка цели в мире: своя, а у дверей и построек без своего меша — общая рамка дочерних моделей.
+    // Слишком большая (целая клетка лифта, вода) ничего не скажет — тогда точка взгляда.
+    let frame = {
+        let (mut lo, mut hi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
+        if targets.get(e).is_ok_and(|(_, a)| a.is_none()) {
+            for k in kids.iter_descendants(e) {
+                let Ok((tf, Some(a))) = targets.get(k) else { continue };
+                for c in 0..8 {
+                    let s = Vec3::new(if c & 1 == 0 { -1.0 } else { 1.0 }, if c & 2 == 0 { -1.0 } else { 1.0 }, if c & 4 == 0 { -1.0 } else { 1.0 });
+                    let p = tf.transform_point(Vec3::from(a.center) + Vec3::from(a.half_extents) * s);
+                    lo = lo.min(p);
+                    hi = hi.max(p);
+                }
+            }
+        }
+        (lo.x <= hi.x && (hi - lo).max_element() < 4.0).then_some((lo, hi))
+    };
+    let anchor = interact.anchor.or(frame.map(|(lo, hi)| (lo + hi) * 0.5));
+    let top = interact.anchor.or(frame.map(|(lo, hi)| ((lo + hi) * 0.5).with_y(hi.y))).or_else(|| {
         let (tf, aabb) = targets.get(e).ok()?;
         let a = aabb?;
         Some(tf.transform_point(Vec3::from(a.center) + Vec3::Y * a.half_extents.y))
@@ -1077,7 +1096,7 @@ pub(crate) fn prompt(
     let (w, h) = crate::death_system::KEY_BADGE;
     if settings.prompt_screen {
         // Середина объекта (по рамке) или точка взгляда.
-        let mid = interact.anchor.or_else(|| targets.get(e).ok().and_then(|(tf, aabb)| aabb.map(|a| tf.transform_point(Vec3::from(a.center))))).unwrap_or(look);
+        let mid = anchor.or_else(|| targets.get(e).ok().and_then(|(tf, aabb)| aabb.map(|a| tf.transform_point(Vec3::from(a.center))))).unwrap_or(look);
         let Some(want) = on(mid) else {
             vis.set_if_neq(Visibility::Hidden);
             *smooth = None;
