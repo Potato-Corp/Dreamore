@@ -393,6 +393,15 @@ fn debug_keys(keys: Res<ButtonInput<KeyCode>>, mut cmds: MessageReader<crate::ch
         let c = c.0.trim();
         cmd |= c == "torch";
         // /hold <id>: взять в руку предмет из хотбара (для снимков).
+        // /hold <id> <уровень>: инструмент с таким лезвием и рукоятью.
+        if let Some((id, tier)) = c.strip_prefix("hold ").and_then(|r| r.split_once(' '))
+            && let (Some(item), Ok(tier)) = (Item::from_id(id), tier.trim().parse::<u8>())
+        {
+            let mut s = crate::inventory::Stack::new(item, 1);
+            s.mods.parts = [tier, tier, 0];
+            let sel = inv.selected;
+            inv.slots[sel] = Some(s);
+        }
         if let Some(id) = c.strip_prefix("hold ")
             && let Some(item) = Item::all().into_iter().find(|i| i.id() == id.trim())
         {

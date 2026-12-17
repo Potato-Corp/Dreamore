@@ -221,7 +221,7 @@ fn blows(
             last: now,
             anchor: commands.spawn((block_tf, Visibility::Visible)).id(),
         });
-        let power = if b.tool.is_some() { inv.held_mods().damage() } else { 1.0 };
+        let power = if b.tool.is_some() { inv.held_mods().power() } else { 1.0 };
         wound.hp -= speed * power;
         wound.last = now;
         let broken = wound.hp <= 1e-3;

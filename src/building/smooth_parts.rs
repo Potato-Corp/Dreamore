@@ -40,7 +40,7 @@ pub fn lamp(offset: Vec3, unit: f32, chain: bool) -> Mesh {
             // Дужка-ручка.
             let pts: Vec<Vec3> = (0..=12).map(|i| {
                 let a = i as f32 / 12.0 * PI;
-                c + Vec3::new(a.cos() * 2.2, 12.0 + a.sin() * 2.2, 0.0)
+                c + Vec3::new(a.cos() * 2.2, 11.1 + a.sin() * 2.2, 0.0)
             }).collect();
             g.rope(&pts, 0.22, IRON);
         }
@@ -323,7 +323,7 @@ pub fn trapdoor(offset: Vec3, unit: f32, frame: Rgb, boards: [Rgb; 2]) -> Mesh {
             for (y0, y1) in [(-0.3, 0.1), (t - 0.1, t + 0.3)] {
                 slab(g, Vec3::new(x - 0.6, y0, 0.0), Vec3::new(x + 0.6, y1, 13.0), 0.15, IRON);
             }
-            g.tube(Vec3::new(x - 1.2, t * 0.5, 0.0), Vec3::new(x + 1.2, t * 0.5, 0.0), 0.6, 0.6, 10, SHINE, Some(SHINE));
+            g.tube(Vec3::new(x - 1.2, t * 0.5, 0.25), Vec3::new(x + 1.2, t * 0.5, 0.25), 0.6, 0.6, 10, SHINE, Some(SHINE));
         }
         // Кольцо сверху и снизу.
         for y in [t + 0.25, -0.25] {

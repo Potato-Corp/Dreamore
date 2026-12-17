@@ -24,7 +24,7 @@ use bevy::shader::ShaderRef;
 const HALF_W: f32 = 0.6;
 const FALL_HALF_W: f32 = 0.42;
 /// Оболочек пара над руслом.
-const SHELLS: usize = 4;
+pub const SHELLS: usize = 4;
 /// Радиус лужицы под водопадом и озера на террасе, м.
 const SPLASH: f32 = 1.3;
 const LAKE: f32 = 2.3;
@@ -446,6 +446,17 @@ pub struct VaporMaterial {
     rim: Vec4,
 }
 
+impl VaporMaterial {
+    /// Жёлто-зелёный газ реки (и облака из ведра, `bucket`).
+    pub fn gas() -> Self {
+        let lin = |c: Color| {
+            let l = LinearRgba::from(c);
+            Vec3::new(l.red, l.green, l.blue)
+        };
+        Self { core: lin(Color::srgb(0.86, 0.98, 0.40)).extend(FLOW), rim: lin(Color::srgb(0.42, 0.66, 0.10)).extend(SHELLS as f32) }
+    }
+}
+
 impl Material for VaporMaterial {
     fn fragment_shader() -> ShaderRef {
         "shaders/sulfur_vapor.wesl".into()
@@ -550,14 +561,7 @@ fn build_streams(
     for e in std::mem::take(&mut streams.pieces) {
         commands.entity(e).try_despawn();
     }
-    let lin = |c: Color| {
-        let l = LinearRgba::from(c);
-        Vec3::new(l.red, l.green, l.blue)
-    };
-    let gas = vapor.add(VaporMaterial {
-        core: lin(Color::srgb(0.86, 0.98, 0.40)).extend(FLOW),
-        rim: lin(Color::srgb(0.42, 0.66, 0.10)).extend(SHELLS as f32),
-    });
+    let gas = vapor.add(VaporMaterial::gas());
     let bubble_mat = materials.add(StandardMaterial { base_color: Color::srgb(0.95, 1.0, 0.70), unlit: true, ..default() });
     let steam_mat = materials.add(StandardMaterial { base_color: Color::srgba(0.80, 0.95, 0.50, 0.16), alpha_mode: AlphaMode::Blend, unlit: true, ..default() });
     let bubble_mesh = meshes.add(Sphere::new(0.05).mesh().ico(0).unwrap_or_else(|_| Cuboid::new(0.08, 0.08, 0.08).into()));
@@ -636,6 +640,7 @@ fn burn(
     mut effects: ResMut<ActiveEffects>,
     mut damage: MessageWriter<Damage>,
     rules: Res<crate::rules::Rules>,
+    clouds: Query<(&crate::bucket::Cloud, &Transform), Without<Player>>,
 ) {
     let Ok(tf) = player.single() else {
         return;
@@ -647,7 +652,9 @@ fn burn(
         streams.stood = 0.0;
         return;
     }
-    if feet.y > mine::MINE_TOP || !streams.list.iter().any(|s| s.touches(feet)) {
+    let river = feet.y <= mine::MINE_TOP && streams.list.iter().any(|s| s.touches(feet));
+    let cloud = clouds.iter().any(|(c, at)| at.translation.distance(feet + Vec3::Y * 0.9) < c.radius() + 0.2);
+    if !river && !cloud {
         streams.tick = 0.0;
         streams.stood = 0.0;
         return;

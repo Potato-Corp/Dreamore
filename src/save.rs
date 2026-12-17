@@ -377,6 +377,8 @@ pub struct SaveData {
     /// Здоровье, голод, кислород (старые сохранения — полные).
     pub vitals: Option<(f32, f32, f32)>,
     pub thirst: Option<f32>,
+    /// Опыт игрока (`level`), в старых сохранениях нет — ноль.
+    pub xp: u32,
     /// Маяки мест смерти, до которых ещё не дошли.
     pub beacon: Vec<Vec3>,
     /// Что игрок находил (бестиарии и рецепты) и спрятано ли окно крафта.
@@ -403,6 +405,8 @@ pub struct SaveData {
     pub shop: Vec<String>,
     /// Технический сектор: прочитанные терминалы, люк (`sector::save_lines`), в старых сохранениях нет.
     pub sector: Vec<String>,
+    /// Грядки и посевы (`farm::save_lines`), в старых сохранениях нет.
+    pub farm: Vec<String>,
     /// Выданные сундуки построек мира (`structures::save_lines`), в старых сохранениях нет.
     pub structures: Vec<String>,
 }
@@ -577,11 +581,17 @@ impl SaveData {
         for l in &self.larbador {
             let _ = writeln!(s, "larbador {l}");
         }
+        if self.xp > 0 {
+            let _ = writeln!(s, "xp {}", self.xp);
+        }
         for l in &self.shop {
             let _ = writeln!(s, "shop {l}");
         }
         for l in &self.sector {
             let _ = writeln!(s, "sector {l}");
+        }
+        for l in &self.farm {
+            let _ = writeln!(s, "farm {l}");
         }
         for l in &self.amber {
             let _ = writeln!(s, "amber {l}");
@@ -714,6 +724,7 @@ impl SaveData {
                 "oregone" => d.ore_gone.extend(v.parse::<u32>()),
                 "haygone" => d.hay_gone.extend(v.parse::<u8>()),
                 "thirst" => d.thirst = v.parse().ok(),
+                "xp" => d.xp = v.parse().unwrap_or(0),
                 "vitals" => {
                     if let [h, f, o] = nums(v)[..] {
                         d.vitals = Some((h, f, o));
@@ -736,6 +747,7 @@ impl SaveData {
                 "shop" => d.shop.push(v.to_string()),
                 "sector" => d.sector.push(v.to_string()),
                 "amber" => d.amber.push(v.to_string()),
+                "farm" => d.farm.push(v.to_string()),
                 "structures" => d.structures.push(v.to_string()),
                 "oremask" => {
                     if let [i, m] = parts[..]
@@ -1385,6 +1397,7 @@ fn gather(world: &mut World, meta: Meta) -> SaveData {
     let v = *world.resource::<crate::hud::Vitals>();
     let vitals = Some((v.health, v.hunger, v.oxygen));
     let thirst = Some(v.thirst);
+    let xp = crate::level::total(world);
     let beacon = crate::death_system::saved_beacon(world);
     let mut seen: Vec<Item> = world.resource::<crate::books::Discovered>().0.iter().copied().collect();
     seen.sort_by_key(|i| i.id());
@@ -1396,6 +1409,7 @@ fn gather(world: &mut World, meta: Meta) -> SaveData {
     SaveData {
         dunes: crate::dunes::save_lines(world),
         amber: crate::amber::save_lines(world),
+        farm: crate::farm::save_lines(world),
         pda: crate::pda::save_lines(world),
         larbador: crate::larbador::save_lines(world),
         shop: crate::shop::save_lines(world),
@@ -1410,6 +1424,7 @@ fn gather(world: &mut World, meta: Meta) -> SaveData {
         pins,
         vitals,
         thirst,
+        xp,
         beacon,
         chests,
         fires,
@@ -1621,8 +1636,10 @@ fn apply(world: &mut World, d: SaveData) {
     crate::pda::load(world, &d.pda);
     crate::larbador::load(world, &d.larbador);
     crate::shop::load(world, &d.shop);
+    crate::level::load(world, d.xp);
     crate::sector::load(world, &d.sector);
     crate::amber::load(world, &d.amber);
+    crate::farm::load(world, &d.farm);
     crate::structures::load(world, &d.structures);
     crate::building::reset(world);
     crate::building::save::load(&d.building);
@@ -1831,6 +1848,7 @@ fn take_personal(to: &mut SaveData, from: SaveData) {
     to.selected = from.selected;
     to.vitals = from.vitals;
     to.thirst = from.thirst;
+    to.xp = from.xp;
     to.beacon = from.beacon;
     to.seen = from.seen;
     to.craft_hidden = from.craft_hidden;
@@ -2077,6 +2095,8 @@ mod tests {
             hay_gone: vec![1],
             vitals: Some((55.5, 40.0, 100.0)),
             thirst: Some(33.0),
+            farm: vec!["5 -7 carrot 0.5000 120".into()],
+            xp: 345,
             beacon: vec![Vec3::new(1.5, -20.0, 3.25)],
             seen: vec![Item::Wood, Item::Fish(Species::Tuna)],
             craft_hidden: true,

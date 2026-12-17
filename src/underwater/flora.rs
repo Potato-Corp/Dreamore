@@ -315,7 +315,7 @@ pub fn lily_mesh(flower: Option<[f32; 3]>) -> Mesh {
                 let (o, s) = (Vec3::new(a.cos(), 0.0, a.sin()), Vec3::new(-a.sin(), 0.0, a.cos()) * 0.07);
                 let tip = o * r + Vec3::Y * (y + 0.06);
                 let mid = o * r * 0.6 + Vec3::Y * y * 0.7;
-                g.quad([Vec3::Y * 0.04, mid + s, tip, mid - s], Vec3::NEG_Y * 2.0, mul(c, tone));
+                g.quad([Vec3::Y * 0.015, mid + s, tip, mid - s], Vec3::NEG_Y * 2.0, mul(c, tone));
             }
         }
         g.ball(Vec3::Y * 0.13, Vec3::splat(0.06), 4, 6, -1.0, |_| [1.0, 0.84, 0.3]);

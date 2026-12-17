@@ -357,7 +357,22 @@ pub fn host_msg(world: &mut World, from: u32, msg: Msg) {
     }
 }
 
+/// Хост: гость унёс хомячка с этим номером в ведре.
+pub fn host_take(world: &mut World, id: u32) {
+    let entity = state(world).host.ids.iter().find(|(_, i)| **i == id).map(|(e, _)| *e);
+    if let Some(e) = entity.filter(|e| world.get::<Critter>(*e).is_some_and(|c| c.kind == Kind::Hamster)) {
+        let _ = world.try_despawn(e);
+    }
+}
+
 // ---------- Гость ----------
+
+/// Гость сам унёс хомячка: больше его не показывать, пока хост не подтвердит.
+pub fn guest_take(world: &mut World, id: u32) {
+    let mut s = state(world);
+    s.guest.herd.remove(&id);
+    s.guest.killed.insert(id);
+}
 
 /// Гость: кадр от хоста (копится, пока мир не готов).
 pub fn guest_msg(world: &mut World, msg: Msg, now: f64) {

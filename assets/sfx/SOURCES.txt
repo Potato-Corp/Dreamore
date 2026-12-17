@@ -115,6 +115,10 @@ splash_4.ogg	Big Splash.wav	Bird_man	https://freesound.org/people/Bird_man/sound
 splash_small_1.ogg	Splash	swordofkings128	https://freesound.org/people/swordofkings128/sounds/398032/	CC0
 splash_small_2.ogg	Object Drops In Water.wav	danhelbling	https://freesound.org/people/danhelbling/sounds/272392/	CC0
 splash_small_3.ogg	Water drop (splash)	bolkmar	https://freesound.org/people/bolkmar/sounds/451126/	CC0
+swing_1.ogg	Whoosh	qubodup	https://freesound.org/people/qubodup/sounds/60013/	CC0
+swing_2.ogg	swosh-22.flac	qubodup	https://freesound.org/people/qubodup/sounds/60009/	CC0
+swing_3.ogg	Swosh / Whoosh / Air Cut	qubodup	https://freesound.org/people/qubodup/sounds/60030/	CC0
+swing_4.ogg	Swipe Whoosh	qubodup	https://freesound.org/people/qubodup/sounds/60007/	CC0
 trapdoor_1.ogg	trap door open .wav	BehanSean	https://freesound.org/people/BehanSean/sounds/422434/	CC0
 trapdoor_2.ogg	Wooden Chest Lid Close.wav	The_Frisbee_of_Peace	https://freesound.org/people/The_Frisbee_of_Peace/sounds/573648/	CC0
 underwater_1.ogg	Underwater Ambience	Fission9	https://freesound.org/people/Fission9/sounds/504641/	CC0

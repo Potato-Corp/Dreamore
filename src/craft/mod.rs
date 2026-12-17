@@ -127,6 +127,8 @@ pub const RECIPES: &[Recipe] = &[
         needs: &[Need::Item(Item::Wood, 1), Need::Item(Item::Ore(crate::camp::ore::Mineral::Coal), 1)],
         tier: 0, at: Station::Hand,
     },
+    // Древесный уголь светит не хуже: первый свет нужен до шахты.
+    Recipe { out: Item::Torch, count: crate::qol::torch::TORCH_CRAFT_YIELD, needs: &[Need::Item(Item::Wood, 1), Need::Item(Item::Charcoal, 1)], tier: 0, at: Station::Hand },
     Recipe { out: Item::Campfire, count: 1, needs: &[Need::Item(Item::Wood, 2), Need::Item(Item::Stone, 3)], tier: 0, at: Station::Hand },
     Recipe { out: Item::Rope, count: 1, needs: &[Need::Item(Item::Fiber, 3)], tier: 0, at: Station::Hand },
     Recipe { out: Item::Rope, count: 1, needs: &[Need::Item(Item::AmberGrass, 3)], tier: 0, at: Station::Hand },
@@ -275,6 +277,7 @@ pub const RECIPES: &[Recipe] = &[
         tier: 0, at: Station::Furnace,
     },
     Recipe { out: Item::Bottle, count: 1, needs: &[Need::Item(Item::Glass, 1)], tier: 0, at: Station::Workbench },
+    Recipe { out: Item::Bucket, count: 1, needs: &[Need::Item(Item::IronIngot, 3)], tier: 0, at: Station::Workbench },
     Recipe { out: Item::IronHook, count: 1, needs: &[Need::Item(Item::IronIngot, 1)], tier: 0, at: Station::Hand },
     Recipe { out: Item::GoldHook, count: 1, needs: &[Need::Item(Item::GoldIngot, 1)], tier: 0, at: Station::Hand },
     Recipe { out: Item::Coin, count: 3, needs: &[Need::Item(Item::GoldIngot, 1)], tier: 0, at: Station::Hand },

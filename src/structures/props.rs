@@ -1173,6 +1173,22 @@ pub fn reset(world: &mut World) {
     placed.shown = false;
 }
 
+/// Модели для просмотра (`model_sheet`).
+#[cfg(test)]
+pub fn sheet() -> Vec<(String, super::geo::Geo)> {
+    use PropKind as P;
+    [P::Barrel, P::Crate, P::Cart, P::ChestCart, P::Tent, P::Bed]
+        .into_iter()
+        .map(|k| {
+            let mut s = spec_of(k);
+            if k == P::Crate {
+                s.size = Vec3::splat(0.35);
+            }
+            (format!("вещь {k:?}"), super::models::prop_geo(&s, 7).0)
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

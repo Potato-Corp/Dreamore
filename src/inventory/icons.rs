@@ -3,6 +3,7 @@
 //! цвета приглушены. У металла и самоцветов есть кадры блика (`glint_frames`).
 
 mod element_art;
+pub mod tool_art;
 
 use super::items::Item;
 use crate::fishing::species::{Body as FishBody, Species};
@@ -823,6 +824,10 @@ fn draw(item: Item) -> Canvas {
             }
             c.stroke(v(14.5, 17.5) - n * 4.6, v(14.5, 17.5) + n * 4.6, 2.4, 2.4, &STRAW, |_, s| if s > 0.0 { 1 } else { 0 });
         }
+        // Настоящие иконки — в атласе (`assets/icons_src`), это запас.
+        Item::WheatSeeds | Item::RadishSeeds | Item::Radish => {
+            c.disc(v(16.0, 18.0), if item == Item::Radish { 9.0 } else { 7.0 }, if item == Item::RadishSeeds { &GOLD_BAR } else { &STRAW });
+        }
         Item::Reed => {
             // Рогоз: три стебля с коричневыми початками.
             for (x, top) in [(9.0, 9.0), (16.0, 5.0), (23.0, 10.0)] {
@@ -1093,7 +1098,7 @@ fn draw(item: Item) -> Canvas {
         Item::Carrot | Item::Potato | Item::BakedPotato | Item::Berries | Item::BerryPie | Item::Acorn | Item::RoastedAcorn => {
             c.disc(v(16.0, 16.0), 10.0, &GOLD_BAR);
         }
-        Item::Bottle | Item::WaterBottle | Item::Lamp => {
+        Item::Bottle | Item::WaterBottle | Item::Bucket | Item::WaterBucket | Item::HamsterBucket | Item::SulfurBucket | Item::Lamp => {
             c.poly(&[v(8.0, 14.0), v(24.0, 14.0), v(24.0, 28.0), v(8.0, 28.0)], &GEM, |_| 0);
         }
         Item::Flower(s) => {

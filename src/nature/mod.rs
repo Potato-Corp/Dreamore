@@ -1369,6 +1369,7 @@ pub(crate) fn grass_chunk(chunk: IVec2, cuts: &[Vec3]) -> GrassMeshes {
             if test
                 || crate::patchworld::bare(x, z)
                 || dug
+                || crate::farm::tilled(x, z)
                 || cuts.iter().any(|c| Vec2::new(x, z).distance(c.xy()) < c.z)
                 || crate::camp::layout::no_grass(x, z)
                 || crate::structures::sites::no_grass(x, z)
@@ -1543,12 +1544,14 @@ fn rebuild_grass(
             wear: 0,
             mods: None,
         });
-        // Изредка в траве попадаются корнеплоды (из водорослей — нет).
+        // Изредка в траве попадаются корнеплоды и семена для грядок (из водорослей — нет).
         let h = (from.x * 733.0) as i32 as u32 ^ ((from.z * 911.0) as i32 as u32).rotate_left(13) ^ cut_total as u32;
         let roll = h.wrapping_mul(2_654_435_761) >> 24;
         let food = match roll {
             0..=17 => Some(crate::inventory::Item::Carrot),
             18..=35 => Some(crate::inventory::Item::Potato),
+            36..=66 => Some(crate::inventory::Item::WheatSeeds),
+            67..=86 => Some(crate::inventory::Item::RadishSeeds),
             _ => None,
         };
         if let Some(item) = food.filter(|_| from.y > crate::water::WATER_Y) {

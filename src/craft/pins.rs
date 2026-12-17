@@ -177,9 +177,9 @@ mod tests {
     /// Закреплённое хранится по предмету: у каждого предмета один рецепт.
     #[test]
     fn one_recipe_per_item() {
-        // Кроме инструментов (деревянный и каменный рецепт) и верёвки: её плетут из трёх трав,
+        // Кроме инструментов (деревянный и каменный рецепт) и верёвки с факелом: трав три, углей два,
         // `entry` показывает ту, которой хватает.
-        let list: Vec<_> = RECIPES.iter().filter(|r| r.out != Item::Rope).map(|r| (r.out, r.tier)).collect();
+        let list: Vec<_> = RECIPES.iter().filter(|r| !matches!(r.out, Item::Rope | Item::Torch)).map(|r| (r.out, r.tier)).collect();
         let outs: std::collections::HashSet<_> = list.iter().collect();
         assert_eq!(outs.len(), list.len());
     }

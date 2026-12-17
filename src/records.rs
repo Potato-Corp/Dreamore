@@ -145,7 +145,18 @@ const SONG_AT: f32 = 2.4;
 
 /// Пластинку сейчас слышно: музыка биома молчит.
 #[derive(Resource, Default)]
-pub struct RecordOn(pub bool);
+pub struct RecordOn {
+    pub on: bool,
+    /// Насколько пластинка заглушает остальное, 0..1 (плавно).
+    duck: f32,
+}
+
+impl RecordOn {
+    /// Множитель громкости звуков мира и игрока: у играющего проигрывателя они тише (просьба 2026-12-17).
+    pub fn others(&self) -> f32 {
+        1.0 - 0.65 * self.duck
+    }
+}
 
 /// E по проигрывателю (из `craft::use_station`).
 #[derive(Message, Clone, Copy)]
@@ -376,26 +387,28 @@ fn cues(
     }
 }
 
+/// За сколько секунд пластинка появляется, затихает и глушит остальные звуки.
+const FADE: f32 = 1.2;
+
 /// Громкость по расстоянию; звук без проигрывателя (мир выгружен, станцию сломали) — убрать.
 #[allow(clippy::too_many_arguments)]
 fn sounds(
     mut commands: Commands,
-    screen: Res<Screen>,
+    (time, screen, prev): (Res<Time<Real>>, Res<Screen>, Option<Res<crate::menu::Prev>>),
     player: Query<&Transform, With<Player>>,
     mut tables: Query<(&mut Turntable, &Transform)>,
     mut playing: Query<(Entity, &RecordSound, Option<&mut AudioSink>)>,
     mut on: ResMut<RecordOn>,
     settings: Res<crate::save::Settings>,
+    mut fade: Local<f32>,
 ) {
+    let dt = time.delta_secs().min(0.1);
     let me = player.single().map(|t| t.translation).ok();
-    let level = match *screen {
-        // Терминал смерти или создания мира: пластинка не слышна.
-        _ if crate::death_system::hushed() => 0.0,
-        Screen::Playing => 1.0,
-        // Esc-меню: там своя песня (`music::pause_music`).
-        _ => 0.0,
-    };
+    // Терминал смерти или создания мира: пластинка не слышна. В Esc-меню она играет дальше (песни меню тогда нет).
+    let level = if crate::death_system::hushed() || crate::music::in_menu(*screen, prev.as_deref()) { 0.0 } else { 1.0 };
+    *fade += (level - *fade).clamp(-dt / FADE, dt / FADE);
     let mut heard = false;
+    let mut loud = 0.0f32;
     for (e, s, sink) in &mut playing {
         let Ok((t, tf)) = tables.get(s.0) else {
             commands.entity(e).despawn();
@@ -411,7 +424,8 @@ fn sounds(
             heard = true;
         }
         if let Some(mut sink) = sink {
-            let v = VOLUME * k * k * level * settings.music_volume();
+            loud = loud.max(k * level);
+            let v = VOLUME * k * k * *fade * settings.music_volume();
             if (sink.volume().to_linear() - v).abs() > 0.002 {
                 sink.set_volume(Volume::Linear(v));
             }
@@ -425,8 +439,13 @@ fn sounds(
             t.sound = None;
         }
     }
-    if on.0 != heard {
-        on.0 = heard;
+    if on.on != heard {
+        on.on = heard;
+    }
+    // Заглушение нарастает и спадает за секунду с лишним, без рывка. Выключенная музыка ничего не глушит.
+    let want = if settings.music_volume() > 0.0 { (loud * 1.6).min(1.0) } else { 0.0 };
+    if on.duck != want {
+        on.duck += (want - on.duck).clamp(-dt / FADE, dt / FADE);
     }
 }
 

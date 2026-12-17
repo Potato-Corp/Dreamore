@@ -844,6 +844,12 @@ impl Plugin for BeesPlugin {
     }
 }
 
+/// Модели для просмотра (`model_sheet`).
+#[cfg(test)]
+pub fn sheet() -> Vec<(String, Geo)> {
+    vec![("пчела".into(), bee_geo()), ("крыло".into(), wing_geo()), ("улей".into(), hive_geo())]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

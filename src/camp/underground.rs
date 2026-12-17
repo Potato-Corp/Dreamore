@@ -176,6 +176,8 @@ const COLLAPSE_SECS: f32 = 5.0;
 const LIFT_HALL: f32 = 7.0;
 /// Номера выступов жил (`OreRock::idx`, сохранение) идут отсюда.
 const VEIN_BASE: u32 = 100_000;
+/// Номера редких выступов шахты: `EXTRA_BASE` + место в `Mineral::extra_plan`.
+const EXTRA_BASE: u32 = 150_000;
 /// Номера рудных камней на суше: `SURFACE_BASE` + номер клетки.
 const SURFACE_BASE: u32 = 200_000;
 /// Клетка расстановки рудных камней на суше, м, и шанс камня в ней.
@@ -239,6 +241,8 @@ pub struct MineState {
     /// Заброшенные шахты построек, чьи выступы уже поставлены (`camp::oldmine`).
     old_done: HashSet<u32>,
     ores_total: u32,
+    /// Номера поставленных редких выступов (`extra_ores`).
+    extra: Vec<u32>,
     /// Точки жил и те, что уже открыты (номер → место выступа на стене).
     veins: Vec<mine::VeinSpot>,
     vein_open: HashMap<u32, Vec3>,
@@ -261,7 +265,7 @@ pub struct MineSnapshot {
 
 pub fn snapshot(world: &mut World) -> MineSnapshot {
     let (ops, total, open, surface, gone) = match world.get_resource::<MineState>() {
-        Some(s) => (s.ops.clone(), s.ores_total, s.vein_open.keys().copied().collect(), s.surface_live.values().flatten().chain(&s.sea_live).copied().collect::<Vec<u32>>(), s.surface_gone.clone()),
+        Some(s) => (s.ops.clone(), s.ores_total, s.vein_open.keys().copied().collect(), s.surface_live.values().flatten().chain(&s.sea_live).chain(&s.extra).copied().collect::<Vec<u32>>(), s.surface_gone.clone()),
         None => (Vec::new(), 0, Vec::new(), Vec::new(), HashSet::new()),
     };
     let mut alive = HashSet::new();
@@ -429,6 +433,66 @@ fn hash(c: IVec2, k: u32) -> u32 {
     h ^= h >> 13;
     h = h.wrapping_mul(0x5bd1_e995);
     h ^ (h >> 15)
+}
+
+/// Выступы шахты не ближе друг к другу, м.
+const ORE_APART: f32 = 1.5;
+
+/// Камень не перегораживает ход: от его вершины до противоположной стены (за вычетом
+/// камня, уже стоящего напротив) остаётся проход шире игрока. Иначе в узких ходах два
+/// камня с разных стен оставляли щель, через которую не пройти. `tips` — стоящие камни:
+/// точка на стене и насколько торчит.
+fn leaves_pass(wall: Vec3, out: Vec3, s: f32, tips: &[(Vec3, f32)]) -> bool {
+    let tip = wall + out * ORE_STICK * s;
+    let mut free = 0.0;
+    while free < 6.0 && !mine::solid(tip + out * free) {
+        free += 0.1;
+    }
+    let across = tip + out * free;
+    let other = tips.iter().filter(|(q, _)| q.distance(across) < 2.5 + 0.5).map(|(_, k)| *k).fold(0.0, f32::max);
+    free - other >= MIN_PASS
+}
+
+/// Места редких выступов (`Mineral::extra_plan`): номер, минерал, этаж, место на стене. Зависит только
+/// от зерна и нетронутой шахты, поэтому у всех игроков сети одинаково.
+fn extra_ores(plan: &mine::Plan, seed: u32, tips: &mut Vec<(Vec3, f32)>) -> Vec<(u32, Mineral, usize, Transform)> {
+    let floors: Vec<Vec<&mine::Tunnel>> = (0..mine::FLOORS).map(|f| plan.tunnels.iter().filter(|t| mine::level_of(t.a.y) == f && (t.a.y - t.b.y).abs() < 0.5).collect()).collect();
+    let mut out = Vec::new();
+    for (k, (floor, mineral)) in Mineral::extra_plan().into_iter().enumerate() {
+        let list = &floors[floor];
+        if list.is_empty() {
+            continue;
+        }
+        let mut rng = Rng::new(0x57_0E_A6E ^ ((seed as u64) << 10) ^ (k as u64).wrapping_mul(0x9E37_79B9));
+        let (scale, yaw) = (rng.range(0.95, 1.3), rng.range(0.0, std::f32::consts::TAU));
+        let spot = (0..200).find_map(|_| {
+            let t = list[(rng.next() * list.len() as f32) as usize % list.len()];
+            let along = (t.b - t.a).with_y(0.0);
+            // Из хода — в боковую стену, из зала — в любую сторону.
+            let dir = if along.length() > 1.0 {
+                let side = along.normalize().cross(Vec3::Y);
+                if rng.next() < 0.5 { side } else { -side }
+            } else {
+                let a = rng.range(0.0, std::f32::consts::TAU);
+                Vec3::new(a.cos(), 0.0, a.sin())
+            };
+            let anchor = t.a.lerp(t.b, rng.next()) + Vec3::Y * rng.range(0.4, 1.9);
+            let from_lift = anchor.xz().distance(Vec2::new(super::layout::MINE.x, super::layout::MINE.y));
+            if from_lift < LIFT_HALL || mine::solid(anchor) || mine::in_sulfur(anchor) {
+                return None;
+            }
+            let o = mine::OrePlan { at: anchor + dir * (t.w + 3.0), anchor, yaw, scale, mineral };
+            let s = scale * ORE_SCALE;
+            let (wall, rot) = mine::ore_wall(&o, s)?;
+            let free = !near_support(&plan.supports, wall) && tips.iter().all(|(q, _)| q.distance(wall) >= ORE_APART) && leaves_pass(wall, -dir, s, tips);
+            free.then_some((wall, rot, s))
+        });
+        if let Some((wall, rot, s)) = spot {
+            tips.push((wall, ORE_STICK * s));
+            out.push((EXTRA_BASE + k as u32, mineral, floor, Transform::from_translation(wall).with_rotation(rot).with_scale(Vec3::splat(s))));
+        }
+    }
+    out
 }
 
 /// Точка в плоскости какой-нибудь крепи (там столбы и балка).
@@ -841,6 +905,7 @@ pub fn build(
         old_done: HashSet::new(),
         sea_live: Vec::new(),
         ores_total: plan.ores.len() as u32,
+        extra: Vec::new(),
         veins: plan.veins.clone(),
         vein_open: HashMap::new(),
         stone_bank: 0.0,
@@ -1046,7 +1111,6 @@ pub fn build(
     // Руда: каменный выступ из стены (или свода), кристаллы на нём ставит `dress_ores`.
     // Ломаешь выступ — выпадает только кристалл (идея пользователя).
     let (mut put, mut no_wall, mut by_support) = (0, 0, 0);
-    let mut placed_at: Vec<Vec3> = Vec::new();
     // Вершины поставленных камней (точка, насколько торчит): проход между ними должен остаться.
     let mut tips: Vec<(Vec3, f32)> = Vec::new();
     let mut narrow = 0;
@@ -1077,27 +1141,15 @@ pub fn build(
             continue;
         }
         // Не друг в друге (в пещерах их много).
-        if placed_at.iter().any(|q: &Vec3| q.distance(wall) < 1.5) {
+        if tips.iter().any(|(q, _)| q.distance(wall) < ORE_APART) {
             continue;
         }
-        // Камень не перегораживает ход: от его вершины до противоположной стены (за вычетом
-        // камня, уже стоящего напротив) остаётся проход шире игрока. Иначе в узких ходах два
-        // камня с разных стен оставляли щель, через которую не пройти.
         let out = -(o.at - o.anchor).normalize_or(Vec3::X);
-        let stick = ORE_STICK * s;
-        let tip = wall + out * stick;
-        let mut free = 0.0;
-        while free < 6.0 && !mine::solid(tip + out * free) {
-            free += 0.1;
-        }
-        let across = tip + out * free;
-        let other = tips.iter().filter(|(q, _)| q.distance(across) < 2.5 + 0.5).map(|(_, k)| *k).fold(0.0, f32::max);
-        if free - other < MIN_PASS {
+        if !leaves_pass(wall, out, s, &tips) {
             narrow += 1;
             continue;
         }
-        tips.push((wall, stick));
-        placed_at.push(wall);
+        tips.push((wall, ORE_STICK * s));
         put += 1;
         if put <= 8 {
             debug!("руда шахты {} {wall} из {}", o.mineral.name(), o.anchor);
@@ -1106,6 +1158,14 @@ pub fn build(
         let tf = Transform::from_translation(wall).with_rotation(rot).with_scale(Vec3::splat(s));
         spawn_ore(&mut commands, &mut meshes, &mut obstacles, state.roots[floor], i as u32, o.mineral, mat, floor, tf);
     }
+    // Редкие минералы — после всей прежней руды: её места и номера не меняются.
+    for (idx, mineral, floor, tf) in extra_ores(&plan, seed, &mut tips) {
+        let mat = kit.as_ref().map(|k| k.rock_material()).unwrap_or_default();
+        spawn_ore(&mut commands, &mut meshes, &mut obstacles, state.roots[floor], idx, mineral, mat, floor, tf);
+        state.extra.push(idx);
+        debug!("редкий выступ {} {} {}", mineral.id(), tf.translation, tf.rotation * Vec3::Y);
+    }
+    info!("шахта: редких выступов {} из {}", state.extra.len(), Mineral::extra_plan().len());
 
     // Факелы на полу: в зале лифта (на этажах с лифтом) и по кругу в пещерах. Чем глубже,
     // тем их меньше и они слабее (`TORCH`): свет плавно гаснет сверху вниз.
@@ -1639,6 +1699,9 @@ fn apply_pending(
                 obstacles.remove(id, tf.translation.xz());
             }
             commands.entity(e).despawn();
+        } else if (EXTRA_BASE..SURFACE_BASE).contains(&o.idx) && ore_loose(tf) {
+            // Старый мир: стену за новым выступом выкопали раньше, чем он появился.
+            commands.entity(e).insert(FallingOre { speed: 0.0, from: tf.translation.y });
         }
     }
     commands.remove_resource::<PendingMine>();
@@ -2396,6 +2459,7 @@ fn ore_drops(
     ores: Query<BrokenOre>,
     assets: Option<Res<NuggetAssets>>,
     mut obstacles: ResMut<Obstacles>,
+    inv: Res<crate::inventory::Inventory>,
 ) {
     let Some(assets) = assets else {
         msgs.clear();
@@ -2410,7 +2474,9 @@ fn ore_drops(
             continue;
         }
         // Выбитый выступ: выпадает только кристалл (большой выступ — два), камень не даёт.
-        let n = 1 + (tf.scale.x > 1.7) as u32 + u32::from(m.lucky);
+        let bounty = rng.next() < inv.held_mods().bounty();
+        let n = 1 + (tf.scale.x > 1.7) as u32 + u32::from(m.lucky) + u32::from(bounty);
+        crate::level::earn(crate::level::ORE[(ore.mineral.rarity() as usize).clamp(1, 5) - 1]);
         let out = tf.rotation * Vec3::Y;
         for _ in 0..n {
             let a = rng.range(0.0, std::f32::consts::TAU);
@@ -2740,6 +2806,32 @@ fn mine_cmd(
 mod vein_tests {
     use super::*;
 
+    /// Редкие выступы: почти все находят место, у одного зерна одинаковы, высшие материалы есть в каждом мире.
+    #[test]
+    fn extra_ores_find_places_in_every_world() {
+        let _g = mine::volume_lock();
+        for seed in [0u32, 7, 42, 31337, 1545077405, 2609376652] {
+            let plan = mine::plan(seed);
+            mine::set_volume(mine::generate(&plan));
+            let run = || extra_ores(&plan, seed, &mut Vec::new());
+            let (a, b) = (run(), run());
+            let count = |m: Mineral| a.iter().filter(|o| o.1 == m).count();
+            println!("зерно {seed}: {} из {}, бенитоит {}, пейнит {}", a.len(), Mineral::extra_plan().len(), count(Mineral::Benitoite), count(Mineral::Painite));
+            assert!(a.len() * 10 >= Mineral::extra_plan().len() * 9, "{}", a.len());
+            assert!(count(Mineral::Benitoite) >= 2 && count(Mineral::Painite) >= 2);
+            assert_eq!(a.len(), b.len());
+            let mut ids = HashSet::new();
+            for (x, y) in a.iter().zip(&b) {
+                assert!(x.0 == y.0 && x.3.translation == y.3.translation && ids.insert(x.0));
+                assert!((EXTRA_BASE..SURFACE_BASE).contains(&x.0));
+                assert_eq!(mine::level_of(x.3.translation.y), x.2);
+                assert!(!ore_loose(&x.3), "выступ {:?} без опоры", x.1);
+            }
+            let kinds: HashSet<Mineral> = a.iter().map(|o| o.1).collect();
+            assert!(kinds.len() >= 31, "видов {}", kinds.len());
+        }
+    }
+
     /// Копаем вперёд к точкам жил: выступы открываются на стене, повтор тех же выемок даёт то же.
     #[test]
     fn digging_opens_veins_and_replay_matches() {
@@ -2824,5 +2916,25 @@ mod fall_tests {
         }
         // 3 м при 18 м/с² — около 0,58 с, а не мгновенно.
         assert!(y == 0.0 && (0.5..0.65).contains(&t), "{t}");
+    }
+}
+
+#[cfg(test)]
+mod extra_shots {
+    use super::*;
+
+    /// Где стоять для снимка редких выступов: `cargo test print_extra_ores -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn print_extra_ores() {
+        let _g = mine::volume_lock();
+        let plan = mine::plan(0);
+        mine::set_volume(mine::generate(&plan));
+        for (_, m, f, tf) in extra_ores(&plan, 0, &mut Vec::new()) {
+            let out = (tf.rotation * Vec3::Y).with_y(0.0).normalize_or(Vec3::X);
+            let eye = tf.translation + out * 2.2 + Vec3::Y * 0.3;
+            let yaw = out.x.atan2(out.z).to_degrees();
+            println!("{} этаж {}: {:.1},{:.1},{:.1},{:.0},-8", m.id(), f + 1, eye.x, eye.y, eye.z, yaw);
+        }
     }
 }

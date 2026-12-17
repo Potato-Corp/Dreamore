@@ -284,6 +284,8 @@ TWILIGHT продолжает работу.
 = Hay rustles
 Бочка открылась
 = Barrel opens
+Взмах
+= Whoosh
 Качнулся фонарь
 = Lantern sways
 Плюх

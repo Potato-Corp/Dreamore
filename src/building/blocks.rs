@@ -604,6 +604,10 @@ pub fn vox(block: Block) -> Vox {
     if block.station() {
         return super::stations::model(block).halved().shifted(IVec3::new(-6, -2, -3));
     }
+    // Лампа меньше клетки: уменьшенной вдвое она теряла половину прутьев и стёкол.
+    if block == Block::Lamp {
+        return super::furniture::model(block).shifted(IVec3::new(-8, -5, -8));
+    }
     if block.furniture() || block.form() == Form::Roof {
         return super::furniture::model(block).halved().shifted(IVec3::new(-4, -2, -4));
     }

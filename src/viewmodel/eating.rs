@@ -1323,7 +1323,7 @@ mod tests {
     fn foods_have_kinds() {
         let map: Vec<_> = Item::all().into_iter().filter_map(|i| i.food().map(|f| (i, f.anim))).collect();
         assert_eq!(&map[..3], &[(Item::CookedFish, FoodAnimKind::Fish), (Item::Bread, FoodAnimKind::Bread), (Item::Kelp, FoodAnimKind::Kelp)]);
-        // Все блюда на месте: жареный улов и 9 прочих (с жёлудями и яблоком).
-        assert_eq!(map.len(), 3 + crate::fishing::species::Species::ALL.len() + 9);
+        // Все блюда на месте: жареный улов и 10 прочих (с жёлудями, яблоком и редисом).
+        assert_eq!(map.len(), 3 + crate::fishing::species::Species::ALL.len() + 10);
     }
 }

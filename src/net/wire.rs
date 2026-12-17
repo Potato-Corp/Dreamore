@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use std::io::{self, Read};
 
 /// Версия протокола. Разные версии друг к другу не подключаются.
-pub const VERSION: u32 = 10;
+pub const VERSION: u32 = 12;
 /// Порт по умолчанию (TCP).
 pub const DEFAULT_PORT: u16 = 47_310;
 /// Больше кадр не бывает: снимок мира с раскопками — единицы мегабайт.
@@ -231,6 +231,18 @@ pub enum Change {
     Oven { at: [f32; 3], lit: bool },
     /// Скошена трава в круге (x, z, радиус).
     Grass([f32; 3]),
+    /// Хост → всем: грядка в клетке (культура или пусто, рост 0..1, влажная ли); `None` — грядки нет.
+    Plot { cell: [i32; 2], state: Option<(String, f32, bool)> },
+    /// Гость → хосту: вспахать (0), посадить `crop` (1), собрать (2, `extra` — удача косы), полить (3).
+    FarmAsk { cell: [i32; 2], act: u8, crop: String, extra: u32 },
+    /// Хост → просившему: урожай или возврат семян при отказе (`note` — почему).
+    FarmGive { cell: [i32; 2], items: Vec<(String, u32)>, note: String },
+    /// Гость → хосту: посадил в ведро хомячка с этим номером (`bucket`).
+    HamTake { id: u32 },
+    /// Гость → хосту: выпустил хомячка раскраски `coat` (номер в `Coat::ALL`).
+    HamPut { at: [f32; 3], coat: u8 },
+    /// Серное облако из ведра.
+    Cloud { at: [f32; 3] },
 }
 
 pub fn encode(msg: &Msg) -> Vec<u8> {
@@ -325,7 +337,7 @@ mod tests {
             Msg::Bye,
             Msg::Probe { nonce: u64::MAX },
             Msg::ProbeOk { nonce: 7 },
-            Msg::World(vec![Change::Ground { x: -3, z: 7, depth: 1.25, shaped: true }, Change::Gone(u64::MAX), Change::Mask(5, 0b101), Change::Mine { at: [1.0, -18.0, 2.5], r: -1.5, fill: false }, Change::Ore(200_001), Change::Build { op: 0, cell: [1, -2, 3], block: "plank".into(), mask: 255, orient: 1 }, Change::Place { item: "chest".into(), at: [1.0, 2.0, 3.0], yaw: 0.5, store: vec![(3, "stone 4 0".into())] }]),
+            Msg::World(vec![Change::Ground { x: -3, z: 7, depth: 1.25, shaped: true }, Change::Gone(u64::MAX), Change::Mask(5, 0b101), Change::Mine { at: [1.0, -18.0, 2.5], r: -1.5, fill: false }, Change::Ore(200_001), Change::Plot { cell: [4, -9], state: Some(("wheat".into(), 0.25, true)) }, Change::FarmAsk { cell: [4, -9], act: 1, crop: "radish".into(), extra: 0 }, Change::FarmGive { cell: [4, -9], items: vec![("wheat".into(), 3)], note: String::new() }, Change::HamTake { id: 7 }, Change::HamPut { at: [1.0, 2.0, 3.0], coat: 2 }, Change::Cloud { at: [0.5; 3] }, Change::Build { op: 0, cell: [1, -2, 3], block: "plank".into(), mask: 255, orient: 1 }, Change::Place { item: "chest".into(), at: [1.0, 2.0, 3.0], yaw: 0.5, store: vec![(3, "stone 4 0".into())] }]),
         ];
         let mut buf = Vec::new();
         for m in &msgs {

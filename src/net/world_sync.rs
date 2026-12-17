@@ -180,6 +180,7 @@ fn start(world: &mut World) {
     if let Ok(mut v) = CAVE_DIGS.lock() {
         v.clear();
     }
+    crate::farm::synced(world);
     let (gone, masks) = crate::world::stream::nature_state(world);
     let mine = crate::camp::underground::snapshot(world);
     let pending = {
@@ -245,6 +246,8 @@ pub fn collect(world: &mut World, now: f64) -> Vec<Change> {
     };
     let caves = CAVE_DIGS.lock().map(|mut v| std::mem::take(&mut *v)).unwrap_or_default();
     out.extend(caves.into_iter().map(|(old, at)| Change::Cave { old, at: at.to_array() }));
+    out.extend(crate::farm::collect(world));
+    out.extend(crate::bucket::collect(world));
     let mut s = world.resource_mut::<Synced>();
     let s = &mut *s;
     for k in hay {
@@ -350,6 +353,10 @@ pub fn changes_ok(list: &[Change]) -> bool {
             Change::Table { at, .. } | Change::Oven { at, .. } => at.iter().all(|v| v.is_finite()),
             Change::Fire { at, fuel, slots } => at.iter().all(|v| v.is_finite()) && fuel.is_finite() && slots.len() <= crate::inventory::FIRE_SLOTS,
             Change::Grass(c) => c.iter().all(|v| v.is_finite()) && c[2] > 0.0 && c[2] < 20.0,
+            Change::Plot { state, .. } => state.as_ref().is_none_or(|s| s.1.is_finite()),
+            Change::FarmAsk { .. } | Change::HamTake { .. } => true,
+            Change::HamPut { at, .. } | Change::Cloud { at } => at.iter().all(|v| v.is_finite()),
+            Change::FarmGive { items, .. } => items.len() <= 4,
             Change::Build { .. } | Change::Hay(_) | Change::Lift(_) => true,
             Change::Gone(_) | Change::Mask(..) | Change::Ore(_) => true,
         })
@@ -431,6 +438,13 @@ pub fn apply(world: &mut World, list: Vec<Change>) {
             }
             Change::Fire { at, fuel, slots } => set_fire(world, Vec3::from(at), fuel, slots),
             Change::Grass(c) => cut_grass(world, Vec3::from(c)),
+            Change::Plot { cell, state } => crate::farm::remote_plot(world, cell, state),
+            Change::FarmGive { cell, items, note } => crate::farm::remote_give(world, cell, &items, &note),
+            // Просьбы выполняет только хост (`apply_from_guest`).
+            Change::FarmAsk { .. } | Change::HamTake { .. } | Change::HamPut { .. } => {}
+            Change::Cloud { at } => {
+                world.write_message(crate::bucket::PutCloud(Vec3::from(at)));
+            }
             Change::Oven { at, lit } => {
                 let key = placed_key(Item::Furnace.id(), Vec3::from(at));
                 world.resource_mut::<Synced>().ovens.insert(key.clone(), lit);
@@ -624,6 +638,14 @@ pub fn apply_from_guest(world: &mut World, list: Vec<Change>) -> (Vec<Change>, V
     let mut pass = Vec::new();
     let mut back = Vec::new();
     for c in list {
+        // Грядки: гость только просит, состояние клетки разойдётся через `farm::collect`.
+        if let Change::FarmAsk { cell, act, crop, extra } = &c {
+            back.extend(crate::farm::host_ask(world, *cell, *act, crop, *extra));
+            continue;
+        }
+        if matches!(c, Change::Plot { .. } | Change::FarmGive { .. }) || crate::bucket::host_ask(world, &c) {
+            continue;
+        }
         let Change::Store { item, at, slots } = c else {
             pass.push(c);
             continue;
@@ -848,6 +870,11 @@ mod tests {
         let mut w = World::new();
         w.insert_resource(crate::menu::Screen::Playing);
         w.init_resource::<Synced>();
+        w.init_resource::<crate::farm::Farm>();
+        w.init_resource::<crate::bucket::Outbox>();
+        w.init_resource::<crate::net::Net>();
+        w.init_resource::<Time>();
+        w.init_resource::<crate::inventory::Notice>();
         w.init_resource::<NatureEdits>();
         w.init_resource::<crate::camp::Ride>();
         w.init_resource::<crate::nature::GrassCuts>();
@@ -856,6 +883,27 @@ mod tests {
         w.init_resource::<crate::world::stream::Stream>();
         w.init_resource::<bevy::ecs::message::Messages<GroundChanged>>();
         w
+    }
+
+    /// Грядка: хост рассылает её состояние один раз, просьбу гостя выполняет сам и отвечает только ему.
+    #[test]
+    fn farm_plots_go_from_host_and_asks_are_answered() {
+        let _s = terrain::lock_seed(0);
+        let mut w = world();
+        w.resource_mut::<Synced>().ready = true;
+        let cell = [60, 62];
+        crate::farm::load(&mut w, &["60 62 - 0 0".to_string()]);
+        assert!(crate::farm::collect(&mut w).is_empty(), "загруженное уже у всех");
+        let ask = |act: u8, crop: &str| Change::FarmAsk { cell, act, crop: crop.into(), extra: 0 };
+        let (pass, back) = apply_from_guest(&mut w, vec![ask(1, "wheat")]);
+        assert!(pass.is_empty() && back.is_empty());
+        assert!(matches!(crate::farm::collect(&mut w).as_slice(), [Change::Plot { cell: c, state: Some((crop, _, _)) }] if *c == cell && crop == "wheat"));
+        assert!(crate::farm::collect(&mut w).is_empty());
+        // Подделанное состояние и чужой урожай хост не принимает.
+        let (pass, back) = apply_from_guest(&mut w, vec![Change::Plot { cell, state: None }, ask(2, "")]);
+        assert!(pass.is_empty() && matches!(back.as_slice(), [Change::FarmGive { items, .. }] if items.is_empty()));
+        assert_eq!(crate::farm::save_lines(&w).len(), 1);
+        crate::farm::reset(&mut w);
     }
 
     fn palm() -> Solid {

@@ -72,10 +72,12 @@ pub enum SfxId {
     AnvilPlace,
     HayBreak,
     BarrelOpen,
+    /// Правки 2026-12-17: взмах инструмента.
+    Swing,
 }
 
 impl SfxId {
-    const ALL: [SfxId; 46] = [
+    const ALL: [SfxId; 47] = [
         SfxId::Jump,
         SfxId::Land,
         SfxId::PickRock,
@@ -122,6 +124,7 @@ impl SfxId {
         SfxId::AnvilPlace,
         SfxId::HayBreak,
         SfxId::BarrelOpen,
+        SfxId::Swing,
     ];
 
     /// Имя файла, число вариантов, громкость.
@@ -176,6 +179,7 @@ impl SfxId {
             SfxId::AnvilPlace => ("anvil_place", 1, 0.6),
             SfxId::HayBreak => ("hay_break", 2, 0.5),
             SfxId::BarrelOpen => ("barrel_open", 3, 0.45),
+            SfxId::Swing => ("swing", 4, 0.28),
         }
     }
 
@@ -228,6 +232,7 @@ impl SfxId {
             SfxId::AnvilPlace => "Наковальня встала",
             SfxId::HayBreak => "Шуршит сено",
             SfxId::BarrelOpen => "Бочка открылась",
+            SfxId::Swing => "Взмах",
         }
     }
 }
@@ -381,7 +386,7 @@ impl Plugin for SoundPlugin {
             .add_systems(Startup, start_loops)
             .insert_resource(FastOut(None))
             .add_systems(Startup, |mut out: ResMut<FastOut>| out.0 = open_fast())
-            .add_systems(Update, (body, hits, gains, doors, chests, damage, vitals, fishing, foliage, play, ambient, reap).chain());
+            .add_systems(Update, (body, swings, hits, gains, doors, chests, damage, vitals, fishing, foliage, play, ambient, reap).chain());
     }
 }
 
@@ -413,7 +418,7 @@ fn play(
     settings: Res<crate::save::Settings>,
     player: Query<&Transform, With<crate::player::Player>>,
     playing: Query<(), SfxBusy>,
-    mut captions: ResMut<crate::subtitles::Captions>,
+    (mut captions, record): (ResMut<crate::subtitles::Captions>, Option<Res<crate::records::RecordOn>>),
     mut seed: Local<u32>,
 ) {
     if *seed == 0 {
@@ -422,7 +427,7 @@ fn play(
     // Снимки идут без звука, как и музыка.
     // Во время титров звуки заглушены (`ending::hush`): через свой вывод их просто не играем.
     // Терминал (смерть, создание мира) — тишина (`death_system::hushed`).
-    let master = if crate::music::muted() || crate::sector::ending::playing() || crate::death_system::hushed() { 0.0 } else { settings.sfx_volume() };
+    let master = if crate::music::muted() || crate::sector::ending::playing() || crate::death_system::hushed() { 0.0 } else { settings.sfx_volume() * record.map_or(1.0, |r| r.others()) };
     let here = player.single().ok().map(|t| t.translation);
     let mut count = playing.iter().count();
     let queued: Vec<Sfx> = QUEUE.lock().map(|mut q| std::mem::take(&mut *q)).unwrap_or_default();
@@ -503,6 +508,13 @@ fn body(
         }
     }
     *last = Some((p.on_ground, p.velocity.y, depth, pos));
+}
+
+/// Взмах инструмента (событие `whoosh` анимаций).
+fn swings(mut msgs: MessageReader<crate::viewmodel::ToolSound>, mut out: MessageWriter<Sfx>) {
+    if msgs.read().filter(|s| s.name == "whoosh").count() > 0 {
+        out.write(Sfx::here(SfxId::Swing));
+    }
 }
 
 /// Удар инструментом по чему-то: звук по материалу.
@@ -729,14 +741,14 @@ fn ambient(
     cages: Query<&GlobalTransform, With<crate::camp::Cage>>,
     fires: Query<(&GlobalTransform, &crate::qol::campfire::Campfire)>,
     mut loops: Query<(&Loop, &mut LoopLevel, Option<&mut AudioSink>)>,
-    descent: Option<Res<crate::sector::ride::Descent>>,
+    (descent, record): (Option<Res<crate::sector::ride::Descent>>, Option<Res<crate::records::RecordOn>>),
     mut lift: Local<(Option<f32>, f32)>,
     mut shore_cache: Local<(f32, f32)>,
     mut captions: ResMut<crate::subtitles::Captions>,
 ) {
     let dt = time.delta_secs();
     let playing = *screen == crate::menu::Screen::Playing;
-    let master = if crate::music::muted() || !playing || crate::death_system::hushed() { 0.0 } else { settings.sfx_volume() };
+    let master = if crate::music::muted() || !playing || crate::death_system::hushed() { 0.0 } else { settings.sfx_volume() * record.map_or(1.0, |r| r.others()) };
     let me = player.single().ok().map(|t| t.translation);
     let wet = under.is_some_and(|u| u.active());
     // Лифт: едет — гул у клетки, встал после езды — лязг.

@@ -356,8 +356,8 @@
 = Only 1 level at a time: first {}
 Нужно {} шт., есть {}
 = Need {} pcs, have {}
-Лезвие: {} (удар x{}, удача {}%)\nРукоять: {} (скорость +{}%)
-= Blade: {} (hit x{}, luck {}%)\nHandle: {} (speed +{}%)
+Лезвие: {} (удар x{}, удача {}%)\nРукоять: {} (сила +{}%)
+= Blade: {} (hit x{}, luck {}%)\nHandle: {} (power +{}%)
 простой
 = basic
 железный
@@ -386,8 +386,8 @@
 = Inserts: luck, control
 Лезвие: урон, удача (+1 уровень)
 = Blade: damage, luck (+1 level)
-Рукоять: скорость
-= Handle: speed
+Рукоять: сила
+= Handle: power
 Заклятия появятся позже
 = Enchants are coming later
 Слишком голоден, чтобы ковать
@@ -1575,3 +1575,129 @@ E или Esc — закрыть
 = ??? · RMB: pin
 ПКМ: закрепить
 = RMB: pin
+
+# --- Update 6.1: наковальня, материалы, опыт ---
+деревья
+= trees
+камни на суше
+= rocks on land
+железная руда, шахта с 1 этажа
+= iron ore, mine from floor 1
+золотая руда, шахта с 4 этажа
+= gold ore, mine from floor 4
+шахта с 4 этажа, подводные туннели
+= mine from floor 4, underwater tunnels
+шахта со 2 этажа
+= mine from floor 2
+шахта с 4 этажа
+= mine from floor 4
+шахта, этажи 6 и 7
+= mine, floors 6 and 7
+улитки
+= snails
+Новый уровень: {}
+= New level: {}
+Предмет и так целый
+= This item is not damaged
+Во вторую ячейку: {}, {} шт.
+= Second slot: {}, {} pcs.
+Чинится материалом: {}
+= Repaired with: {}
+Прочность: {} → {} из {}
+= Durability: {} → {} of {}
+{}: есть {}, нужно {}
+= {}: have {}, need {}
+Особое: {}% шанс лишней добычи
+= Special: {}% chance of extra loot
+Особое: {}% шанс лишней добычи, {}% ударов не тупят
+= Special: {}% chance of extra loot, {}% of hits cause no wear
+Удар x{} → x{}, удача {}% → {}%, прочность {} → {}
+= Hit x{} → x{}, luck {}% → {}%, durability {} → {}
+Сила удара +{}% → +{}%
+= Hit power +{}% → +{}%
+Зелёная зона +{}% → +{}%, клюёт быстрее на {}% → {}%
+= Green zone +{}% → +{}%, bites faster by {}% → {}%
+Рыба до {} → {} кг, прочность {} → {}
+= Fish up to {} → {} kg, durability {} → {}
+Удача +{}% → +{}%, контроль +{}% → +{}%
+= Luck +{}% → +{}%, control +{}% → +{}%
+Где искать: {}
+= Where to find: {}
+Лезвие: {} (удар x{}, удача {}%)
+= Blade: {} (hit x{}, luck {}%)
+Рукоять: {} (сила +{}%)
+= Handle: {} (power +{}%)
+Починить тем же материалом
+= Repair with the same material
+Первое железо! Открыт рецепт наковальни
+= First iron! The anvil recipe is unlocked
+Материал для наковальни: {}
+= Anvil material: {}
+
+# --- Update 6.1: грядки ---
+Семена пшеницы
+= Wheat Seeds
+Семена редиса
+= Radish Seeds
+Редис
+= Radish
+Собрать
+= Harvest
+Здесь грядку не сделать
+= No farm plot can be made here
+Слишком глубоко: нужна земля у поверхности
+= Too deep: soil near the surface is needed
+Песок не вспахать: нужна трава
+= Sand cannot be tilled: grass is needed
+Под водой ничего не вырастет
+= Nothing grows under water
+Слишком круто для грядки
+= Too steep for a farm plot
+Здесь уже вспахано
+= Already tilled
+Сначала вспаши землю косой (ПКМ)
+= Till the soil with a scythe first (RMB)
+Здесь уже посажено
+= Something is already planted here
+Ещё не созрело
+= Not ripe yet
+Поливать можно только грядки
+= Only farm plots can be watered
+Здесь что-то мешает
+= Something is in the way
+Косит траву широким махом, собирает траву для верёвок и крафта. ПКМ по траве — вспахать грядку. Созревшие посевы срезает сразу.
+= Mows grass in a wide sweep and gathers it for ropes and crafting. RMB on grass: till a plot. Cuts ripe crops at once.
+Колосья с грядки или из стога сена. Из пшеницы в печи пекут хлеб.
+= Ears from a farm plot or a haystack. Wheat is baked into bread in a furnace.
+Иногда выпадает из травы. ПКМ — съесть, а по грядке — посадить.
+= Sometimes found in grass. RMB: eat, or plant it on a farm plot.
+Иногда выпадает из травы. Можно съесть сырой, но лучше испечь в печи. ПКМ по грядке — посадить.
+= Sometimes found in grass. Can be eaten raw, but better baked in a furnace. RMB on a farm plot: plant.
+Вода с собой. ПКМ — выпить: утоляет жажду. ПКМ по грядке — полить её и соседние.
+= Water to go. RMB: drink, quenches thirst. RMB on a farm plot: water it and its neighbours.
+Попадаются в скошенной траве. ПКМ по грядке — посадить. Пшеница растёт и без воды, но медленно.
+= Found in mown grass. RMB on a farm plot: plant. Wheat grows even without water, but slowly.
+Попадаются в скошенной траве. ПКМ по грядке — посадить. Редис растёт быстрее всех, но только на влажной земле.
+= Found in mown grass. RMB on a farm plot: plant. Radish grows the fastest, but only on wet soil.
+Хрустящий и сочный, с грядки. ПКМ — съесть.
+= Crunchy and juicy, straight from the plot. RMB: eat.
+Ведро
+= Bucket
+Ведро с водой
+= Water Bucket
+Ведро с хомячком
+= Hamster Bucket
+Ведро с серным облаком
+= Sulfur Cloud Bucket
+[ПКМ] Посадить в ведро
+= [RMB] Scoop up
+[ПКМ] Набрать серного облака
+= [RMB] Scoop sulfur cloud
+Железное ведро. ПКМ по воде, хомячку или серному пару в шахте — набрать.
+= An iron bucket. RMB on water, a hamster or sulfur vapor in the mine to fill it.
+ПКМ по грядке — полить сразу 5×5, в другое место — вылить.
+= RMB on a garden bed waters 5×5 at once, anywhere else pours it out.
+Ему там уютно. ПКМ по земле — выпустить.
+= He is cozy in there. RMB on the ground to let him out.
+Ядовитый газ из серной реки. ПКМ — выплеснуть облако: жжёт и мутит всех, кто в нём стоит.
+= Toxic gas from a sulfur river. RMB throws out a cloud that burns and sickens anyone standing in it.

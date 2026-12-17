@@ -466,6 +466,17 @@ fn command(
     }
 }
 
+/// Модели для просмотра (`model_sheet`).
+#[cfg(test)]
+pub fn sheet() -> Vec<(String, crate::structures::geo::Geo)> {
+    let (a, b, c) = snail::SHELL_COLORS[0];
+    let mut v = bees::sheet();
+    v.extend(hamster::sheet());
+    v.push(("улитка тело".into(), snail::body_geo([0.52, 0.47, 0.40], [0.70, 0.65, 0.56])));
+    v.push(("улитка раковина".into(), snail::shell_geo(a, b, c)));
+    v
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

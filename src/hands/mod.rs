@@ -471,6 +471,8 @@ fn rest_rotation(item: Item) -> Quat {
         None if matches!(item, Item::Fish(_)) => {
             (Vec3::new(-0.15, 0.45, -1.0), Vec3::new(1.0, 0.3, 0.0))
         }
+        // Ведро наклонено к глазам: видно, что внутри.
+        None if matches!(item, Item::Bucket | Item::WaterBucket | Item::HamsterBucket | Item::SulfurBucket) => (Vec3::new(0.0, 1.0, -0.04), Vec3::new(0.0, 0.0, -1.0)),
         None => (Vec3::new(0.0, 1.0, -0.3), Vec3::new(0.0, 0.0, -1.0)),
         // Коса: лезвие вперёд, кромка снизу — мах вперёд-вниз идёт кромкой.
         Some(Tool::Scythe) => (Vec3::new(0.0, 1.0, -0.45), FORWARD),
@@ -493,6 +495,7 @@ fn hold(item: Item) -> (Vec3, f32) {
         // Постройки в руке — маленькой копией.
         None if item == Item::Torch => (Vec3::new(0.0, 0.03, 0.0), 0.6),
         None if item.station() && item != Item::Torch => (Vec3::new(0.0, 0.02, 0.0), 0.38),
+        None if matches!(item, Item::Bucket | Item::WaterBucket | Item::HamsterBucket | Item::SulfurBucket) => (Vec3::new(0.0, -0.015, 0.0), 0.9),
         None if matches!(item, Item::Glass | Item::Brick) => (Vec3::ZERO, 0.6),
         None if matches!(item, Item::Block(_)) => (Vec3::new(0.0, 0.03, 0.0), 0.45),
         None => (Vec3::ZERO, 1.0),
@@ -1044,8 +1047,8 @@ fn animate(
         && !inv_ui.open
         && !chat.open
         && !death.input_blocked();
-    // Рукоять с наковальни ускоряет взмахи.
-    let quick = if item.upgradable() { inv.held_mods().speed() } else { 1.0 } * crate::shop::haste();
+    // Темп у всех инструментов один: рукоять с наковальни прибавляет силу, а не скорость.
+    let quick = if item.upgradable() { crate::inventory::mods::SWING } else { 1.0 } * crate::shop::haste();
     eat.hand_ready = st.shown == Some(want) && st.away.x < 0.2 && (st.anim.is_none() || st.inspecting);
     if eat.active() && st.inspecting {
         st.anim = None;
@@ -1078,12 +1081,16 @@ fn animate(
         animator.set_terraforming(tf_on);
         st.vm_tf = tf_on;
     }
+    // Коса на ПКМ — тот же замах, но он вспахивает (`farm`).
+    let tilling = item == Item::Scythe && mouse.pressed(MouseButton::Right) && !mouse.pressed(MouseButton::Left);
+    let button = if tilling { MouseButton::Right } else { MouseButton::Left };
     if let Some(t) = vt
         && ready_hand
         && !anim_preview.active
-        && (mouse.just_pressed(MouseButton::Left) || (mouse.pressed(MouseButton::Left) && !animator.is_active()))
+        && (mouse.just_pressed(button) || (mouse.pressed(button) && !animator.is_active()))
         && animator.attack(t, if foe.is_some_and(|f| f.0.is_some()) { crate::viewmodel::viewmodel_anim::Target::Creature } else { bridge::target_of(&aim_hit) })
     {
+        crate::farm::set_tilling(tilling);
         // Прежний клип уступает руку (мягко).
         if let (Some(anim), true) = (clip_anim, st.drv.run.is_some()) {
             st.drv.cancel(anim, 0.15);
@@ -1758,7 +1765,7 @@ fn tint_held(
     mut held: Query<&mut Mesh3d, (With<HeldModel>, Without<RodSeg>)>,
     mut segs: Query<(&RodSeg, &mut Mesh3d), Without<HeldModel>>,
 ) {
-    let Some(st) = inv.held_stack().filter(|s| s.item.noun().is_some()) else {
+    let Some(st) = inv.held_stack().filter(|s| s.item.noun().is_some() || s.item == Item::HamsterBucket) else {
         return;
     };
     let (item, parts) = (st.item, st.mods.parts);

@@ -65,21 +65,17 @@ impl ItemIcons {
     }
 }
 
-/// Иконка с перекрашенным лезвием (удочка — со стволом) для материала.
+/// Картинка с перекрашенным лезвием (у удочки — стволом) под материал.
 fn tinted(src: &Image, rod: bool, base: [f32; 3]) -> Option<Image> {
     let mut img = src.convert(bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb)?;
     for p in img.data.as_mut()?.as_chunks_mut::<4>().0.iter_mut().filter(|p| p[3] > 0) {
         let c = [p[0], p[1], p[2]].map(|v| v as f32 / 255.0);
-        let hit = if rod {
-            // Дерево ствола: тёплый цвет, но не красная шишечка и не тёмная обводка.
-            c[0] > c[2] + 0.15 && c[1] > c[0] * 0.55 && c[0] > 0.3
-        } else {
-            super::mods::is_steel(c)
-        };
+        // Дерево ствола: тёплый цвет, но не красная шишечка и не тёмная обводка.
+        let hit = if rod { c[0] > c[2] + 0.15 && c[1] > c[0] * 0.55 && c[0] > 0.3 } else { super::mods::is_steel(c) };
         if hit {
             let n = super::mods::recolor(c, base);
             for k in 0..3 {
-                p[k] = (n[k] * 255.0).round() as u8;
+                p[k] = (n[k].min(1.0) * 255.0).round() as u8;
             }
         }
     }
@@ -264,9 +260,18 @@ fn spawn_ui(
         // Картинка по материалу лезвия (у удочки — ствола): панцирь туда не ставится.
         for m in super::mods::Material::BLADES {
             let base = if rod && m.level() > 0 { Some(m.tint().unwrap_or([0.72, 0.76, 0.82])) } else if rod { None } else { m.tint() };
-            if let Some(img) = base.and_then(|b| tinted(&src, rod, b)) {
+            // Свой силуэт у дерева и трёх верхних материалов, остальное — перекрашенная картинка.
+            let shaped = if rod { None } else { icons::tool_art::icon(item, m.level()) };
+            let own = shaped.or_else(|| base.and_then(|b| tinted(&src, rod, b)));
+            if let Some(img) = own {
                 variants.insert((item, m.level()), images.add(img));
             }
+        }
+    }
+    // Хомячок в ведре — своей раскраски.
+    for n in 1..5u8 {
+        if let Some(h) = atlas.by_id.get(&format!("hamster_bucket_{n}")) {
+            variants.insert((Item::HamsterBucket, n), h.clone());
         }
     }
     let icons = ItemIcons(plain, variants);
@@ -430,7 +435,7 @@ fn spawn_ui(
                             ImageNode::new(atlas.by_id.get("anvil_arrow").cloned().unwrap_or_default()),
                         ));
                         slot(sec, skin, &font, super::ANVIL_OUT, true);
-                        crate::anvil::spawn_hint(sec, skin, &ui_fonts);
+                        crate::anvil::spawn_hint(sec, skin, &ui_fonts, &icons);
                     });
                 // Открытый костёр: решётка на 4 куска, шкала дров, подсказка.
                 panel

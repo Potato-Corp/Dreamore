@@ -18,43 +18,43 @@ pub(super) struct Gone {
     size: UVec2,
     image: Handle<Image>,
     bits: Vec<Bit>,
-    /// Сколько ждём снимок окна; 0 — ещё не просили.
-    wait: f32,
 }
 
-/// Снимок окна в миг удаления: пиксели строки берут с него настоящие цвета.
-#[derive(Resource, Default)]
-pub(super) struct RowShot(Option<Image>);
+/// Буквы строки: атлас шрифта, место буквы на экране (физические пиксели), её кусок атласа и цвет.
+struct Letter {
+    atlas: AssetId<Image>,
+    at: Rect,
+    from: Rect,
+    ink: [f32; 3],
+}
 
-/// Дольше этого снимок не ждём, с: рассыплется условными цветами.
-const SHOT_WAIT: f32 = 0.3;
-
-/// Средний цвет снимка (sRGB) в прямоугольнике точек экрана.
-fn average(img: &bevy::image::Image, from: Vec2, size: f32) -> Option<[u8; 4]> {
-    let (w, h) = (img.width(), img.height());
-    let mut sum = Vec3::ZERO;
-    const N: usize = 3;
-    for i in 0..N * N {
-        let p = from + (Vec2::new((i % N) as f32, (i / N) as f32) + 0.5) / N as f32 * size;
-        if p.x < 0.0 || p.y < 0.0 || p.x >= w as f32 || p.y >= h as f32 {
-            return None;
-        }
-        // Окно без пометки sRGB отдаёт те же экранные числа, но под видом линейных: берём как есть.
-        sum += match img.get_color_at(p.x as u32, p.y as u32).ok()? {
-            Color::LinearRgba(c) => Vec3::new(c.red, c.green, c.blue),
-            c => {
-                let c = c.to_srgba();
-                Vec3::new(c.red, c.green, c.blue)
+/// Насколько клетка `from..from + size` закрашена буквами и каким цветом. Раньше цвета брались со снимка
+/// всего окна, но кадр со снимком мигал пустым экраном (правка 2026-12-17).
+fn ink(letters: &[Letter], images: &Assets<Image>, from: Vec2, size: f32) -> Option<([f32; 3], f32)> {
+    let cell = Rect::from_corners(from, from + size);
+    let mut best: Option<([f32; 3], f32)> = None;
+    for l in letters.iter().filter(|l| !l.at.intersect(cell).is_empty()) {
+        let Some(img) = images.get(l.atlas) else { continue };
+        let mut sum = 0.0;
+        const N: usize = 3;
+        for i in 0..N * N {
+            let p = from + (Vec2::new((i % N) as f32, (i / N) as f32) + 0.5) / N as f32 * size;
+            if l.at.contains(p) {
+                let q = l.from.min + (p - l.at.min);
+                sum += img.get_color_at(q.x as u32, q.y as u32).map_or(0.0, |c| c.alpha());
             }
-        };
+        }
+        let k = sum / (N * N) as f32;
+        if best.is_none_or(|b| k > b.1) {
+            best = Some((l.ink, k));
+        }
     }
-    let c = (sum / (N * N) as f32 * 255.0).round();
-    Some([c.x as u8, c.y as u8, c.z as u8, 255])
+    best
 }
 
 impl Gone {
     pub fn new(id: String) -> Self {
-        Self { id, t: 0.0, height: 0.0, last: false, size: UVec2::ZERO, image: default(), bits: Vec::new(), wait: 0.0 }
+        Self { id, t: 0.0, height: 0.0, last: false, size: UVec2::ZERO, image: default(), bits: Vec::new() }
     }
 }
 
@@ -120,10 +120,11 @@ pub(super) fn vanish(
     screen: Res<Screen>,
     mut confirm: ResMut<Confirm>,
     mut dirty: ResMut<MenuDirty>,
-    (mut images, mut shot): (ResMut<Assets<Image>>, ResMut<RowShot>),
+    mut images: ResMut<Assets<Image>>,
     mut rows: Query<(Entity, &WorldRow, &mut Node, &ComputedNode, &UiGlobalTransform)>,
     kids: Query<&Children>,
-    looks: Query<(&ComputedNode, &UiGlobalTransform, Option<&TextColor>, Option<&FxButton>), Without<WorldRow>>,
+    looks: Query<(&ComputedNode, &UiGlobalTransform, Option<&FxButton>), Without<WorldRow>>,
+    texts: Query<(&ComputedNode, &UiGlobalTransform, &TextColor, &bevy::text::TextLayoutInfo)>,
 ) {
     if confirm.1.is_none() {
         return;
@@ -140,19 +141,6 @@ pub(super) fn vanish(
         return;
     };
     if gone.height <= 0.0 {
-        // Сначала снимок окна (строка пока стоит целая), потом разлёт: так буквы, кнопки и фон
-        // рассыпаются своими цветами, а не условными.
-        if gone.wait == 0.0 {
-            shot.0 = None;
-            commands.spawn(bevy::render::view::screenshot::Screenshot::primary_window()).observe(
-                |done: On<bevy::render::view::screenshot::ScreenshotCaptured>, mut shot: ResMut<RowShot>| shot.0 = Some(done.image.clone()),
-            );
-        }
-        gone.wait += time.delta_secs().clamp(1e-3, 0.05);
-        if shot.0.is_none() && gone.wait < SHOT_WAIT {
-            return;
-        }
-        let photo = shot.0.take();
         let px = computed.inverse_scale_factor();
         let whole = computed.size() * px;
         let min = (tf.translation - computed.size() * 0.5) * px;
@@ -160,26 +148,41 @@ pub(super) fn vanish(
         gone.last = count == 1;
         let inner = (whole / CELL).ceil().as_uvec2().max(UVec2::ONE);
         gone.size = inner + PAD * 2;
-        // Цвета: фон строки, поверх кнопки, поверх — буквы (половина пикселей, чтобы читалось как текст).
-        let mut inside: Vec<(Rect, [u8; 4], bool)> = kids
+        // Цвета: фон строки, поверх скруглённые кнопки, поверх — настоящие буквы из атласа шрифта.
+        let buttons: Vec<(Rect, [f32; 3])> = kids
             .iter_descendants(e)
             .filter_map(|k| looks.get(k).ok())
-            .filter_map(|(n, tf, ink, button)| {
-                let r = Rect::from_center_size(tf.translation * px - min, n.size() * px);
-                match (ink, button) {
-                    (_, Some(b)) => Some((r, if matches!(b.look, Look::Chosen(_)) { [214, 52, 52, 240] } else { [66, 78, 186, 240] }, false)),
-                    (Some(c), _) => Some((r, c.0.to_srgba().to_u8_array(), true)),
-                    _ => None,
-                }
+            .filter_map(|(n, tf, b)| Some((Rect::from_center_size(tf.translation * px - min, n.size() * px), if matches!(b?.look, Look::Chosen(_)) { [0.84, 0.20, 0.20] } else { [0.26, 0.31, 0.73] })))
+            .collect();
+        let letters: Vec<Letter> = kids
+            .iter_descendants(e)
+            .filter_map(|k| texts.get(k).ok())
+            .flat_map(|(n, tf, c, info)| {
+                let (corner, c) = (tf.translation - n.size() * 0.5, c.0.to_srgba());
+                info.glyphs.iter().map(move |g| Letter {
+                    atlas: g.atlas_info.texture,
+                    at: Rect::from_center_size(corner + g.position, g.atlas_info.rect.size()),
+                    from: g.atlas_info.rect,
+                    ink: [c.red, c.green, c.blue],
+                })
             })
             .collect();
-        inside.sort_by_key(|i| i.2);
         gone.bits = (0..inner.x * inner.y)
             .map(|i| {
                 let at = UVec2::new(i % inner.x, i / inner.x);
                 let p = (at.as_vec2() + 0.5) * CELL;
-                let seen = photo.as_ref().and_then(|img| average(img, (min + at.as_vec2() * CELL) / px, CELL / px));
-                let color = seen.unwrap_or_else(|| inside.iter().rev().find(|(r, _, letters)| r.contains(p) && (!letters || noise(i, 9) < 0.5)).map_or([10, 14, 52, 150], |c| c.1));
+                let on = buttons.iter().find(|(r, _)| {
+                    // Кнопки — капсулы: углы за скруглением остаются фоном.
+                    let half = r.half_size();
+                    let round = half.min_element();
+                    ((p - r.center()).abs() - (half - round)).max(Vec2::ZERO).length() <= round
+                });
+                let (mut c, mut a) = on.map_or(([0.06, 0.07, 0.22], 0.62), |b| (b.1, 0.94));
+                if let Some((l, k)) = ink(&letters, &images, (min + at.as_vec2() * CELL) / px, CELL / px) {
+                    c = [0, 1, 2].map(|i| c[i] + (l[i] - c[i]) * k);
+                    a += (1.0 - a) * k;
+                }
+                let color = [c[0], c[1], c[2], a].map(|v| (v * 255.0).round() as u8);
                 Bit {
                     at: (at + PAD).as_vec2() + 0.5,
                     speed: Vec2::new(8.0 + 36.0 * noise(i, 1), -16.0 + 26.0 * noise(i, 2)),
@@ -226,17 +229,6 @@ pub(super) fn vanish(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// Цвета берутся со снимка окна как есть, в любом из его форматов.
-    #[test]
-    fn pixels_keep_the_real_colors() {
-        use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat as F};
-        for (f, px) in [(F::Rgba8UnormSrgb, [200u8, 90, 30, 255]), (F::Bgra8UnormSrgb, [30, 90, 200, 255]), (F::Bgra8Unorm, [30, 90, 200, 255])] {
-            let img = Image::new_fill(Extent3d { width: 8, height: 8, depth_or_array_layers: 1 }, TextureDimension::D2, &px, f, default());
-            assert_eq!(average(&img, Vec2::splat(2.0), 3.0), Some([200, 90, 30, 255]), "{f:?}");
-            assert_eq!(average(&img, Vec2::splat(7.0), 3.0), None, "за краем снимка цвета нет");
-        }
-    }
 
     #[test]
     fn world_row_scatters_completely() {

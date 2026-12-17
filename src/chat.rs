@@ -727,6 +727,9 @@ const DEBUG_HELP: &[&str] = &[
     "/pda open|all|reset|test|strange — КПК (all — открыть все записи, test — уведомление, strange — странное сообщение сейчас)",
     "/tour — показать тур по кнопкам инвентаря заново",
     "/larbador open|all|reset|<номер> — таблица Ларбадора (all — открыть все клетки, номер — одну)",
+    "/xp <N> — добавить опыта",
+    "/bucket cloud — серное облако из ведра перед собой",
+    "/farm field|grow|clear — грядки: поле всех стадий, созреть, убрать",
     "/shop place [x z [град]]|open|coins N|boost speed|luck|haste|clear|day N — торговый автомат",
     "/irradiator place [x z]|open|run|throw <id*n>|fill <id*n> <id*n> — Облучатель (place — поставить перед собой)",
     "/map open|close|all|new|zoom <k>|layer <0-3>|round|rotate|stats — карта (проверка)",
@@ -760,7 +763,7 @@ struct Bag<'a> {
 pub struct ChatCommand(pub String);
 
 /// Команды, которые обрабатывают другие модули.
-const FORWARDED: &[&str] = &["anvil", "ring", "turn", "pitch", "pit", "place", "craft", "near", "fish", "fishes", "drop", "carry", "charge", "newworld", "pixel", "drag", "campkit", "mine", "pixelfx", "lift", "nuggets", "chest", "rod", "anim", "hud", "gallery", "inspect", "death", "hurt", "vein", "rockfall", "arrow", "book", "map", "uw", "stack", "torch", "hold", "fire", "off", "stackin", "stackout", "birds", "seabed", "pin", "outcrops", "build", "dunes", "kevin", "effect", "locate", "summon", "fx", "pda", "larbador", "irradiator", "shop", "lookin", "sector", "tour", "record", "event", "critter", "bees", "lan", "join", "leave", "net", "picview", "sky"];
+const FORWARDED: &[&str] = &["anvil", "ring", "turn", "pitch", "pit", "place", "craft", "near", "fish", "fishes", "drop", "carry", "charge", "newworld", "pixel", "drag", "campkit", "mine", "pixelfx", "lift", "nuggets", "chest", "rod", "anim", "hud", "gallery", "inspect", "death", "hurt", "vein", "rockfall", "arrow", "book", "map", "uw", "stack", "torch", "hold", "fire", "off", "stackin", "stackout", "birds", "seabed", "pin", "outcrops", "build", "dunes", "kevin", "effect", "locate", "summon", "fx", "pda", "larbador", "irradiator", "shop", "xp", "farm", "bucket", "lookin", "sector", "tour", "record", "event", "critter", "bees", "lan", "join", "leave", "net", "picview", "sky"];
 
 fn parse(args: &[&str]) -> Option<Vec<f32>> {
     args.iter()

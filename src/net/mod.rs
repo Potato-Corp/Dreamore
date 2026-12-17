@@ -184,6 +184,11 @@ impl Default for Net {
 }
 
 impl Net {
+    /// Играем в чужом мире: правду о мире знает хост.
+    pub fn is_guest(&self) -> bool {
+        matches!(self.link, Link::Guest(_))
+    }
+
     pub fn active(&self) -> bool {
         !matches!(self.link, Link::Off)
     }

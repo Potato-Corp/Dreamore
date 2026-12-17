@@ -819,6 +819,7 @@ fn fly_catch(
         age: 0.0,
     });
     let info = s.info();
+    crate::level::earn(crate::level::FISH[info.rarity as usize]);
     let text = format!("Поймал: {} · {:.2} кг · {}", info.name, mass, info.rarity.name());
     // Ближайшая корзина рядом с игроком забирает улов.
     let basket = baskets

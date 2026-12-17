@@ -29,6 +29,9 @@ pub enum Material {
     SnailShell,
 }
 
+/// Темп взмаха — один для всех инструментов.
+pub const SWING: f32 = 1.1;
+
 pub const BLADE: usize = 0;
 pub const HANDLE: usize = 1;
 pub const HOOK: usize = 0;
@@ -106,7 +109,23 @@ impl Material {
     }
 
     pub fn from_item(item: Item) -> Option<Material> {
-        Self::ALL.into_iter().find(|m| m.item() == item)
+        // Кленовая древесина и чернит — те же дерево и камень (`Item::fits`).
+        Self::ALL.into_iter().find(|m| item.fits(m.item()))
+    }
+
+    /// Где искать (строка окна наковальни).
+    pub fn found_at(self) -> &'static str {
+        match self {
+            Material::Wood => "деревья",
+            Material::Stone => "камни на суше",
+            Material::Iron => "железная руда, шахта с 1 этажа",
+            Material::Gold => "золотая руда, шахта с 4 этажа",
+            Material::Pyrite => "шахта с 4 этажа, подводные туннели",
+            Material::Ruby => "шахта со 2 этажа",
+            Material::Emerald | Material::Tanzanite => "шахта с 4 этажа",
+            Material::Benitoite | Material::Painite => "шахта, этажи 6 и 7",
+            Material::SnailShell => "улитки",
+        }
     }
 
     /// Прилагательное мужского или женского рода.
@@ -178,6 +197,36 @@ pub fn recolor(c: [f32; 3], base: [f32; 3]) -> [f32; 3] {
         let v = (v * k).min(1.0);
         v + (1.0 - v) * w.clamp(0.0, 0.6)
     })
+}
+
+/// Рисунок лезвия двух высших материалов поверх `recolor` (остальные — просто другой цвет): у бенитоита
+/// светлые голубые грани, у пейнита тлеющие прожилки. `p` — клетка модели или пиксель иконки (z = 0).
+/// Каналы больше 1 — настоящее свечение: их подхватывает bloom камеры.
+pub fn top_pattern(level: u8, p: bevy::math::IVec3, c: [f32; 3]) -> Option<[f32; 3]> {
+    let l = (c[0] + c[1] + c[2]) / 3.0;
+    match Material::of(level) {
+        Material::Benitoite => {
+            // Треугольные грани: две встречные диагонали.
+            let (a, b) = ((p.y + p.z + p.x).rem_euclid(7), (p.y - p.z - p.x).rem_euclid(7));
+            if a == 0 || b == 0 {
+                Some([0.95, 1.70, 2.20])
+            } else if a < b {
+                Some([0.14 + l * 0.14, 0.34 + l * 0.30, 0.90 + l * 0.35])
+            } else {
+                None
+            }
+        }
+        Material::Painite => {
+            // Друза рубиновых инструментов, но тёмная, как остывающая лава: светлые грани раскалены (просьба
+            // 2026-12-17: «текстурку рубиновых на пейнитовые, с перекраской»).
+            if l > 0.80 {
+                Some([2.00, 0.50, 0.10])
+            } else {
+                Some([0.10 + l * 0.75, 0.03 + l * 0.17, 0.03 + l * 0.05])
+            }
+        }
+        _ => None,
+    }
 }
 
 /// Сталь: серый холодный пиксель (дерево, кожа, кольца и камни — нет).
@@ -268,13 +317,33 @@ impl Mods {
         self.at(BLADE, [0.75, 0.88, 1.0, 1.15, 1.3, 1.5, 1.75, 2.0, 2.3, 2.7])
     }
 
+    /// Полная сила удара: лезвие и рукоять. Железо с железной рукоятью — как раньше.
+    pub fn power(self) -> f32 {
+        self.damage() * self.grip() / SWING
+    }
+
     /// Шанс лишнего предмета с удара.
     pub fn luck(self) -> f32 {
         self.at(BLADE, [0.0, 0.03, 0.06, 0.12, 0.2, 0.3, 0.4, 0.5, 0.6, 0.72])
     }
 
-    /// Во сколько раз быстрее взмах.
-    pub fn speed(self) -> f32 {
+    /// Особое свойство бенитоита и пейнита: шанс ещё одного предмета сверх удачи.
+    pub fn bounty(self) -> f32 {
+        match Material::of(self.parts[BLADE]) {
+            Material::Benitoite => 0.20,
+            Material::Painite => 0.30,
+            _ => 0.0,
+        }
+    }
+
+    /// Особое свойство пейнита: шанс, что удар не потратит прочность.
+    pub fn spare(self) -> f32 {
+        if Material::of(self.parts[BLADE]) == Material::Painite { 0.25 } else { 0.0 }
+    }
+
+    /// Во сколько раз рукоять усиливает удар (до 2026-12-17 она ускоряла взмах: теперь все бьют в одном темпе,
+    /// а урон в секунду остался прежним).
+    pub fn grip(self) -> f32 {
         self.at(HANDLE, [1.0, 1.05, 1.1, 1.18, 1.27, 1.37, 1.48, 1.6, 1.72, 1.85])
     }
 
@@ -329,10 +398,30 @@ mod tests {
         let of = |n| Mods { parts: [n; 3], name: None };
         for n in 0..9u8 {
             let (a, b) = (of(n), of(n + 1));
-            assert!(b.damage() > a.damage() && b.luck() > a.luck() && b.speed() > a.speed());
+            assert!(b.damage() > a.damage() && b.luck() > a.luck() && b.grip() > a.grip() && b.power() > a.power());
             assert!(b.zone() >= a.zone() && b.wait() <= a.wait() && b.max_kg() >= a.max_kg());
             assert!(b.rod_luck() > a.rod_luck() && b.control() < a.control());
         }
+    }
+
+    #[test]
+    fn only_top_two_blades_have_perks_and_pattern() {
+        let of = |m: Material| Mods { parts: [m.level(), 0, 0], name: None };
+        for m in Material::BLADES {
+            let top = matches!(m, Material::Benitoite | Material::Painite);
+            assert_eq!(of(m).bounty() > 0.0, top, "{m:?}");
+            let drawn = (0..20).any(|i| top_pattern(m.level(), bevy::math::IVec3::new(0, i, 2 * i), [0.7; 3]).is_some());
+            assert_eq!(drawn, top, "{m:?}");
+        }
+        assert!(of(Material::Painite).bounty() > of(Material::Benitoite).bounty());
+        assert!(of(Material::Painite).spare() > 0.0 && of(Material::Benitoite).spare() == 0.0);
+    }
+
+    #[test]
+    fn maple_and_blackstone_work_as_wood_and_stone() {
+        assert_eq!(Material::from_item(Item::MapleWood), Some(Material::Wood));
+        assert_eq!(Material::from_item(Item::Blackstone), Some(Material::Stone));
+        assert_eq!(Material::from_item(Item::Fiber), None);
     }
 
     #[test]
@@ -354,11 +443,11 @@ mod tests {
         assert_eq!(Material::from_item(Item::SnailShell), Some(Material::SnailShell));
         let with = |m: Material| Mods { parts: [0, m.level(), m.level()], name: None };
         let (iron, shell, gold) = (with(Material::Iron), with(Material::SnailShell), with(Material::Gold));
-        assert!(iron.speed() < shell.speed() && shell.speed() < gold.speed());
+        assert!(iron.grip() < shell.grip() && shell.grip() < gold.grip());
         assert!(iron.rod_luck() < shell.rod_luck() && shell.rod_luck() < gold.rod_luck());
         assert!(iron.control() > shell.control() && shell.control() > gold.control());
         // Целые уровни считаются как раньше.
-        assert_eq!(with(Material::Ruby).speed(), 1.37);
+        assert_eq!(with(Material::Ruby).grip(), 1.37);
     }
 
     #[test]

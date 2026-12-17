@@ -564,6 +564,35 @@ impl Mineral {
         ROWS[floor.min(ROWS.len() - 1)][(self.rarity() as usize - 1).min(3)]
     }
 
+    /// Редкие минералы шахты (Update 6.1): этаж (0 — верхний) и минерал каждого выступа. Не рулетка, а список:
+    /// в каждом мире есть всё, что нужно Облучателю и высшим инструментам. Место в списке — номер
+    /// выступа в сохранении (`underground::EXTRA_BASE`), поэтому новое — только в конец.
+    /// Ванадинит и арбузный турмалин ждут своих биомов.
+    pub fn extra_plan() -> Vec<(usize, Mineral)> {
+        use Mineral::*;
+        let mut out = Vec::new();
+        // Обычные: этажи 2–4, по пять на мир.
+        for m in [Galena, RoseQuartz, Fluorite, TigersEye] {
+            out.extend([1, 1, 2, 2, 3].map(|f| (f, m)));
+        }
+        // Необычные: этажи 2–5, по одному на этаж.
+        for m in [Moldavite, Amethyst, Labradorite, Malachite, Stibnite, Azurmalachite, Cinnabar, Kyanite, Orpiment, Realgar, Spodumene] {
+            out.extend([1, 2, 3, 4].map(|f| (f, m)));
+        }
+        // Редкие: этажи 4–7, по два на мир (через этаж).
+        let rare = [Charoite, Torbernite, Scheelite, Aquamarine, Topaz, Ametrine, Bismuth, Crocoite, Rhodochrosite, Dioptase, Uvarovite, Kunzite, RainbowObsidian];
+        for (i, m) in rare.into_iter().enumerate() {
+            out.extend([3 + i % 2, 5 + i % 2].map(|f| (f, m)));
+        }
+        // Эпические и легендарные: два нижних этажа. Бенитоит и пейнит — лезвия высших инструментов.
+        out.extend([(5, Benitoite), (5, Benitoite), (6, Benitoite), (6, Benitoite)]);
+        out.extend([(5, Painite), (6, Painite), (6, Painite)]);
+        for m in [Opal, BlackOpal, Alexandrite] {
+            out.extend([5, 6].map(|f| (f, m)));
+        }
+        out
+    }
+
     /// Минерал по случайному числу 0..1 с учётом `weight` и этажа (0 — верхний).
     pub fn pick_at(roll: f32, floor: usize) -> Mineral {
         let total: f32 = Self::MINE.iter().map(|m| m.weight() * m.depth(floor)).sum();
@@ -604,6 +633,50 @@ mod tests {
         assert_eq!((max_rarity(0), max_rarity(1), max_rarity(2), max_rarity(3)), (2, 3, 3, 4));
         let rare = |floor| (0..1000).filter(|i| Mineral::pick_at(*i as f32 / 1000.0, floor).rarity() == 4).count();
         assert!(rare(3) < rare(4) && rare(4) < rare(5), "{} {} {}", rare(3), rare(4), rare(5));
+    }
+
+    /// Редкие — не выше своих этажей, и каждый минерал, которого нет в других местах, в списке есть.
+    #[test]
+    fn extra_plan_covers_missing_minerals_by_depth() {
+        let plan = Mineral::extra_plan();
+        for (f, m) in &plan {
+            let ok = match m.rarity() {
+                1 => 1..=3,
+                2 => 1..=4,
+                3 => 3..=6,
+                _ => 5..=6,
+            };
+            assert!(ok.contains(f), "{m:?} на этаже {f}");
+            assert!(!Mineral::MINE.contains(m));
+        }
+        let mut found: std::collections::HashSet<Mineral> = plan.iter().map(|p| p.1).collect();
+        found.extend(Mineral::MINE);
+        found.extend([Mineral::Sulfur, Mineral::Peridot, Mineral::Amber]);
+        found.extend(crate::seacave::ores::MINERALS.map(|m| m.0));
+        let missing: Vec<_> = Mineral::ALL.into_iter().filter(|m| !found.contains(m)).collect();
+        assert_eq!(missing, [Mineral::Vanadinite, Mineral::WatermelonTourmaline]);
+        assert!(found.len() >= crate::books::Discovered::irradiator_need(), "Облучатель не открыть: {}", found.len());
+        // Всё для реакций, рецептов и лезвий добывается.
+        let ore = |i: crate::inventory::Item| if let crate::inventory::Item::Ore(m) = i { Some(m) } else { None };
+        for r in crate::irradiator::reactions() {
+            for id in [&r.a.0, &r.b.0] {
+                if let Some(m) = crate::inventory::Item::from_id(id).and_then(ore) {
+                    assert!(found.contains(&m), "реакция просит {m:?}");
+                }
+            }
+        }
+        for r in crate::craft::RECIPES {
+            for n in r.needs {
+                if let crate::craft::Need::Item(i, _) = n
+                    && let Some(m) = ore(*i)
+                {
+                    assert!(found.contains(&m), "рецепт просит {m:?}");
+                }
+            }
+        }
+        for b in crate::inventory::mods::Material::BLADES {
+            assert!(ore(b.item()).is_none_or(|m| found.contains(&m)), "лезвие просит {b:?}");
+        }
     }
 
     #[test]

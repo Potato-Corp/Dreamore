@@ -5,6 +5,7 @@
 
 mod element_smooth;
 mod element_vox;
+pub mod tool_shapes;
 
 use super::geo::{Rgb, mix};
 use super::voxel::Vox;
@@ -96,7 +97,7 @@ pub fn item(item: Item) -> Mesh {
 
 /// Модель с частями с наковальни: лезвие и рукоять цвета своего материала.
 pub fn item_with(item: Item, parts: [u8; 3]) -> Mesh {
-    element_smooth::mesh(item).unwrap_or_else(|| mesh_of(&item_vox(item, parts)))
+    crate::bucket::mesh(item, parts).or_else(|| element_smooth::mesh(item)).unwrap_or_else(|| mesh_of(&item_vox(item, parts)))
 }
 
 /// Меш клеток предмета.
@@ -108,9 +109,11 @@ pub fn mesh_of(m: &Vox) -> Mesh {
 
 /// Клетки модели предмета.
 pub fn item_vox(item: Item, parts: [u8; 3]) -> Vox {
-    use crate::inventory::mods::{BLADE, HANDLE, Material, is_steel, recolor};
+    use crate::inventory::mods::{BLADE, HANDLE, Material, is_steel, recolor, top_pattern};
     let mut m = Vox::default();
     match item {
+        // Дерево и три верхних материала — свой силуэт.
+        _ if item.upgradable() && tool_shapes::build(&mut m, item, parts[BLADE]) => {}
         Item::Pickaxe => pickaxe(&mut m),
         Item::Hammer => hammer(&mut m),
         Item::Axe => axe(&mut m),
@@ -306,6 +309,10 @@ pub fn item_vox(item: Item, parts: [u8; 3]) -> Vox {
             m.block(iv(-1, 6, -1), iv(0, 8, 0), |_| [0.80, 0.95, 0.97]);
             m.block(iv(-1, 9, -1), iv(0, 10, 0), |_| [0.62, 0.42, 0.21]);
         }
+        // Рисуется гладкая модель (`bucket::mesh`), это запас.
+        Item::Bucket | Item::WaterBucket | Item::HamsterBucket | Item::SulfurBucket => {
+            m.capsule(v(0.0, 0.0, 0.0), v(0.0, 6.0, 0.0), 4.0, |_, _| STEEL);
+        }
         Item::Flower(s) => {
             let (petal, heart) = (s.petal(), s.heart());
             m.block(iv(0, 0, 0), iv(0, 7, 0), |_| [0.24, 0.48, 0.16]);
@@ -375,6 +382,17 @@ pub fn item_vox(item: Item, parts: [u8; 3]) -> Vox {
                 m.block(iv(x, -6, -1), iv(x + 1, 12, 0), |p| if p.y % 6 == 0 { WOOD_DARK } else { WOOD });
             }
             m.block(iv(-7, 11, -1), iv(7, 12, 0), |_| WOOD_LIGHT);
+        }
+        // Гладкие модели — в `element_smooth`; клетки нужны анимации еды и обводке.
+        Item::Radish => {
+            m.capsule(v(0.0, 1.4, 0.0), v(0.0, 1.8, 0.0), 2.5, |_, p| if p.y < 0 { [0.96, 0.82, 0.86] } else { [0.90, 0.16, 0.36] });
+            for k in -1..=1 {
+                m.capsule(v(k as f32 * 0.6, 4.5, 0.0), v(k as f32 * 2.0, 8.5, 0.0), 0.7, |_, _| [0.34, 0.62, 0.22]);
+            }
+        }
+        Item::WheatSeeds | Item::RadishSeeds => {
+            let c = if item == Item::WheatSeeds { [0.90, 0.72, 0.36] } else { [0.62, 0.34, 0.24] };
+            m.capsule(v(-1.0, 1.0, 0.0), v(1.0, 1.0, 0.0), 2.0, |_, _| c);
         }
         Item::Wheat => {
             for k in -2..=2 {
@@ -555,7 +573,7 @@ pub fn item_vox(item: Item, parts: [u8; 3]) -> Vox {
     }
     if item.upgradable() {
         if let Some(base) = Material::of(parts[BLADE]).tint() {
-            m.recolor(|_, c| if is_steel(c) { recolor(c, base) } else { c });
+            m.recolor(|p, c| if is_steel(c) { top_pattern(parts[BLADE], p, c).unwrap_or_else(|| recolor(c, base)) } else { c });
         }
         // Рукоять — только место хвата, палка остаётся деревянной.
         if parts[HANDLE] > 0 {
@@ -924,7 +942,7 @@ fn fish(m: &mut Vox, s: crate::fishing::species::Species) {
         m.set(iv(ex + 1, ey, z), [1.0, 1.0, 1.0]);
     }
     // Хвост: раздвоенный веер (у угря короткий).
-    let spread = if info.body == B::Eel { 2.0 } else { 1.1 };
+    let spread = if info.body == B::Eel { 0.45 } else { 1.1 };
     for y in 0..tail {
         let k = ((tail - y) as f32 * spread) as i32 + 1;
         for x in -k..=k {
@@ -959,7 +977,7 @@ fn sea_animal(m: &mut Vox, s: crate::fishing::species::Species) {
                 let up = 1.0 - (k as f32 + 0.5) / 20.0;
                 let (r, a) = ((1.0 - up * up).sqrt(), k as f32 * 2.399_963);
                 let d = v(up, r * a.cos(), r * a.sin());
-                m.capsule(v(4.5, 13.0, 0.0) + d * 4.0, v(4.5, 13.0, 0.0) + d * 11.0, 0.55, |t, _| if t > 0.75 { fin } else { mark });
+                m.capsule(v(4.5, 13.0, 0.0) + d * 4.0, v(4.5, 13.0, 0.0) + d * 11.0, 0.8, |t, _| if t > 0.75 { fin } else { mark });
             }
         }
         B::Star => {
@@ -983,7 +1001,9 @@ fn sea_animal(m: &mut Vox, s: crate::fishing::species::Species) {
             m.block(iv(-1, 0, -4), iv(0, 3, 3), |_| fin);
             for k in 0..5 {
                 for z in [-2, 1] {
-                    m.block(iv(0, 8 + k * 2, z), iv(3, 8 + k * 2, z), |_| fin);
+                    // До самого тела: оно выгнуто дугой, и короткие ножки висели рядом.
+                    let body = arc((8.0 + k as f32 * 2.0 - 3.0) / 18.0).x as i32;
+                    m.block(iv(0, 8 + k * 2, z), iv(body, 8 + k * 2, z), |_| fin);
                 }
             }
             for z in [-2.0, 1.0] {
@@ -1016,7 +1036,8 @@ fn sea_animal(m: &mut Vox, s: crate::fishing::species::Species) {
             for side in [-1.0f32, 1.0] {
                 for k in 0..4 {
                     let y = 8.0 + k as f32 * 2.2;
-                    m.capsule(v(3.0, y, side * 6.0), v(5.0, y + (k as f32 - 1.5) * 1.2, side * 10.0), 0.7, |_, _| fin);
+                    // Начало — под панцирем, иначе крайние ножки висят отдельно.
+                    m.capsule(v(3.5, 10.5 + k as f32 * 1.1, side * 4.0), v(5.0, y + (k as f32 - 1.5) * 1.2, side * 10.0), 0.8, |_, _| fin);
                     m.capsule(v(5.0, y + (k as f32 - 1.5) * 1.2, side * 10.0), v(0.0, y + (k as f32 - 1.5) * 2.0, side * 12.5), 0.6, |_, _| mark);
                 }
                 // Клешни вперёд.

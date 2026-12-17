@@ -26,6 +26,8 @@ pub enum Mode {
     Rename,
     Rod(Option<usize>),
     Tool(Option<usize>),
+    /// Починка материалом лезвия (у удочки — ствола).
+    Repair,
 }
 
 #[derive(Resource, Default)]
@@ -66,6 +68,39 @@ fn level_of(mode: Mode, item: Item) -> Option<u8> {
     }
 }
 
+/// За столько штук материала сломанный предмет чинится целиком.
+const REPAIR_FULL: u16 = 3;
+
+/// Чем чинят предмет; `None` — у него нет прочности.
+pub fn repair_item(st: &Stack) -> Option<Item> {
+    st.max_wear()?;
+    Some(match st.item {
+        // Посох держится на золотом навершии.
+        Item::EarthStaff => Item::GoldIngot,
+        Item::FishingRod => Material::of(st.mods.parts[SHAFT]).item(),
+        _ => Material::of(st.mods.parts[BLADE]).item(),
+    })
+}
+
+fn repair(a: Option<Stack>, b: Option<Stack>) -> Result<(Stack, u32), String> {
+    let Some((mut st, need, max)) = a.and_then(|s| Some((s, repair_item(&s)?, s.max_wear()?))) else {
+        return Err("Положи инструмент в первую ячейку".into());
+    };
+    if st.wear == 0 {
+        return Err("Предмет и так целый".into());
+    }
+    let step = max.div_ceil(REPAIR_FULL);
+    let Some(b) = b else {
+        return Err(format!("Во вторую ячейку: {}, {} шт.", need.name(), st.wear.div_ceil(step)));
+    };
+    if !b.item.fits(need) {
+        return Err(format!("Чинится материалом: {}", need.name()));
+    }
+    let used = u32::from(st.wear.div_ceil(step)).min(b.count);
+    st.wear = st.wear.saturating_sub((u32::from(step) * used).min(u32::from(max)) as u16);
+    Ok((st, used))
+}
+
 /// Что выйдет: готовый предмет и сколько материала уйдёт, или подсказка, чего не хватает.
 pub fn forge(mode: Mode, name: &str, a: Option<Stack>, b: Option<Stack>) -> Result<(Stack, u32), String> {
     let hint = |s: &str| Err(s.to_string());
@@ -85,6 +120,7 @@ pub fn forge(mode: Mode, name: &str, a: Option<Stack>, b: Option<Stack>) -> Resu
             st.mods.name = want;
             return Ok((st, 0));
         }
+        Mode::Repair => return repair(a, b),
         Mode::Rod(p) | Mode::Tool(p) => p,
     };
     let rod = matches!(mode, Mode::Rod(_));
@@ -129,19 +165,91 @@ pub fn forge(mode: Mode, name: &str, a: Option<Stack>, b: Option<Stack>) -> Resu
     Ok((st, need))
 }
 
+/// Следующий материал части: у лезвия — ровно следующая ступень, у остальных — что сильнее стоящего.
+fn next_material(mode: Mode, have: u8) -> Option<Material> {
+    let rank = Material::of(have).rank();
+    Material::BLADES.into_iter().find(|m| {
+        m.rank() > rank
+            && match mode {
+                Mode::Rod(Some(HOOK | SHAFT)) => matches!(m, Material::Iron | Material::Gold),
+                Mode::Rod(Some(_)) => m.rank() >= Material::Iron.rank(),
+                _ => true,
+            }
+    })
+}
+
+/// Что изменится от ковки и чего не хватает: строки под клетками. `own` — сколько такого предмета
+/// у игрока всего (вместе со второй клеткой).
+pub fn details(mode: Mode, a: Option<Stack>, b: Option<Stack>, own: impl Fn(Item) -> u32) -> String {
+    let Some(st) = a else { return String::new() };
+    let fits = match mode {
+        Mode::Repair => repair_item(&st).is_some(),
+        Mode::Tool(Some(_)) => st.item.upgradable(),
+        Mode::Rod(Some(_)) => st.item == Item::FishingRod,
+        _ => false,
+    };
+    if !fits {
+        return String::new();
+    }
+    if mode == Mode::Repair {
+        let (Some(need), Some(max)) = (repair_item(&st), st.max_wear()) else { return String::new() };
+        let left = max - st.wear;
+        let after = repair(a, b).map_or(max, |(s, _)| max - s.wear);
+        let count = st.wear.div_ceil(max.div_ceil(REPAIR_FULL));
+        return if st.wear == 0 { format!("Прочность: {left} / {max}") } else { format!("Прочность: {left} → {after} из {max}\n{}: есть {}, нужно {count}", need.name(), own(need)) };
+    }
+    let (Mode::Tool(Some(part)) | Mode::Rod(Some(part))) = mode else { return String::new() };
+    // Что лежит во второй клетке и годится, иначе следующая ступень.
+    let laid = b.and_then(|b| level_of(mode, b.item)).map(Material::of);
+    let next = forge(mode, "", a, b).ok().and(laid).or_else(|| next_material(mode, st.mods.parts[part]));
+    let Some(next) = next else { return "Лучше уже не бывает".into() };
+    let mut to = st;
+    to.mods.parts[part] = next.level();
+    let pct = |k: f32| ((k - 1.0) * 100.0).round() as i32;
+    let (m, n) = (st.mods, to.mods);
+    let wear = || format!("прочность {} → {}", st.max_wear().unwrap_or(0), to.max_wear().unwrap_or(0));
+    let stats = match mode {
+        Mode::Tool(Some(BLADE)) => {
+            let perk = match next {
+                Material::Benitoite => "\nОсобое: 20% шанс лишней добычи",
+                Material::Painite => "\nОсобое: 30% шанс лишней добычи, 25% ударов не тупят",
+                _ => "",
+            };
+            format!("Удар x{:.2} → x{:.2}, удача {:.0}% → {:.0}%, {}{perk}", m.damage(), n.damage(), m.luck() * 100.0, n.luck() * 100.0, wear())
+        }
+        Mode::Tool(_) => format!("Сила удара +{}% → +{}%", pct(m.grip()), pct(n.grip())),
+        Mode::Rod(Some(HOOK)) => format!("Зелёная зона +{}% → +{}%, клюёт быстрее на {}% → {}%", pct(m.zone()), pct(n.zone()), -pct(m.wait()), -pct(n.wait())),
+        Mode::Rod(Some(SHAFT)) => format!("Рыба до {} → {} кг, {}", m.max_kg(), n.max_kg(), wear()),
+        _ => format!("Удача +{}% → +{}%, контроль +{}% → +{}%", pct(m.rod_luck()), pct(n.rod_luck()), -pct(m.control()), -pct(n.control())),
+    };
+    let item = match (mode, next) {
+        (Mode::Rod(Some(HOOK)), Material::Iron) => Item::IronHook,
+        (Mode::Rod(Some(HOOK)), _) => Item::GoldHook,
+        _ => next.item(),
+    };
+    let (have, need) = (own(item), cost(mode));
+    let place = if have < need { format!("\nГде искать: {}", next.found_at()) } else { String::new() };
+    format!("{stats}\n{}: есть {have}, нужно {need}{place}", item.name())
+}
+
 /// Строки статов для карточки предмета.
 pub fn stats_text(s: &Stack) -> String {
     let m = s.mods;
     let pct = |k: f32| ((k - 1.0) * 100.0).round() as i32;
     let mat = |p: usize| Material::of(m.parts[p]);
     if s.item.upgradable() {
+        let perk = match (m.bounty(), m.spare()) {
+            (0.0, _) => String::new(),
+            (b, 0.0) => format!("\nОсобое: {:.0}% шанс лишней добычи", b * 100.0),
+            (b, s) => format!("\nОсобое: {:.0}% шанс лишней добычи, {:.0}% ударов не тупят", b * 100.0, s * 100.0),
+        };
         format!(
-            "Лезвие: {} (удар x{:.2}, удача {}%)\nРукоять: {} (скорость +{}%)",
+            "Лезвие: {} (удар x{:.2}, удача {}%)\nРукоять: {} (сила +{}%){perk}",
             mat(BLADE).item().name(),
             m.damage(),
             (m.luck() * 100.0).round() as i32,
             mat(HANDLE).item().name(),
-            pct(m.speed()),
+            pct(m.grip()),
         )
     } else if s.item == Item::FishingRod {
         let hook = match m.parts[HOOK] {
@@ -172,6 +280,7 @@ pub enum Button {
     Rename,
     Rod,
     Tool,
+    Repair,
     Enchant,
     Disenchant,
     Hook,
@@ -187,13 +296,14 @@ impl Button {
             Button::Rename => "Переименовать предмет",
             Button::Rod => "Улучшить удочку",
             Button::Tool => "Улучшить инструмент",
+            Button::Repair => "Починить тем же материалом",
             Button::Enchant => "Заклятие: пока закрыто",
             Button::Disenchant => "Снять заклятие: пока закрыто",
             Button::Hook => "Крюк: время ловли, зелёная зона",
             Button::Shaft => "Ствол: прочность, вес рыбы",
             Button::Insert => "Вставки: удача, контроль",
             Button::Blade => "Лезвие: урон, удача (+1 уровень)",
-            Button::Handle => "Рукоять: скорость",
+            Button::Handle => "Рукоять: сила",
         }
     }
 
@@ -203,6 +313,7 @@ impl Button {
             Button::Rename => Mode::Rename,
             Button::Rod => Mode::Rod(None),
             Button::Tool => Mode::Tool(None),
+            Button::Repair => Mode::Repair,
             Button::Hook => Mode::Rod(Some(HOOK)),
             Button::Shaft => Mode::Rod(Some(SHAFT)),
             Button::Insert => Mode::Rod(Some(INSERT)),
@@ -212,7 +323,7 @@ impl Button {
         })
         // Повторный клик по раскрытой кнопке её сворачивает.
         .map(|m| match (self, now) {
-            (Button::Rename, Mode::Rename) | (Button::Rod, Mode::Rod(_)) | (Button::Tool, Mode::Tool(_)) => Mode::Idle,
+            (Button::Rename, Mode::Rename) | (Button::Rod, Mode::Rod(_)) | (Button::Tool, Mode::Tool(_)) | (Button::Repair, Mode::Repair) => Mode::Idle,
             _ => m,
         })
     }
@@ -222,6 +333,7 @@ impl Button {
             Button::Rename => m == Mode::Rename,
             Button::Rod => matches!(m, Mode::Rod(_)),
             Button::Tool => matches!(m, Mode::Tool(_)),
+            Button::Repair => m == Mode::Repair,
             Button::Enchant | Button::Disenchant => false,
             _ => self.mode(Mode::Idle) == Some(m),
         }
@@ -295,7 +407,7 @@ pub(crate) fn spawn_buttons(panel: &mut ChildSpawnerCommands, skin: &Skin, fonts
             ZIndex(3),
         ))
         .with_children(|col| {
-            let rows: [(Button, Handle<Image>, Subs); 5] = [
+            let rows: [(Button, Handle<Image>, Subs); 6] = [
                 (Button::Rename, pic("anvil_pencil"), &[]),
                 (
                     Button::Rod,
@@ -307,6 +419,7 @@ pub(crate) fn spawn_buttons(panel: &mut ChildSpawnerCommands, skin: &Skin, fonts
                     icons.0[&Item::Pickaxe].clone(),
                     &[(Button::Handle, "anvil_handle"), (Button::Blade, "anvil_blade")],
                 ),
+                (Button::Repair, icons.0[&Item::Hammer].clone(), &[]),
                 (Button::Enchant, pic("anvil_book"), &[]),
                 (Button::Disenchant, pic("anvil_nobook"), &[]),
             ];
@@ -348,8 +461,30 @@ pub(crate) fn spawn_buttons(panel: &mut ChildSpawnerCommands, skin: &Skin, fonts
         });
 }
 
-/// Подсказка под клетками.
-pub(crate) fn spawn_hint(p: &mut ChildSpawnerCommands, skin: &Skin, fonts: &crate::style::Fonts) {
+/// Ступень лестницы материалов.
+#[derive(Component)]
+pub(crate) struct Step(Material);
+
+#[derive(Component)]
+pub(crate) struct Ladder;
+
+/// Что изменится и чего не хватает (`details`).
+#[derive(Component)]
+pub(crate) struct Details;
+
+/// Подсказка под клетками, лестница материалов и подробности ковки.
+pub(crate) fn spawn_hint(p: &mut ChildSpawnerCommands, skin: &Skin, fonts: &crate::style::Fonts, icons: &ItemIcons) {
+    p.spawn((Ladder, Node { column_gap: Val::Px(4.0), margin: UiRect::top(Val::Px(8.0)), display: Display::None, ..default() })).with_children(|row| {
+        for m in Material::BLADES {
+            row.spawn((
+                Step(m),
+                Node { width: Val::Px(36.0), height: Val::Px(36.0), border: UiRect::all(Val::Px(2.0)), padding: UiRect::all(Val::Px(2.0)), ..default() },
+                BackgroundColor(Color::srgba(0.05, 0.05, 0.07, 0.75)),
+                BorderColor::all(Color::NONE),
+            ))
+            .with_child((Node { width: Val::Percent(100.0), height: Val::Percent(100.0), ..default() }, ImageNode::new(icons.0[&m.item()].clone())));
+        }
+    });
     p.spawn(Node {
         padding: UiRect::axes(Val::Px(12.0), Val::Px(4.0)),
         margin: UiRect::top(Val::Px(8.0)),
@@ -360,6 +495,14 @@ pub(crate) fn spawn_hint(p: &mut ChildSpawnerCommands, skin: &Skin, fonts: &crat
         b.spawn(plate_img(skin.button.clone()));
         b.spawn((Hint, Text::new(""), fonts.text(16.0), TextColor(Color::WHITE)));
     });
+    p.spawn((
+        Details,
+        Text::new(""),
+        fonts.text(14.0),
+        TextColor(Color::srgb(0.72, 0.92, 1.0)),
+        TextLayout::justify(Justify::Center),
+        Node { margin: UiRect::top(Val::Px(6.0)), max_width: Val::Px(520.0), display: Display::None, ..default() },
+    ));
 }
 
 // ---------- Системы ----------
@@ -370,7 +513,7 @@ impl Plugin for AnvilPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Anvil>()
             .add_systems(PreUpdate, unfocus)
-            .add_systems(Update, (typing, show, give_back, commands_in));
+            .add_systems(Update, (typing, show, show_details, give_back, commands_in));
     }
 }
 
@@ -404,6 +547,17 @@ pub(crate) fn clicks(
     if anvil.named != chest.anvil[0] {
         anvil.named = chest.anvil[0];
         anvil.name = chest.anvil[0].map(|s| s.name().chars().take(NAME_MAX).collect()).unwrap_or_default();
+        // Действие ещё не выбрано: положили инструмент — сразу его лезвие, удочку — её крюк.
+        if anvil.mode == Mode::Idle
+            && let Some(s) = chest.anvil[0]
+        {
+            anvil.mode = match s.item {
+                Item::FishingRod => Mode::Rod(Some(HOOK)),
+                i if i.upgradable() => Mode::Tool(Some(BLADE)),
+                _ if s.wear > 0 => Mode::Repair,
+                _ => Mode::Idle,
+            };
+        }
     }
     if !mouse.just_pressed(MouseButton::Left) {
         return;
@@ -457,6 +611,9 @@ pub(crate) fn clicks(
     }
     if hunger > 0.0 {
         crate::qol::anvil::pay(&mut vitals, hunger);
+    }
+    if let Mode::Tool(Some(p)) | Mode::Rod(Some(p)) = anvil.mode {
+        crate::level::earn(crate::level::forged(Material::of(st.mods.parts[p]).rank()));
     }
     chest.anvil[0] = None;
     if let Some(b) = chest.anvil[1].as_mut() {
@@ -599,6 +756,61 @@ fn show(
     }
 }
 
+/// Лестница материалов (зелёная рамка — пройдено, жёлтая — следующая ступень) и строки `details`.
+#[allow(clippy::type_complexity)]
+fn show_details(
+    (anvil, ui, chest, inv): (Res<Anvil>, Res<InventoryUi>, Res<ChestView>, Res<Inventory>),
+    mut ladder: Query<&mut Node, (With<Ladder>, Without<Details>)>,
+    mut steps: Query<(&Step, &mut BorderColor, &Children)>,
+    mut pics: Query<&mut ImageNode>,
+    mut text: Query<(&mut Text, &mut Node), (With<Details>, Without<Ladder>)>,
+) {
+    if chest.anvil_open.is_none() || !ui.open {
+        return;
+    }
+    let (a, b) = (chest.anvil[0], chest.anvil[1]);
+    let own = |i: Item| inv.slots.iter().chain([&inv.off, &chest.anvil[1]]).flatten().filter(|s| s.item.fits(i)).map(|s| s.count).sum();
+    let want = details(anvil.mode, a, b, own);
+    let show = |on: bool| if on { Display::Flex } else { Display::None };
+    if let Ok((mut t, mut n)) = text.single_mut() {
+        if n.display != show(!want.is_empty()) {
+            n.display = show(!want.is_empty());
+        }
+        if t.0 != want {
+            t.0 = want;
+        }
+    }
+    // Крюк и ствол удочки кончаются на золоте: лестница только у лезвия, рукояти и вставок.
+    let have = match (anvil.mode, a) {
+        (Mode::Tool(Some(p)), Some(s)) if s.item.upgradable() => Some(s.mods.parts[p]),
+        (Mode::Rod(Some(INSERT)), Some(s)) if s.item == Item::FishingRod => Some(s.mods.parts[INSERT]),
+        _ => None,
+    };
+    if let Ok(mut n) = ladder.single_mut()
+        && n.display != show(have.is_some())
+    {
+        n.display = show(have.is_some());
+    }
+    let Some(have) = have else { return };
+    let next = next_material(anvil.mode, have);
+    for (s, mut border, kids) in &mut steps {
+        let done = s.0.rank() <= Material::of(have).rank();
+        let (edge, k) = match () {
+            _ if done => (Color::srgb(0.36, 0.80, 0.40), 1.0),
+            _ if next == Some(s.0) => (Color::srgb(1.0, 0.78, 0.25), 1.0),
+            _ => (Color::srgb(0.22, 0.23, 0.27), 0.35),
+        };
+        border.set_if_neq(BorderColor::all(edge));
+        for c in kids.iter() {
+            if let Ok(mut i) = pics.get_mut(c)
+                && i.color != Color::srgb(k, k, k)
+            {
+                i.color = Color::srgb(k, k, k);
+            }
+        }
+    }
+}
+
 /// Окно закрыто: вещи с наковальни и не влезшее с курсора — в инвентарь, лишнее под ноги.
 fn give_back(
     mut anvil: ResMut<Anvil>,
@@ -673,6 +885,21 @@ fn commands_in(
             chest.anvil[1] = some(Material::Ruby.item(), 5);
             Mode::Tool(Some(BLADE))
         }
+        "top" => {
+            let mut st = Stack::new(Item::Pickaxe, 1);
+            st.mods.parts = [8, 8, 0];
+            st.wear = 900;
+            chest.anvil[0] = Some(st);
+            Mode::Tool(Some(BLADE))
+        }
+        "repair" => {
+            let mut st = Stack::new(Item::Axe, 1);
+            st.mods.parts[BLADE] = 2;
+            st.wear = 300;
+            chest.anvil[0] = Some(st);
+            chest.anvil[1] = some(Item::IronIngot, 2);
+            Mode::Repair
+        }
         _ => Mode::Idle,
     };
     chest.anvil_open = Some(e);
@@ -720,6 +947,49 @@ mod tests {
         t.mods.name = Label::new("Рубака");
         let (r, _) = forge(Mode::Tool(Some(BLADE)), "", Some(t), st(Item::Stone, 3)).unwrap();
         assert_eq!((r.wear, r.mods.parts[HANDLE], r.name().as_str()), (40, 3, "Рубака"));
+    }
+
+    #[test]
+    fn repair_uses_blade_material_and_takes_only_needed() {
+        let mut t = Stack::new(Item::Axe, 1);
+        t.mods.parts[BLADE] = Material::Iron.level();
+        assert!(forge(Mode::Repair, "", Some(t), st(Item::IronIngot, 5)).is_err(), "целый чинить нечего");
+        t.wear = 100;
+        let (r, used) = forge(Mode::Repair, "", Some(t), st(Item::IronIngot, 5)).unwrap();
+        assert_eq!((r.wear, used, r.mods), (0, 1, t.mods));
+        assert!(forge(Mode::Repair, "", Some(t), st(Item::Stone, 5)).is_err());
+        // Почти сломан: одного слитка мало, трёх хватает.
+        t.wear = 399;
+        let (r, used) = forge(Mode::Repair, "", Some(t), st(Item::IronIngot, 1)).unwrap();
+        assert!(used == 1 && r.wear > 200 && r.wear < 399);
+        assert_eq!(forge(Mode::Repair, "", Some(t), st(Item::IronIngot, 9)).map(|(r, n)| (r.wear, n)), Ok((0, 3)));
+        // Чернит — тот же камень; у предмета без прочности чинить нечего.
+        let mut s = Stack::new(Item::Sword, 1);
+        s.mods.parts[BLADE] = Material::Stone.level();
+        s.wear = 10;
+        assert!(forge(Mode::Repair, "", Some(s), st(Item::Blackstone, 1)).is_ok());
+        assert!(forge(Mode::Repair, "", st(Item::Wood, 1), st(Item::Wood, 1)).is_err());
+        // Пейнит: большие числа не переполняются.
+        s.mods.parts[BLADE] = Material::Painite.level();
+        s.wear = s.max_wear().unwrap() - 1;
+        assert_eq!(forge(Mode::Repair, "", Some(s), st(Material::Painite.item(), 3)).map(|(r, _)| r.wear), Ok(0));
+    }
+
+    #[test]
+    fn details_show_next_step_and_what_is_missing() {
+        let m = Mode::Tool(Some(BLADE));
+        let mut t = Stack::new(Item::Pickaxe, 1);
+        t.mods.parts[BLADE] = Material::Pyrite.level();
+        let s = details(m, Some(t), None, |_| 1);
+        assert!(s.contains("Рубин: есть 1, нужно 3") && s.contains("Где искать: шахта со 2 этажа"), "{s}");
+        assert!(!details(m, Some(t), None, |_| 3).contains("Где искать"));
+        t.mods.parts[BLADE] = Material::Painite.level();
+        assert_eq!(details(m, Some(t), None, |_| 0), "Лучше уже не бывает");
+        // Рукоять показывает то, что лежит во второй клетке, а не соседнюю ступень.
+        let s = details(Mode::Tool(Some(HANDLE)), st(Item::Pickaxe, 1), st(Item::GoldIngot, 2), |_| 2);
+        assert!(s.contains("+0% → +18%") && s.contains("Золотой слиток"), "{s}");
+        assert!(details(Mode::Rod(Some(HOOK)), st(Item::FishingRod, 1), None, |_| 0).contains("Железный крюк: есть 0, нужно 1"));
+        assert_eq!(details(m, None, None, |_| 0), "");
     }
 
     #[test]

@@ -153,13 +153,10 @@ fn store_text(name: &str, text: &str) {
     let _ = if text.is_empty() { std::fs::remove_file(path) } else { std::fs::write(path, text) };
 }
 
-/// Мир, который ждёт второго нажатия (корзина стала галочкой), и когда нажали первый раз; удалённый
+/// Мир, который ждёт второго нажатия (корзина стала галочкой; двойной клик тоже удаляет); удалённый
 /// мир, чья строка ещё рассыпается.
 #[derive(Resource, Default)]
-struct Confirm(Option<(String, std::time::Instant)>, Option<Gone>);
-
-/// Галочка удаления не срабатывает раньше: случайный двойной клик по корзине мир не удалит.
-const DELETE_GUARD: std::time::Duration = std::time::Duration::from_millis(400);
+struct Confirm(Option<String>, Option<Gone>);
 
 #[derive(Resource)]
 struct MenuAssets {
@@ -275,7 +272,7 @@ impl Plugin for MenuPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<MenuDirty>()
             .init_resource::<MenuMsg>()
-            .init_resource::<vanish::RowShot>().init_resource::<Confirm>()
+            .init_resource::<Confirm>()
             .init_resource::<Form>()
             .init_resource::<SettingsScroll>()
             .init_resource::<NetUi>()
@@ -549,15 +546,13 @@ fn fire(
             Act::Load(id) => cmd.0 = Some(Command::Load(id.clone())),
             Act::Delete(id) => {
                 match &confirm.0 {
-                    Some((old, at)) if old == id => {
-                        if at.elapsed() >= DELETE_GUARD {
-                            cmd.0 = Some(Command::Delete(id.clone()));
-                            confirm.1 = settings.ui_motion.then(|| Gone::new(id.clone()));
-                            confirm.0 = None;
-                        }
+                    Some(old) if old == id => {
+                        cmd.0 = Some(Command::Delete(id.clone()));
+                        confirm.1 = settings.ui_motion.then(|| Gone::new(id.clone()));
+                        confirm.0 = None;
                     }
                     _ => {
-                        confirm.0 = Some((id.clone(), std::time::Instant::now()));
+                        confirm.0 = Some(id.clone());
                         dirty.0 = true;
                     }
                 }
@@ -1225,7 +1220,7 @@ fn rebuild(
             progress_screen(&mut commands, f, now, icons.as_deref());
         }
         Screen::Remote => remote_screen(&mut commands, f, &net.status, &net_ui, form.focus, &lan),
-        Screen::Worlds => worlds_screen(&mut commands, f, confirm.0.as_ref().map(|c| c.0.as_str()), form.rename.as_ref(), scroll.0),
+        Screen::Worlds => worlds_screen(&mut commands, f, confirm.0.as_deref(), form.rename.as_ref(), scroll.0),
         Screen::Create => create_screen(&mut commands, &assets, &form),
         Screen::Settings => settings_screen(&mut commands, f, &settings, scroll.0, &ui, &net_ui, form.focus, my_skin.0),
         Screen::Pause if net_ui.pause_page => net_page(&mut commands, f, &net.status, &peers, &net_ui, form.focus, &check),
@@ -2440,7 +2435,7 @@ mod sheet {
             .insert_resource(Slot(None))
             .init_resource::<MenuDirty>()
             .init_resource::<MenuMsg>()
-            .init_resource::<vanish::RowShot>().init_resource::<Confirm>()
+            .init_resource::<Confirm>()
             .init_resource::<Form>()
             .init_resource::<SettingsScroll>()
             .init_resource::<crate::net::Net>()
@@ -2539,7 +2534,7 @@ mod sheet {
     #[ignore]
     fn menu_motion() {
         let (mut app, target) = sheet_app();
-        app.init_resource::<vanish::RowShot>().init_resource::<Confirm>().init_resource::<MenuDirty>().add_systems(Update, vanish::vanish);
+        app.init_resource::<Confirm>().init_resource::<MenuDirty>().add_systems(Update, vanish::vanish);
         fn show(app: &mut App, draw: impl Fn(&mut Commands, &MenuAssets)) {
             let old: Vec<Entity> = app.world_mut().query_filtered::<Entity, With<MenuRoot>>().iter(app.world()).collect();
             for e in old {

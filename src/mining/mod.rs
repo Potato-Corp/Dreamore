@@ -9,6 +9,7 @@
 pub mod bedrock;
 pub mod debris;
 pub mod hit_fx;
+pub mod top_hit;
 pub mod marks;
 pub mod terraform;
 
@@ -92,14 +93,15 @@ impl Plugin for MiningPlugin {
             .init_resource::<DebrisAssets>()
             .init_resource::<terraform::Terraform>()
             .add_message::<ChunkBroken>()
-            .add_systems(Startup, (setup, bedrock::setup, terraform::spawn_bar))
+            .add_systems(Startup, (setup, top_hit::setup, bedrock::setup, terraform::spawn_bar))
             .add_systems(
                 Update,
                 (
                     switch_shape.run_if(crate::chat::chat_closed),
                     (aim, crate::craft::station_aim, auto_strike, strike).chain(),
                     debris::update,
-                    hit_fx::on_impact.after(strike),
+                    (hit_fx::on_impact, top_hit::on_impact).after(strike),
+                    (top_hit::warm, top_hit::update),
                     wobble,
                     pulse_cross,
                     marks::cleanup,
@@ -249,12 +251,13 @@ fn strike(
     shape: Res<DigShape>,
     mut bank: ResMut<DigBank>,
     (mut gain, mut cut, mut broken): (MessageWriter<Gain>, MessageWriter<CutGrass>, MessageWriter<ChunkBroken>),
-    (mut changed, mut used, mut mine_dig, mut sea_dig, mut old_dig): (
+    (mut changed, mut used, mut mine_dig, mut sea_dig, mut old_dig, mut till): (
         MessageWriter<GroundChanged>,
         MessageWriter<crate::inventory::ToolUsed>,
         MessageWriter<crate::camp::underground::MineDig>,
         MessageWriter<crate::seacave::SeaDig>,
         MessageWriter<crate::camp::oldmine::OldDig>,
+        MessageWriter<crate::farm::TillHit>,
     ),
 ) {
     let (Ok(cam), Ok(ptf)) = (camera.single(), player.single()) else {
@@ -267,6 +270,12 @@ fn strike(
         if matches!(s.tool, Tool::Rod | Tool::Basket) {
             continue;
         }
+        // Коса на ПКМ вспахивает землю (`farm`), а не косит.
+        if s.tool == Tool::Scythe && crate::farm::take_tilling() {
+            till.write(crate::farm::TillHit { origin: cam.translation(), dir: cam.forward().as_vec3() });
+            landed.write(crate::viewmodel::bridge::StrikeLanded(crate::viewmodel::viewmodel_anim::Material::Dirt));
+            continue;
+        }
         // Молот бьёт как кирка, но в шахте пробивает ход 3×3 (underground::apply_digs).
         let hammer = s.tool == Tool::Hammer;
         let as_pick = crate::hands::Strike { tool: if hammer { Tool::Pickaxe } else { s.tool } };
@@ -276,9 +285,9 @@ fn strike(
         let mut rng = Rng(0x9E37_79B9 ^ (now * 1000.0) as u64 ^ ((origin.x * 77.0) as u64) << 20);
         // Лезвие с наковальни: сила удара и шанс лишнего предмета.
         let mods = inv.held_mods();
-        let power = mods.damage();
+        let power = mods.power();
         let lucky = rng.next() < mods.luck();
-        let extra = u32::from(lucky);
+        let extra = u32::from(lucky) + u32::from(rng.next() < mods.bounty());
         let near: Vec<(Entity, Transform, Body)> = solids
             .iter()
             .filter(|(_, sd, tf, ..)| tf.translation.distance(origin) < REACH + sd.body.reach())
@@ -463,6 +472,7 @@ fn strike(
                                 commands.entity(m.cross).despawn();
                             }
                             fell_palm(&mut commands, &mut debris, &mut materials, &mut rng, &tf, &sd, dir);
+                            crate::level::earn(crate::level::TREE);
                             // Последний удар: у пальмы 4 дерева, у большого клёна больше (по запасу).
                             gain.write(Gain {
                                 item: log_item,
@@ -1001,7 +1011,7 @@ fn near_cmd(
 const MOW_REACH: f32 = 3.6;
 
 /// Где луч взгляда впервые уходит под землю (не дальше `reach`).
-fn ground_point(origin: Vec3, dir: Vec3, reach: f32) -> Option<Vec3> {
+pub(crate) fn ground_point(origin: Vec3, dir: Vec3, reach: f32) -> Option<Vec3> {
     let mut t = 0.2;
     while t <= reach {
         let q = origin + dir * t;

@@ -40,6 +40,8 @@ WANT = {
     "craft": (["hammer on wood", "hammering wood", "hammer nail wood"], 3, 0.1, 4.0, 0.45),
     "lamp_push": (["lantern rattle", "metal lantern swing", "small chain rattle"], 2, 0.2, 4.0, 0.8),
     "snail_squish": (["squish", "slime splat", "wet squelch"], 2, 0.1, 2.0, 0.45),
+    # Правки 2026-12-17: взмах инструмента.
+    "swing": (["swing whoosh", "sword whoosh", "stick whoosh"], 4, 0.1, 1.2, 0.4),
     "trapdoor": (["wooden trapdoor open", "cellar door open", "wooden hatch creak"], 2, 0.3, 4.0, 1.0),
 }
 

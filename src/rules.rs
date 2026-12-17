@@ -347,7 +347,7 @@ const SIP: f32 = 22.0;
 const REACH: f32 = 3.2;
 
 /// Точка воды под взглядом: луч встретил поверхность моря раньше земли.
-fn water_under(cam: &GlobalTransform) -> Option<(Vec3, f32)> {
+pub(crate) fn water_under(cam: &GlobalTransform) -> Option<(Vec3, f32)> {
     let (o, d) = (cam.translation(), cam.forward().as_vec3());
     if o.y < crate::camp::mine::MINE_TOP {
         return None;

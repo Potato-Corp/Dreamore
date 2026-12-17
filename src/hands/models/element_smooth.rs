@@ -23,11 +23,93 @@ pub fn mesh(item: Item) -> Option<Mesh> {
             let shell = crate::critters::snail::shell_geo(a, b, c).build();
             return Some(opaque(fit_shell(shell)));
         }
+        Item::WheatSeeds => g.at(Transform::from_scale(Vec3::splat(VS * 0.62)), |g| seeds(g, [0.90, 0.72, 0.36], Vec3::new(0.45, 0.45, 0.95))),
+        Item::RadishSeeds => g.at(Transform::from_scale(Vec3::splat(VS * 0.62)), |g| seeds(g, [0.62, 0.34, 0.24], Vec3::splat(0.55))),
+        Item::Radish => g.at(Transform::from_scale(Vec3::splat(VS * 0.72)), radish),
+        Item::Wheat => g.at(Transform::from_scale(Vec3::splat(VS * 0.85)), sheaf),
+        Item::Coin => g.at(Transform::from_translation(Vec3::Y * 2.2 * VS).with_rotation(Quat::from_rotation_x(PI * 0.5)).with_scale(Vec3::splat(VS)), coin),
+        Item::Bread => g.at(Transform::from_scale(Vec3::splat(VS)), loaf),
+        Item::Pearl => g.at(Transform::from_scale(Vec3::splat(VS)), |g| {
+            ball(g, Vec3::Y * 2.0, Vec3::splat(2.2), 0.0, 0.0, |d| mix([0.82, 0.76, 0.90], [1.0, 0.98, 1.0], (d.y * 0.5 + 0.5 - d.z * 0.25).clamp(0.0, 1.0)));
+        }),
         Item::Reed => g.at(Transform::from_scale(Vec3::splat(VS * 0.78)), reeds),
         Item::Flower(s) => return Some(opaque(crate::nature::flowers::held_geo(s).build())),
         _ => return None,
     }
     Some(opaque(g.build()))
+}
+
+/// Горсть семян: горка зёрен размером `r`.
+fn seeds(g: &mut Geo, c: Rgb, r: Vec3) {
+    for k in 0..26 {
+        let t = k as f32 / 26.0;
+        let a = k as f32 * 2.4;
+        let d = 3.0 * (1.0 - t).sqrt();
+        let at = Vec3::new(a.cos() * d, 1.0 + 2.0 * t, a.sin() * d);
+        g.at(Transform::from_translation(at).with_rotation(Quat::from_euler(EulerRot::YXZ, a * 1.7, 0.3 * (a * 3.0).sin(), 0.0)), |g| {
+            ball(g, Vec3::ZERO, r, 0.0, k as f32, |_| shade(c, 0.82 + 0.3 * (a * 5.0).sin().abs()));
+        });
+    }
+}
+
+/// Редис: розовый корнеплод с белым хвостиком и ботвой.
+fn radish(g: &mut Geo) {
+    ball(g, Vec3::new(0.0, 1.4, 0.0), Vec3::new(2.5, 2.4, 2.5), 0.03, 1.0, |d| mix([0.96, 0.82, 0.86], [0.90, 0.16, 0.36], ((d.y + 0.75) * 2.0).clamp(0.0, 1.0)));
+    g.tube(Vec3::new(0.0, -0.8, 0.0), Vec3::new(0.2, -3.4, 0.1), 0.5, 0.08, 7, [0.97, 0.92, 0.92], None);
+    for k in 0..5 {
+        let a = k as f32 * 1.26;
+        let out = Vec3::new(a.cos(), 0.0, a.sin());
+        let (mid, top) = (Vec3::Y * 5.4 + out * 0.9, Vec3::Y * 8.0 + out * 2.2);
+        g.tube(Vec3::Y * 3.5, mid, 0.28, 0.2, 5, [0.42, 0.66, 0.28], None);
+        g.at(Transform::from_translation((mid + top) * 0.5).with_rotation(Quat::from_rotation_arc(Vec3::Y, (top - mid).normalize())), |g| {
+            ball(g, Vec3::ZERO, Vec3::new(1.0, 1.9, 0.28), 0.02, k as f32, |_| [0.34, 0.62, 0.22]);
+        });
+    }
+}
+
+/// Сноп пшеницы: стебли веером, колосья из зёрен, посередине перевязка.
+fn sheaf(g: &mut Geo) {
+    let (straw, grain): (Rgb, Rgb) = ([0.80, 0.62, 0.28], [0.95, 0.76, 0.34]);
+    for k in 0..9 {
+        let a = k as f32 * 2.4;
+        let d = if k == 0 { 0.0 } else { 0.35 + 0.08 * k as f32 };
+        let out = Vec3::new(a.cos(), 0.0, a.sin()) * d;
+        let (foot, waist) = (out * 1.5 - Vec3::Y * 3.0, out * 0.7 + Vec3::Y * 2.0);
+        let top = out * 2.6 + Vec3::Y * (8.5 - 0.12 * k as f32);
+        g.tube(foot, waist, 0.24, 0.22, 6, shade(straw, 0.85 + 0.03 * k as f32), Some(straw));
+        g.tube(waist, top, 0.22, 0.16, 6, straw, None);
+        let dir = (top - waist).normalize();
+        let side = dir.cross(Vec3::X).normalize();
+        for q in 0..5 {
+            let up = top + dir * (q as f32 * 0.85);
+            for s in [-1.0f32, 1.0] {
+                let turn = Quat::from_axis_angle(dir, q as f32 * 1.3) * side * s;
+                ball(g, up + turn * 0.34, Vec3::new(0.40, 0.62, 0.40), 0.0, 0.0, |_| shade(grain, 0.88 + 0.05 * q as f32));
+            }
+        }
+        ball(g, top + dir * 4.1, Vec3::new(0.32, 0.7, 0.32), 0.0, 0.0, |_| grain);
+    }
+    ball(g, Vec3::Y * 2.0, Vec3::new(1.25, 0.6, 1.25), 0.03, 2.0, |_| [0.62, 0.42, 0.20]);
+}
+
+/// Монетка: золотой кружок с бортиком и звёздочкой-бугорком (ось — Y, потом встаёт лицом к игроку).
+fn coin(g: &mut Geo) {
+    let (gold, rim): (Rgb, Rgb) = ([0.90, 0.66, 0.20], [1.0, 0.86, 0.42]);
+    g.lathe(Vec3::ZERO, &[(0.0, -0.28), (1.65, -0.28), (1.75, -0.42), (2.1, -0.42), (2.2, -0.28), (2.2, 0.28), (2.1, 0.42), (1.75, 0.42), (1.65, 0.28), (0.0, 0.28)], 24, |k| if (2..=7).contains(&k) { rim } else { gold });
+    for y in [-0.28f32, 0.28] {
+        ball(g, Vec3::Y * y, Vec3::new(0.85, 0.22, 0.85), 0.0, 0.0, |_| rim);
+    }
+}
+
+/// Хлеб: круглобокий батон с тремя светлыми надрезами.
+fn loaf(g: &mut Geo) {
+    ball(g, Vec3::Y * 2.0, Vec3::new(5.0, 2.2, 2.7), 0.03, 3.0, |d| mix([0.62, 0.36, 0.15], [0.86, 0.56, 0.26], (d.y * 0.6 + 0.5).clamp(0.0, 1.0)));
+    for x in [-2.3f32, 0.0, 2.3] {
+        let top = 2.0 + 2.2 * (1.0 - (x / 5.0) * (x / 5.0)).sqrt();
+        g.at(Transform::from_translation(Vec3::new(x, top - 0.12, 0.0)).with_rotation(Quat::from_rotation_y(0.45)), |g| {
+            ball(g, Vec3::ZERO, Vec3::new(0.42, 0.28, 1.5), 0.0, 0.0, |_| [0.97, 0.82, 0.55]);
+        });
+    }
 }
 
 /// Сноп рогоза: пять стеблей веером, у трёх початки, посередине перевязка.
@@ -229,8 +311,12 @@ fn element(g: &mut Geo, n: u8) {
             // Росток-цветок с корешками.
             ball(g, Vec3::Y * 2.3, Vec3::new(1.7, 1.2, 1.7), 0.1, 17.0, |_| [0.62, 0.42, 0.24]);
             g.rope(&[Vec3::Y * 1.2, Vec3::new(-0.8, 0.0, 0.2), Vec3::new(-1.6, -1.4, 0.0)], 0.3, [0.85, 0.75, 0.55]);
+            // Концы корешков закрыты, стебель входит в цветок: раньше цветок висел отдельно.
+            for end in [Vec3::new(-1.6, -1.4, 0.0), Vec3::new(1.6, -1.3, 0.5)] {
+                ball(g, end, Vec3::splat(0.3), 0.0, 0.0, |_| [0.85, 0.75, 0.55]);
+            }
             g.rope(&[Vec3::new(0.3, 1.2, 0.0), Vec3::new(1.0, 0.0, 0.3), Vec3::new(1.6, -1.3, 0.5)], 0.3, [0.85, 0.75, 0.55]);
-            g.tube(Vec3::Y * 3.4, Vec3::Y * 6.8, 0.35, 0.3, 8, [0.30, 0.65, 0.25], None);
+            g.tube(Vec3::Y * 3.2, Vec3::Y * 7.5, 0.35, 0.3, 8, [0.30, 0.65, 0.25], None);
             for i in 0..5 {
                 let a = i as f32 / 5.0 * TAU;
                 let o = Vec3::new(a.cos(), 0.0, a.sin()) * 0.9;
@@ -289,7 +375,7 @@ mod tests {
     fn smooth_items_have_no_nan_and_are_sized() {
         let mut items: Vec<Item> = (1..=26).map(Item::Element).collect();
         items.push(Item::SnailShell);
-        items.push(Item::Reed);
+        items.extend([Item::Wheat, Item::Coin, Item::Bread, Item::Pearl, Item::Reed, Item::WheatSeeds, Item::RadishSeeds, Item::Radish]);
         for it in items {
             let m = mesh(it).expect("гладкая модель");
             let Some(VertexAttributeValues::Float32x3(p)) = m.attribute(Mesh::ATTRIBUTE_POSITION) else { panic!() };

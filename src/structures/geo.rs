@@ -172,6 +172,29 @@ impl Geo {
         }
     }
 
+    /// Поле квадратов `nu`×`nv` вершин: остаются только те, где `keep(i, j)`. `f` — точка, нормаль и цвет вершины.
+    /// Обход — лицом вверх (u вдоль +X, v вдоль +Z).
+    pub fn field(&mut self, nu: usize, nv: usize, keep: impl Fn(usize, usize) -> bool, f: impl Fn(usize, usize) -> (Vec3, Vec3, Rgb)) {
+        let mut at = vec![u32::MAX; nu * nv];
+        for j in 0..nv - 1 {
+            for i in 0..nu - 1 {
+                if !keep(i, j) {
+                    continue;
+                }
+                let [a, b, c, d] = [(i, j), (i + 1, j), (i, j + 1), (i + 1, j + 1)].map(|(i, j)| {
+                    let k = j * nu + i;
+                    if at[k] == u32::MAX {
+                        let (p, n, col) = f(i, j);
+                        at[k] = self.vert(p, n, col, p.xz());
+                    }
+                    at[k]
+                });
+                self.tri(a, d, b);
+                self.tri(a, c, d);
+            }
+        }
+    }
+
     /// Труба от `a` к `b` с радиусами `ra`, `rb`, гладкая; `cap` — закрыть торцы цветом `end`.
     #[allow(clippy::too_many_arguments)]
     pub fn tube(&mut self, a: Vec3, b: Vec3, ra: f32, rb: f32, sides: usize, c: Rgb, end: Option<Rgb>) {

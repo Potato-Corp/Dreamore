@@ -110,11 +110,6 @@ fn entries() -> Vec<Stack> {
                 s.mods.parts = if item == Item::FishingRod { [l, l, l] } else { [l, l, 0] };
                 v.push(s);
             }
-            // И с рукоятью из панциря улитки: лезвие железное (сам панцирь лезвием не бывает).
-            let (iron, shell) = (super::mods::IRON, super::mods::Material::SnailShell.level());
-            let mut s = Stack::new(item, 1);
-            s.mods.parts = if item == Item::FishingRod { [iron, shell, shell] } else { [iron, shell, 0] };
-            v.push(s);
         } else {
             v.push(Stack::new(item, 1));
         }
@@ -500,7 +495,11 @@ mod tests {
     fn every_tool_material_and_every_item_is_in_a_tab() {
         let e = entries();
         let picks = e.iter().filter(|s| s.item == Item::Pickaxe).count();
-        assert_eq!(picks, super::super::mods::Material::BLADES.len() + 1, "все лезвия и рукоять из панциря");
+        assert_eq!(picks, super::super::mods::Material::BLADES.len(), "каждое лезвие один раз");
+        // Одинаковых на вид строк в каталоге нет.
+        for (i, a) in e.iter().enumerate() {
+            assert!(e[i + 1..].iter().all(|b| !(a.item == b.item && a.name() == b.name())), "{} повторяется", a.name());
+        }
         for item in Item::all() {
             assert!(e.iter().any(|s| s.item == item));
             assert!((1..TABS.len()).contains(&tab_of(item)));

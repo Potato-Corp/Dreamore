@@ -27,7 +27,7 @@ mod coral;
 pub mod data;
 mod decor_mesh;
 mod fauna;
-mod flora;
+pub mod flora;
 pub mod interact;
 mod kelp;
 pub mod placement;

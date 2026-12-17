@@ -832,15 +832,44 @@ fn pose_command(mut cmds: MessageReader<crate::chat::ChatCommand>, mut q: Query<
     }
 }
 
+/// Выпустить хомячка этой раскраски (из ведра, `crate::bucket`).
+#[derive(Message, Clone, Copy)]
+pub struct HamsterPut {
+    pub at: Vec3,
+    pub coat: Coat,
+}
+
+fn put(mut commands: Commands, mut msgs: MessageReader<HamsterPut>, mut rng: ResMut<HamRng>, assets: Res<HamsterAssets>) {
+    for m in msgs.read() {
+        spawn_one(&mut commands, &assets, &mut rng.0, m.at, m.coat);
+    }
+}
+
+/// Хомячок выглядывает из ведра (м, хват в нуле): сидит столбиком, лапки на краю.
+pub fn bucket_mesh(coat: Coat) -> Mesh {
+    let k = 1.75;
+    // Лицом к тому, кто держит, и чуть вбок.
+    let base = Transform::from_xyz(0.0, 0.075, 0.0).with_rotation(Quat::from_rotation_y(PI * 0.86)).with_scale(Vec3::splat(k));
+    let part = |g: Geo, tf: Transform| g.build().transformed_by(base * tf);
+    let mut m = part(body_geo(coat), Transform::from_xyz(0.0, 0.020, 0.0).with_rotation(Quat::from_rotation_x(0.9)));
+    let head = Transform::from_xyz(0.0, 0.066, -0.008).with_scale(Vec3::splat(HEAD_SCALE * 0.9));
+    let paws = [-1.0f32, 1.0].map(|s| part(paw_geo(coat), Transform::from_xyz(s * 0.019, 0.036, -0.044).with_rotation(Quat::from_rotation_x(-0.5))));
+    for p in [part(head_geo(coat), head)].iter().chain(&paws) {
+        let _ = m.merge(p);
+    }
+    m
+}
+
 pub struct HamsterPlugin;
 
 impl Plugin for HamsterPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, setup).add_systems(
+        app.add_message::<HamsterPut>().add_systems(Startup, setup).add_systems(
             Update,
             (
                 spawn.run_if(crate::menu::playing).run_if(super::simulate),
                 summon,
+                put,
                 hit,
                 net_spawn,
                 pose_command,
@@ -848,6 +877,13 @@ impl Plugin for HamsterPlugin {
             ),
         );
     }
+}
+
+/// Модели для просмотра (`model_sheet`).
+#[cfg(test)]
+pub fn sheet() -> Vec<(String, Geo)> {
+    let c = Coat::Classic;
+    vec![("хомяк тело".into(), body_geo(c)), ("хомяк голова".into(), head_geo(c)), ("хомяк лапа".into(), paw_geo(c))]
 }
 
 #[cfg(test)]

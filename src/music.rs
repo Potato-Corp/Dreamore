@@ -136,7 +136,7 @@ fn find_track(mut commands: Commands) {
     })));
 }
 
-fn in_menu(screen: Screen, prev: Option<&Prev>) -> bool {
+pub fn in_menu(screen: Screen, prev: Option<&Prev>) -> bool {
     match screen {
         Screen::Main | Screen::Worlds | Screen::Create | Screen::Remote | Screen::Progress => true,
         // Настройки из паузы — мы в игре, музыка меню не нужна.
@@ -249,14 +249,16 @@ fn pause_music(
     assets: Res<AssetServer>,
     mut level: Local<f32>,
     mut music: Query<(Entity, Option<&mut AudioSink>), With<PauseMusic>>,
-    loading: Option<Res<crate::loading::Loading>>,
+    (loading, record): (Option<Res<crate::loading::Loading>>, Option<Res<crate::records::RecordOn>>),
     settings: Res<crate::save::Settings>,
 ) {
     if muted() {
         return;
     }
     // Выход в меню: песня затихает уже под экраном «Сохраняем мир…».
-    let want = in_pause(*screen, prev.as_deref()) && !loading.is_some_and(|l| l.active()) && !crate::sector::ending::playing();
+    let want = in_pause(*screen, prev.as_deref()) && !loading.is_some_and(|l| l.active()) && !crate::sector::ending::playing()
+        // Рядом играет пластинка — она звучит и в меню, своей песни у паузы тогда нет.
+        && !record.is_some_and(|r| r.on);
     let step = time.delta_secs().min(0.1) / FADE_SECS;
     *level = if want { (*level + step).min(1.0) } else { (*level - step).max(0.0) };
     if music.is_empty() && want {
@@ -346,7 +348,7 @@ fn game_music(
     // После смерти (чёрный экран, терминал) музыка затихает.
     let dead = death.is_some_and(|d| !d.alive());
     // Играет пластинка (`records`): трек биома затихает и не начинается новый.
-    let duck = record.is_some_and(|r| r.0) || crate::sector::ending::playing();
+    let duck = record.is_some_and(|r| r.on) || crate::sector::ending::playing();
     let target = match *screen {
         _ if dead => 0.0,
         Screen::Playing => 1.0,

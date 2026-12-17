@@ -9,6 +9,7 @@ mod amber;
 mod atmosphere;
 mod anvil;
 mod books;
+mod bucket;
 mod building;
 mod cabinet;
 mod camera_shake;
@@ -44,6 +45,8 @@ mod nature;
 mod irradiator;
 mod lang;
 mod light_fx;
+mod farm;
+mod level;
 mod shop;
 mod larbador;
 mod pda;
@@ -90,6 +93,8 @@ mod patchworld;
 mod testworld;
 #[cfg(test)]
 mod wiki_export;
+#[cfg(test)]
+mod model_sheet;
 
 use bevy::prelude::*;
 use bevy::window::{PresentMode, WindowResolution};
@@ -217,6 +222,9 @@ fn main() {
         .add_plugins(discord::DiscordPlugin)
         .add_plugins(net::NetPlugin)
         .add_plugins(shop::ShopPlugin)
+        .add_plugins(level::LevelPlugin)
+        .add_plugins(farm::FarmPlugin)
+        .add_plugins(bucket::BucketPlugin)
         .add_plugins(station_view::StationViewPlugin)
         .add_plugins(critters::CrittersPlugin)
         .add_plugins(sector::SectorPlugin)

@@ -593,6 +593,7 @@ fn wear_tools(
     mut inv: ResMut<Inventory>,
     mut notice: ResMut<Notice>,
     rules: Res<crate::rules::Rules>,
+    (time, mut roll): (Res<Time>, Local<u32>),
 ) {
     if rules.creative() {
         strikes.clear();
@@ -611,6 +612,13 @@ fn wear_tools(
         let Some(max) = st.max_wear() else {
             continue;
         };
+        // Пейнит иногда не тупится (`Mods::spare`).
+        if st.item.upgradable() && st.mods.spare() > 0.0 {
+            *roll = (*roll ^ time.elapsed_secs().to_bits()).wrapping_mul(0x9E37_79B1).rotate_left(11).wrapping_add(0x7F4A_7C15);
+            if (*roll >> 8) as f32 / 16_777_216.0 < st.mods.spare() {
+                continue;
+            }
+        }
         st.wear = st.wear.saturating_add(1);
         if st.wear >= max {
             let (name, item) = (st.name(), st.item);

@@ -12,6 +12,7 @@ use crate::fishing::Fishing;
 use crate::fishing::species::Species;
 use crate::icon_atlas::IconAtlas;
 use crate::inventory::skin::{CellLook, Skin, book_cover, paper, paper_cell, sliced};
+use crate::inventory::mods::Material;
 use crate::inventory::ui::{PanelBox, PanelRoot, plate_img};
 use crate::inventory::{Inventory, InventoryUi, Item, ItemIcons, Notice};
 use bevy::platform::collections::HashSet;
@@ -55,9 +56,11 @@ impl Discovered {
         if r.tier > 0 && !crate::craft::STONE_OPEN.load(std::sync::atomic::Ordering::Relaxed) {
             return false;
         }
-        // Торговый автомат и наковальня открываются, когда добыта печь.
-        if matches!(r.out, Item::TradingMachine | Item::Anvil) {
-            return self.0.contains(&Item::Furnace);
+        // Торговый автомат открывается, когда добыта печь, наковальня — с первым железным слитком.
+        match r.out {
+            Item::TradingMachine => return self.0.contains(&Item::Furnace),
+            Item::Anvil => return self.0.contains(&Item::IronIngot) || self.0.contains(&Item::Anvil),
+            _ => {}
         }
         Self::always(r.out)
             || r.needs.iter().all(|n| match n {
@@ -251,6 +254,13 @@ fn discover(
         return;
     }
     let before = seen.fish();
+    crate::level::earn(crate::level::FOUND * new.len() as u32);
+    // Что делать с находкой: материал лезвия — на наковальню (дерево и камень понятны и так).
+    if new.contains(&Item::IronIngot) && !seen.0.contains(&Item::Anvil) {
+        notice.0 = Some("Первое железо! Открыт рецепт наковальни".into());
+    } else if let Some(m) = new.iter().filter_map(|i| Material::from_item(*i)).find(|m| m.rank() >= Material::Iron.rank()) {
+        notice.0 = Some(format!("Материал для наковальни: {}", m.item().name()));
+    }
     seen.0.extend(new);
     // Рецепт Облучателя объявляет КПК (сообщение Освальда, `pda.ron`).
     if before < Species::ALL.len() && seen.fish() == Species::ALL.len() {
@@ -1043,6 +1053,9 @@ mod tests {
         assert!(!open(&d, Item::Furnace), "нужны все материалы");
         d.0.insert(Item::Stone);
         assert!(open(&d, Item::Furnace));
+        assert!(!open(&d, Item::Anvil), "наковальня ждёт железа");
+        d.0.insert(Item::IronIngot);
+        assert!(open(&d, Item::Anvil));
         d.0.insert(Item::Fish(Species::Tuna));
         assert!(open(&d, Item::CookedFish));
     }

@@ -13,6 +13,7 @@ const PER_TIER: f32 = 1.0;
 pub fn cost(mode: Mode, out: &Stack) -> f32 {
     match mode {
         Mode::Rod(Some(p)) | Mode::Tool(Some(p)) => BASE + PER_TIER * crate::inventory::mods::Material::of(out.mods.parts[p]).rank(),
+        Mode::Repair => BASE,
         _ => 0.0,
     }
 }
