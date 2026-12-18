@@ -58,6 +58,8 @@ pub struct Flash {
 #[derive(Resource)]
 pub struct FlashAssets {
     shard: Handle<Mesh>,
+    /// Искры компоста.
+    green: Handle<StandardMaterial>,
     /// Уровень лезвия, звезда, материал осколков и сердцевины.
     kinds: Vec<(u8, Handle<Mesh>, Handle<StandardMaterial>, Handle<StandardMaterial>)>,
 }
@@ -65,7 +67,8 @@ pub struct FlashAssets {
 pub fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mats: ResMut<Assets<StandardMaterial>>) {
     let mut glow = |c: [f32; 3]| mats.add(StandardMaterial { base_color: Color::linear_rgb(c[0], c[1], c[2]), unlit: true, double_sided: true, cull_mode: None, ..default() });
     let kinds = Material::BLADES.into_iter().filter_map(|m| look(m).map(|l| (m.level(), meshes.add(star_mesh(l.rays)), glow(l.color), glow(l.core)))).collect();
-    commands.insert_resource(FlashAssets { shard: meshes.add(shard_mesh()), kinds });
+    let green = glow([0.5, 2.6, 0.35]);
+    commands.insert_resource(FlashAssets { shard: meshes.add(shard_mesh()), green, kinds });
 }
 
 /// Крошки у камеры, слишком мелкие, чтобы их увидеть: видеокарта готовит шейдеры осколков, искр и комьев
@@ -177,6 +180,27 @@ pub fn on_impact(
                 Mesh3d(shard.clone()),
                 MeshMaterial3d(color.clone()),
                 Transform::from_translation(at).looking_to(d, Vec3::Y).with_scale(Vec3::splat(size)),
+                NotShadowCaster,
+            ));
+        }
+    }
+}
+
+/// Компост сработал: зелёные искры поднимаются от земли в точке.
+#[derive(Message, Clone, Copy)]
+pub struct Sparkle(pub Vec3);
+
+pub fn sparkle(mut commands: Commands, mut msgs: MessageReader<Sparkle>, assets: Res<FlashAssets>, time: Res<Time>) {
+    for Sparkle(at) in msgs.read() {
+        let mut rng = Rng(0x51ed_270b ^ (time.elapsed_secs_f64() * 1000.0) as u64 ^ ((at.x * 97.0) as i64 as u64) | 1);
+        for _ in 0..18 {
+            let from = *at + Vec3::new(rng.sym() * 0.35, rng.range(0.0, 0.25), rng.sym() * 0.35);
+            let size = rng.range(0.018, 0.034);
+            commands.spawn((
+                Shard { vel: Vec3::new(rng.sym() * 0.3, rng.range(2.6, 4.0), rng.sym() * 0.3), spin: Vec3::new(0.0, rng.sym() * 8.0, 0.0), age: 0.0, life: rng.range(0.5, 1.0), size },
+                Mesh3d(assets.shard.clone()),
+                MeshMaterial3d(assets.green.clone()),
+                Transform::from_translation(from).with_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)).with_scale(Vec3::splat(size)),
                 NotShadowCaster,
             ));
         }

@@ -48,6 +48,16 @@ impl Stream {
         self.chunks.contains_key(&c)
     }
 
+    /// Чанк загружен или выгружен (для тестов соседей).
+    #[cfg(test)]
+    pub fn mark(&mut self, c: IVec2, on: bool) {
+        if on {
+            self.chunks.insert(c, Vec::new());
+        } else {
+            self.chunks.remove(&c);
+        }
+    }
+
     /// Загруженные чанки (без дальних за стеной).
     pub fn loaded_chunks(&self) -> impl Iterator<Item = IVec2> + '_ {
         self.chunks.keys().copied().filter(|c| in_world(*c))
@@ -143,16 +153,17 @@ pub fn stream_chunks(
 
     let mut ready: Vec<Built> = Vec::new();
     // Под ногами — сразу, в этом кадре (и всё, если это снимок).
-    for &(d, c) in &want {
-        if d < NOW_DIST || now {
-            stream.tasks.remove(&c);
-            ready.push(build(c, cuts.0.get(&c).cloned().unwrap_or_default()));
-        }
+    let near: Vec<(IVec2, Vec<Vec3>)> = want.iter().filter(|(d, _)| *d < NOW_DIST || now).map(|&(_, c)| (c, cuts.0.get(&c).cloned().unwrap_or_default())).collect();
+    for (c, _) in &near {
+        stream.tasks.remove(c);
     }
+    ready.extend(crate::par::map(near, |(c, cuts)| build(c, cuts)));
     // Остальное — в фон.
     let pool = AsyncComputeTaskPool::get();
+    // Окна ещё не видно — потоки фона заняты целиком; в игре кадру оставлено столько же ядер, как раньше.
+    let limit = if crate::window_mode::shown() { MAX_TASKS.min(crate::par::background() + 1) } else { MAX_TASKS };
     for &(d, c) in &want {
-        if stream.tasks.len() >= MAX_TASKS {
+        if stream.tasks.len() >= limit {
             break;
         }
         if d < NOW_DIST || now || stream.tasks.contains_key(&c) {

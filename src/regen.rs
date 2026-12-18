@@ -79,6 +79,7 @@ pub fn regenerate(world: &mut World, seed: u32) {
     crate::level::load(world, 0);
     crate::amber::reset(world);
     crate::farm::reset(world);
+    crate::farm::trees::reset(world);
     crate::structures::reset(world);
     crate::falling_trees::reset(world);
     info!(

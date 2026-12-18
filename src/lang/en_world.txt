@@ -1701,3 +1701,59 @@ E или Esc — закрыть
 = He is cozy in there. RMB on the ground to let him out.
 Ядовитый газ из серной реки. ПКМ — выплеснуть облако: жжёт и мутит всех, кто в нём стоит.
 = Toxic gas from a sulfur river. RMB throws out a cloud that burns and sickens anyone standing in it.
+Саженец пальмы
+= Palm Sapling
+Саженец клёна
+= Maple Sapling
+Компост
+= Compost
+Выкопать
+= Dig up
+Падает со срубленной пальмы. ПКМ по траве или песку — посадить. Вырастет сама; пока молодая, её можно выкопать на E.
+= Drops from a felled palm. RMB on grass or sand to plant it. It grows on its own; while young, dig it up with E.
+Падает со срубленного клёна. ПКМ по траве — посадить. Растёт дольше пальмы; пока молодой, его можно выкопать на E.
+= Drops from a felled maple. RMB on grass to plant it. It grows slower than a palm; while young, dig it up with E.
+ПКМ по посеву или молодому дереву — оно сразу подрастёт. Делается из травы или остатков еды с землёй.
+= RMB on a crop or a young tree makes it grow a little at once. Made of grass or food scraps with dirt.
+
+# --- Update 6.1, этап 6: досыпано по lang_missing ---
+Во вторую ячейку — крюк из слитка или камень выше золота
+= Second slot — a hook from an ingot, or a stone above gold
+Во вторую ячейку — железо, золото или камень выше, 3 шт.
+= Second slot — iron, gold or a higher stone, 3 pcs
+Подмотка +{}% → +{}%, прочность {} → {}
+= Reel +{}% → +{}%, durability {} → {}
+Рыба до {} → {} кг, прочность {} → {}
+= Fish up to {} → {} kg, durability {} → {}
+Лезвие: {} (удар x{}, удача {}%)
+= Blade: {} (hit x{}, luck {}%)
+Рукоять: {} (сила +{}%)
+= Handle: {} (power +{}%)
+Крюк: {} (зона +{}%, клюёт на {}% быстрее)
+= Hook: {} (zone +{}%, bites {}% faster)
+Ствол: {} (до {} кг)
+= Shaft: {} (up to {} kg)
+Ствол: {} (до {} кг, подмотка +{}%)
+= Shaft: {} (up to {} kg, reel +{}%)
+Вставки: {} (удача +{}%, контроль +{}%)
+= Inserts: {} (luck +{}%, control +{}%)
+Тут нечему расти
+= Nothing to grow here
+Слишком близко к другому дереву
+= Too close to another tree
+Тут нет саженца
+= No sapling here
+Тут нет дерева
+= No tree here
+Здесь дереву не место
+= A tree can't grow here
+Бестиарий рыб собран! Мастер-рыболов: удача +10% навсегда · {}
+= Fish bestiary complete! Master Angler: +10% luck forever · {}
+Бестиарий рыб {}%: награда — {}
+= Fish bestiary {}%: reward — {}
+Косит траву широким махом, собирает траву для верёвок и крафта. ПКМ по траве — вспахать грядку: посевам нужны вода и свет, ночью — лампа, факел или костёр рядом. Созревшие посевы срезает сразу.
+= Mows grass in a wide sweep and gathers it for ropes and crafting. RMB on grass: till a plot. Crops need water and light; at night, a lamp, torch or campfire nearby. Cuts ripe crops at once.
+Попадаются в скошенной траве. ПКМ по грядке — посадить. Пшеница растёт и без воды, но медленно, а свет нужен и ей.
+= Found in mown grass. RMB on a farm plot: plant. Wheat grows even without water, but slowly, and it still needs light.
+Попадаются в скошенной траве. ПКМ по грядке — посадить. Редис растёт быстрее всех, но только на влажной земле и при свете.
+= Found in mown grass. RMB on a farm plot: plant. Radish grows the fastest, but only on wet soil and in the light.

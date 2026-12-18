@@ -1,6 +1,9 @@
 //! Сборка игрока из пикселей (Update 5, этап 7): возродился или вошёл в мир — рассыпанные квадратные
 //! пиксели его цветов слетаются снизу вверх в фигуру, она проступает, пиксели тают.
 //!
+//! Пиксели летят на тело в его настоящей позе: вершины каждый кадр проходят тот же скиннинг, что и сетка
+//! (`posed`). Раньше брались вершины позы привязки, и фигура вырастала с разведёнными руками (T-поза).
+//!
 //! По сети ничего нового: каждый видит переход «мёртв → жив» и новый номер игрока сам (`avatar::sync`).
 //! Один меш на сборку, меняется только пока она идёт. Фигуру прячет и показывает `avatar` (`hidden`).
 
@@ -8,6 +11,7 @@ use bevy::asset::RenderAssetUsages;
 use bevy::light::NotShadowCaster;
 use bevy::mesh::{Indices, PrimitiveTopology, VertexAttributeValues};
 use bevy::prelude::*;
+use super::avatar_mesh::{self as shape, JOINTS};
 use std::f32::consts::TAU;
 
 const PIXELS: usize = 150;
@@ -22,6 +26,10 @@ const END: f32 = 1.5;
 /// Пиксель: место на теле, откуда летит, когда стартует, цвет.
 #[derive(Clone, Copy)]
 struct Bit {
+    /// Вершина в позе привязки и её суставы с весами.
+    bind: Vec3,
+    joints: [u16; 4],
+    weights: [f32; 4],
     to: Vec3,
     from: Vec3,
     start: f32,
@@ -31,6 +39,7 @@ struct Bit {
 #[derive(Component)]
 pub struct Rebuild {
     avatar: Entity,
+    joints: [Entity; JOINTS],
     t: f32,
     bits: Vec<Bit>,
 }
@@ -49,7 +58,7 @@ fn hash(i: usize, k: f32) -> f32 {
 }
 
 /// Пиксели по вершинам раскрашенного тела (ступни в нуле).
-fn bits(points: &[[f32; 3]], colors: &[[f32; 4]]) -> Vec<Bit> {
+fn bits(points: &[[f32; 3]], colors: &[[f32; 4]], joints: &[[u16; 4]], weights: &[[f32; 4]]) -> Vec<Bit> {
     if points.is_empty() {
         return Vec::new();
     }
@@ -62,9 +71,22 @@ fn bits(points: &[[f32; 3]], colors: &[[f32; 4]]) -> Vec<Bit> {
             let from = Vec3::new(a.cos() * r, 0.05 + 2.2 * hash(i, 4.0), a.sin() * r);
             // Ступни раньше, голова позже.
             let start = (GATHER - FLY) * (0.75 * to.y / top + 0.25 * hash(i, 5.0)).clamp(0.0, 1.0);
-            Bit { to, from, start, color: colors.get(v).copied().unwrap_or([1.0; 4]) }
+            Bit {
+                bind: to,
+                joints: joints.get(v).copied().unwrap_or_default(),
+                weights: weights.get(v).copied().unwrap_or([1.0, 0.0, 0.0, 0.0]),
+                to,
+                from,
+                start,
+                color: colors.get(v).copied().unwrap_or([1.0; 4]),
+            }
         })
         .collect()
+}
+
+/// Место вершины на теле в позе `pose` (матрицы суставов в осях фигуры × обратные позы привязки).
+fn posed(b: &Bit, pose: &[Mat4; JOINTS]) -> Vec3 {
+    b.joints.iter().zip(b.weights).fold(Vec3::ZERO, |p, (j, w)| p + pose[(*j as usize).min(JOINTS - 1)].transform_point3(b.bind) * w)
 }
 
 /// Где пиксель в момент `t` и его размер 0..1.
@@ -108,17 +130,20 @@ fn mesh(bits: &[Bit], t: f32) -> Mesh {
 }
 
 /// Начать сборку фигуры `avatar` с телом `body`.
-pub fn start(commands: &mut Commands, meshes: &mut Assets<Mesh>, mat: &Handle<StandardMaterial>, avatar: Entity, body: &Handle<Mesh>) {
+pub fn start(commands: &mut Commands, meshes: &mut Assets<Mesh>, mat: &Handle<StandardMaterial>, (avatar, joints): (Entity, [Entity; JOINTS]), body: &Handle<Mesh>) {
     let Some(m) = meshes.get(body) else {
         return;
     };
     let (Some(VertexAttributeValues::Float32x3(p)), Some(VertexAttributeValues::Float32x4(c))) = (m.attribute(Mesh::ATTRIBUTE_POSITION), m.attribute(Mesh::ATTRIBUTE_COLOR)) else {
         return;
     };
-    let bits = bits(p, c);
+    let (Some(VertexAttributeValues::Uint16x4(j)), Some(VertexAttributeValues::Float32x4(w))) = (m.attribute(Mesh::ATTRIBUTE_JOINT_INDEX), m.attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT)) else {
+        return;
+    };
+    let bits = bits(p, c, j, w);
     let first = meshes.add(mesh(&bits, 0.0));
     commands.spawn((
-        Rebuild { avatar, t: 0.0, bits },
+        Rebuild { avatar, joints, t: 0.0, bits },
         Mesh3d(first),
         MeshMaterial3d(mat.clone()),
         // Меш меняется каждый кадр, а рамка у него была бы от первого.
@@ -135,12 +160,14 @@ pub fn play(
     time: Res<Time<Real>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut q: Query<(Entity, &mut Rebuild, &Mesh3d, &mut Transform)>,
-    bodies: Query<&Transform, Without<Rebuild>>,
+    bodies: Query<(&Transform, &GlobalTransform), Without<Rebuild>>,
+    nodes: Query<&GlobalTransform>,
+    mut unbind: Local<Option<[Mat4; JOINTS]>>,
 ) {
     for (e, mut r, m, mut tf) in &mut q {
         r.t += time.delta_secs().min(0.1);
         // Игрок ушёл или фигура пересоздана.
-        let Ok(body) = bodies.get(r.avatar) else {
+        let Ok((body, root)) = bodies.get(r.avatar) else {
             commands.entity(e).despawn();
             continue;
         };
@@ -149,6 +176,18 @@ pub fn play(
             continue;
         }
         *tf = Transform::from_translation(body.translation).with_rotation(body.rotation);
+        let unbind = unbind.get_or_insert_with(|| shape::binds().map(|b| b.inverse()));
+        if let Ok(now) = nodes.get_many(r.joints) {
+            let inv = root.to_matrix().inverse();
+            let pose: [Mat4; JOINTS] = std::array::from_fn(|i| inv * now[i].to_matrix() * unbind[i]);
+            for b in &mut r.bits {
+                let p = posed(b, &pose);
+                // Первый кадр новой фигуры: суставы ещё не расставлены.
+                if p.is_finite() {
+                    b.to = p;
+                }
+            }
+        }
         if let Some(mut slot) = meshes.get_mut(&m.0) {
             *slot = mesh(&r.bits, r.t);
         }
@@ -159,10 +198,25 @@ pub fn play(
 mod tests {
     use super::*;
 
+    /// Опущенная рука: пиксели кисти — у кисти, а не там, где она в позе привязки.
+    #[test]
+    fn pixels_follow_the_pose() {
+        let bind = shape::binds();
+        let mesh = shape::build();
+        let elbow = shape::ELBOWS[1];
+        let bits = bits(&mesh.positions, &vec![[1.0; 4]; mesh.positions.len()], &mesh.joints, &mesh.weights);
+        let rest = std::array::from_fn(|_| Mat4::IDENTITY);
+        assert!(bits.iter().all(|b| posed(b, &rest).distance(b.bind) < 1e-3));
+        // Предплечье поднято на полметра: за ним идут только его вершины.
+        let up: [Mat4; JOINTS] = std::array::from_fn(|i| if i == elbow { bind[i] * bind[i].inverse() * Mat4::from_translation(Vec3::Y * 0.5) } else { Mat4::IDENTITY });
+        let moved = bits.iter().filter(|b| posed(b, &up).y > b.bind.y + 0.3).count();
+        assert!(moved > 0 && moved < bits.len() / 3, "{moved}");
+    }
+
     #[test]
     fn pixels_gather_on_the_body_before_it_shows() {
         let body: Vec<[f32; 3]> = (0..400).map(|i| [0.2 * hash(i, 9.0), 1.8 * i as f32 / 400.0, 0.1]).collect();
-        let b = bits(&body, &vec![[1.0, 0.0, 0.0, 1.0]; 400]);
+        let b = bits(&body, &vec![[1.0, 0.0, 0.0, 1.0]; 400], &[], &[]);
         assert_eq!(b.len(), PIXELS);
         for bit in &b {
             assert!(at(bit, 0.0).0.distance(bit.to) > 0.2, "сначала рассыпаны");

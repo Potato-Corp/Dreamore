@@ -27,6 +27,12 @@ fn board(g: &mut Geo, c: Vec3, half: Vec3, col: Rgb) {
     g.rbox_ex(c, half, r, move |_, n| shade(col, 0.86 + 0.14 * n.y.max(0.0)), 0.0, None);
 }
 
+/// Доска настила: встык с соседними по осям, где в `seam` единица (`craft::smooth::SEAM`).
+fn deck(g: &mut Geo, c: Vec3, half: Vec3, seam: Vec3, col: Rgb) {
+    use crate::craft::smooth::{SEAM, SEAM_R};
+    g.rbox_ex(c, half + seam * SEAM, SEAM_R, move |_, n| shade(col, 0.86 + 0.14 * n.y.max(0.0)), 0.0, None);
+}
+
 /// Кривоватое бревно-ствол из нескольких отрезков: от `a` к `b`, радиус от `ra` к `rb`.
 #[allow(clippy::too_many_arguments)]
 fn crooked(g: &mut Geo, a: Vec3, b: Vec3, ra: f32, rb: f32, wobble: f32, d: &mut Dice, col: Rgb) {
@@ -394,7 +400,7 @@ pub fn hatch() -> Mesh {
     let bw = 1.25 / 3.0;
     for k in 0..3 {
         let x = -0.625 + (k as f32 + 0.5) * bw;
-        board(&mut g, Vec3::new(x, 0.06, -0.0625), Vec3::new(bw * 0.5 - 0.008, 0.055, 1.25), if k == 1 { shade(PLANK, 0.9) } else { PLANK });
+        deck(&mut g, Vec3::new(x, 0.06, -0.0625), Vec3::new(bw * 0.5, 0.055, 1.25), Vec3::X, if k == 1 { shade(PLANK, 0.9) } else { PLANK });
     }
     for z in [-0.9375, 0.9375] {
         g.rbox_ex(Vec3::new(0.0, 0.122, z), Vec3::new(0.63, 0.012, 0.055), 0.008, |_, _| IRON, 0.0, None);
@@ -415,7 +421,7 @@ pub fn collar(inner: f32, outer: f32) -> Mesh {
         for k in 0..n {
             let a = z0 + (z1 - z0) * k as f32 / n as f32;
             let b = z0 + (z1 - z0) * (k + 1) as f32 / n as f32;
-            board(&mut g, Vec3::new(0.0, y, (a + b) * 0.5), Vec3::new(o, 0.055, (b - a) * 0.5 - 0.006), shade(PLANK, 0.85 + 0.2 * d.next()));
+            deck(&mut g, Vec3::new(0.0, y, (a + b) * 0.5), Vec3::new(o, 0.055, (b - a) * 0.5), Vec3::Z, shade(PLANK, 0.85 + 0.2 * d.next()));
         }
     }
     for (x0, x1) in [(-o, -i), (i, o)] {
@@ -423,7 +429,7 @@ pub fn collar(inner: f32, outer: f32) -> Mesh {
         for k in 0..n {
             let a = x0 + (x1 - x0) * k as f32 / n as f32;
             let b = x0 + (x1 - x0) * (k + 1) as f32 / n as f32;
-            board(&mut g, Vec3::new((a + b) * 0.5, y, 0.0), Vec3::new((b - a) * 0.5 - 0.006, 0.055, i), shade(PLANK, 0.85 + 0.2 * d.next()));
+            deck(&mut g, Vec3::new((a + b) * 0.5, y, 0.0), Vec3::new((b - a) * 0.5, 0.055, i), Vec3::X, shade(PLANK, 0.85 + 0.2 * d.next()));
         }
     }
     // Бортик: сзади (−Z) и по бокам; спереди (+Z) только на углах — вход в клетку.

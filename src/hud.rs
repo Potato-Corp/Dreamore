@@ -236,18 +236,27 @@ fn fan(cfg: &HudConfig, hardcore: bool) -> Vec<GaugeKind> {
     cfg.fan.iter().filter_map(|id| kind_of(id)).filter(|k| hardcore || !matches!(k, GaugeKind::Thirst | GaugeKind::Stamina)).collect()
 }
 
+/// Сторона шкалы здоровья на экране, точки (вокруг неё кольцо опыта, `level`).
+pub fn health_side(cfg: &HudConfig) -> f32 {
+    gauge_size(cfg, GaugeKind::Health).0
+}
+
+/// Угол `i`-й шкалы веера стороной `small`.
+fn fan_at(cfg: &HudConfig, i: usize, small: f32) -> (f32, f32) {
+    let (big, _) = gauge_size(cfg, GaugeKind::Health);
+    let r = big * 0.5 + small * 0.5 + cfg.gap;
+    let a = (cfg.fan_start + cfg.fan_step * i as f32).to_radians();
+    let c = big * 0.5;
+    (c + r * a.cos() - small * 0.5, c - r * a.sin() - small * 0.5)
+}
+
 /// Где шкала: левый верхний угол относительно угла здоровья (точки). `None` — не показывать.
 fn place(cfg: &HudConfig, kind: GaugeKind, hardcore: bool) -> Option<(f32, f32)> {
     if kind == GaugeKind::Health {
         return Some((0.0, 0.0));
     }
     let i = fan(cfg, hardcore).iter().position(|k| *k == kind)?;
-    let (big, _) = gauge_size(cfg, GaugeKind::Health);
-    let (small, _) = gauge_size(cfg, kind);
-    let r = big * 0.5 + small * 0.5 + cfg.gap;
-    let a = (cfg.fan_start + cfg.fan_step * i as f32).to_radians();
-    let c = big * 0.5;
-    Some((c + r * a.cos() - small * 0.5, c - r * a.sin() - small * 0.5))
+    Some(fan_at(cfg, i, gauge_size(cfg, kind).0))
 }
 
 fn spawn(mut commands: Commands, cfg: Option<Res<HudConfig>>, atlas: Res<crate::icon_atlas::IconAtlas>, mut images: ResMut<Assets<Image>>, fonts: Res<crate::style::Fonts>) {

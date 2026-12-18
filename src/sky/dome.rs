@@ -78,12 +78,31 @@ pub fn spawn(
     commands.insert_resource(SkyDome { mesh: handle, dirs });
 }
 
-pub fn recolor(state: Res<SkyState>, dome: Res<SkyDome>, mut meshes: ResMut<Assets<Mesh>>) {
+/// От чего зависит цвет неба: горизонт, зенит, солнце, сила свечения.
+type Paint = [f32; 10];
+
+/// Меньшей разницы на небе не видно (шаг цвета экрана — 0,004).
+const PAINT_STEP: f32 = 0.0015;
+
+/// Небо стало другим настолько, что это видно. Меш трогать каждый кадр нельзя: любая правка меша
+/// заставляет Bevy в этом кадре заново обойти все объекты мира (рамки, шейдеры каждого материала) —
+/// так было до 2026-12-17 и стоило заметной доли кадра.
+fn repaint(old: Option<&Paint>, new: &Paint) -> bool {
+    old.is_none_or(|o| o.iter().zip(new).any(|(a, b)| (a - b).abs() > PAINT_STEP))
+}
+
+pub fn recolor(state: Res<SkyState>, dome: Res<SkyDome>, mut meshes: ResMut<Assets<Mesh>>, mut last: Local<Option<Paint>>) {
+    // Свечение вокруг солнца: сильное на закате, слабое днём.
+    let glow_strength = state.sunset * 0.8 + state.day * 0.35 * (1.0 - 0.7 * state.overcast);
+    let ([a, b, c], [d, e, f], s) = (state.horizon, state.top, state.sun_dir);
+    let paint = [a, b, c, d, e, f, s.x, s.y, s.z, glow_strength];
+    if !repaint(last.as_ref(), &paint) {
+        return;
+    }
     let Some(mut mesh) = meshes.get_mut(&dome.mesh) else {
         return;
     };
-    // Свечение вокруг солнца: сильное на закате, слабое днём.
-    let glow_strength = state.sunset * 0.8 + state.day * 0.35 * (1.0 - 0.7 * state.overcast);
+    *last = Some(paint);
     let glow_color = [1.0, 0.86, 0.62];
     let colors: Vec<[f32; 4]> = dome
         .dirs
@@ -112,5 +131,22 @@ pub fn follow_camera(
     let pos = cam.translation();
     for mut tf in &mut sky {
         tf.translation = pos;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn still_sky_is_not_repainted() {
+        let p: Paint = [0.5; 10];
+        assert!(repaint(None, &p));
+        assert!(!repaint(Some(&p), &p));
+        let mut q = p;
+        q[3] += PAINT_STEP * 0.5;
+        assert!(!repaint(Some(&p), &q), "мелочь не считается");
+        q[3] += PAINT_STEP;
+        assert!(repaint(Some(&p), &q), "медленная смена накапливается от прошлой покраски");
     }
 }

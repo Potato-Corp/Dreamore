@@ -13,7 +13,6 @@ use crate::hands::voxel::Vox;
 use crate::inventory::Item;
 use crate::inventory::mods::Material;
 use bevy::prelude::*;
-use std::f32::consts::TAU;
 
 /// Кусок головы: многоугольник, полутолщина в клетках, тон. Следующий кусок ложится поверх.
 #[derive(Clone)]

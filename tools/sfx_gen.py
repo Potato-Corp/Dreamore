@@ -185,7 +185,25 @@ def splash(r, big=True):
     return mix(*parts, at=at)
 
 
+def level_ten(r):
+    """Каждый десятый уровень: четыре колокольчика вверх и светлый аккорд с искрами. Мелодия своя."""
+    def bell(f, sec, decay):
+        return mix(gain(tone(sec, f, decay=decay), 1.0), gain(tone(sec, f * 2.0, decay=decay * 0.6), 0.35), gain(tone(sec, f * 3.01, decay=decay * 0.3), 0.16))
+
+    notes = [523.25, 659.26, 783.99, 987.77]
+    parts = [gain(bell(f, 0.6, 0.16), 0.6) for f in notes]
+    at = [0.11 * i for i in range(len(notes))]
+    for f, k in ((523.25, 0.5), (783.99, 0.5), (1046.5, 0.7), (1318.5, 0.45)):
+        parts.append(gain(bell(f, 1.5, 0.42), k))
+        at.append(0.46)
+    for i in range(7):
+        parts.append(gain(tone(0.25, r.choice([2093.0, 2637.0, 3136.0]), decay=0.05), 0.10))
+        at.append(0.55 + 0.11 * i)
+    return mix(*parts, at=at)
+
+
 SOUNDS = {
+    "level_ten": (level_ten, 1),
     "jump": (jump, 3),
     "land": (land, 3),
     "pick_rock": (pick_rock, 4),

@@ -57,12 +57,13 @@ fn level_of(mode: Mode, item: Item) -> Option<u8> {
     match mode {
         Mode::Tool(Some(BLADE)) => m().filter(|m| m.blade_ok()).map(Material::level),
         Mode::Tool(Some(_)) => m().map(Material::level),
+        // Железный и золотой крюк делаются из слитка, выше золота крюк — сам камень (Update 6.1, этап 5).
         Mode::Rod(Some(HOOK)) => match item {
             Item::IronHook => Some(Material::Iron.level()),
             Item::GoldHook => Some(Material::Gold.level()),
-            _ => None,
+            _ => m().filter(|m| above_gold(*m)).map(Material::level),
         },
-        Mode::Rod(Some(SHAFT)) => m().filter(|m| matches!(m, Material::Wood | Material::Iron | Material::Gold)).map(Material::level),
+        Mode::Rod(Some(SHAFT)) => m().filter(|m| matches!(m, Material::Wood | Material::Iron | Material::Gold) || above_gold(*m)).map(Material::level),
         Mode::Rod(Some(_)) => m().filter(|m| m.rank() >= Material::Iron.rank()).map(Material::level),
         _ => None,
     }
@@ -140,8 +141,8 @@ pub fn forge(mode: Mode, name: &str, a: Option<Stack>, b: Option<Stack>) -> Resu
     let next = Material::of(have + 1);
     let Some(b) = b else {
         return match (rod, part) {
-            (true, HOOK) => hint("Во вторую ячейку — крюк (делается из слитка)"),
-            (true, SHAFT) => hint("Во вторую ячейку — железо или золото, 3 шт."),
+            (true, HOOK) => hint("Во вторую ячейку — крюк из слитка или камень выше золота"),
+            (true, SHAFT) => hint("Во вторую ячейку — железо, золото или камень выше, 3 шт."),
             (true, _) => hint("Во вторую ячейку — слиток, камень или панцирь улитки, 2 шт."),
             _ if blade => Err(format!("Во вторую ячейку: {}, 3 шт.", next.item().name())),
             _ => hint("Во вторую ячейку — материал, 2 шт."),
@@ -165,13 +166,18 @@ pub fn forge(mode: Mode, name: &str, a: Option<Stack>, b: Option<Stack>) -> Resu
     Ok((st, need))
 }
 
+/// Камни выше золота (пирит … пейнит): годятся на крюк и ствол удочки.
+fn above_gold(m: Material) -> bool {
+    m.blade_ok() && m.rank() > Material::Gold.rank()
+}
+
 /// Следующий материал части: у лезвия — ровно следующая ступень, у остальных — что сильнее стоящего.
 fn next_material(mode: Mode, have: u8) -> Option<Material> {
     let rank = Material::of(have).rank();
     Material::BLADES.into_iter().find(|m| {
         m.rank() > rank
             && match mode {
-                Mode::Rod(Some(HOOK | SHAFT)) => matches!(m, Material::Iron | Material::Gold),
+                Mode::Rod(Some(HOOK | SHAFT)) => matches!(m, Material::Iron | Material::Gold) || above_gold(*m),
                 Mode::Rod(Some(_)) => m.rank() >= Material::Iron.rank(),
                 _ => true,
             }
@@ -219,12 +225,13 @@ pub fn details(mode: Mode, a: Option<Stack>, b: Option<Stack>, own: impl Fn(Item
         }
         Mode::Tool(_) => format!("Сила удара +{}% → +{}%", pct(m.grip()), pct(n.grip())),
         Mode::Rod(Some(HOOK)) => format!("Зелёная зона +{}% → +{}%, клюёт быстрее на {}% → {}%", pct(m.zone()), pct(n.zone()), -pct(m.wait()), -pct(n.wait())),
+        Mode::Rod(Some(SHAFT)) if n.reel() > m.reel() => format!("Подмотка +{}% → +{}%, {}", pct(m.reel()), pct(n.reel()), wear()),
         Mode::Rod(Some(SHAFT)) => format!("Рыба до {} → {} кг, {}", m.max_kg(), n.max_kg(), wear()),
         _ => format!("Удача +{}% → +{}%, контроль +{}% → +{}%", pct(m.rod_luck()), pct(n.rod_luck()), -pct(m.control()), -pct(n.control())),
     };
     let item = match (mode, next) {
         (Mode::Rod(Some(HOOK)), Material::Iron) => Item::IronHook,
-        (Mode::Rod(Some(HOOK)), _) => Item::GoldHook,
+        (Mode::Rod(Some(HOOK)), Material::Gold) => Item::GoldHook,
         _ => next.item(),
     };
     let (have, need) = (own(item), cost(mode));
@@ -252,14 +259,16 @@ pub fn stats_text(s: &Stack) -> String {
             pct(m.grip()),
         )
     } else if s.item == Item::FishingRod {
-        let hook = match m.parts[HOOK] {
-            0 => "простой",
-            2 => "железный",
-            _ => "золотой",
+        let hook = match mat(HOOK) {
+            Material::Wood => "простой",
+            Material::Iron => "железный",
+            Material::Gold => "золотой",
+            other => other.item().name(),
         };
+        let reel = if m.reel() > 1.0 { format!(", подмотка +{}%", pct(m.reel())) } else { String::new() };
         let insert = if m.parts[INSERT] == 0 { "нет" } else { mat(INSERT).item().name() };
         format!(
-            "Крюк: {hook} (зона +{}%, клюёт на {}% быстрее)\nСтвол: {} (до {} кг)\nВставки: {insert} (удача +{}%, контроль +{}%)",
+            "Крюк: {hook} (зона +{}%, клюёт на {}% быстрее)\nСтвол: {} (до {} кг{reel})\nВставки: {insert} (удача +{}%, контроль +{}%)",
             pct(m.zone()),
             -pct(m.wait()),
             mat(SHAFT).item().name(),
@@ -780,10 +789,10 @@ fn show_details(
             t.0 = want;
         }
     }
-    // Крюк и ствол удочки кончаются на золоте: лестница только у лезвия, рукояти и вставок.
+    // С Update 6.1 (этап 5) крюк и ствол тоже идут выше золота: лестница у всех частей.
     let have = match (anvil.mode, a) {
         (Mode::Tool(Some(p)), Some(s)) if s.item.upgradable() => Some(s.mods.parts[p]),
-        (Mode::Rod(Some(INSERT)), Some(s)) if s.item == Item::FishingRod => Some(s.mods.parts[INSERT]),
+        (Mode::Rod(Some(p)), Some(s)) if s.item == Item::FishingRod => Some(s.mods.parts[p]),
         _ => None,
     };
     if let Ok(mut n) = ladder.single_mut()
@@ -937,6 +946,24 @@ mod tests {
         assert_eq!(tool.name(), "Пейнитовый меч");
         assert!(forge(m, "", Some(tool), st(Item::Wood, 9)).is_err());
         assert!(forge(m, "", Some(tool), st(Item::SnailShell, 9)).is_err(), "после пейнита лезвию некуда расти");
+    }
+
+    #[test]
+    fn rod_hook_and_shaft_go_past_gold() {
+        let mut rod = Stack::new(Item::FishingRod, 1);
+        rod = forge(Mode::Rod(Some(HOOK)), "", Some(rod), st(Item::GoldHook, 1)).unwrap().0;
+        assert!(forge(Mode::Rod(Some(HOOK)), "", Some(rod), st(Item::GoldIngot, 1)).is_err(), "слиток — не крюк");
+        assert!(forge(Mode::Rod(Some(HOOK)), "", Some(rod), st(Item::SnailShell, 1)).is_err());
+        for m in [Material::Ruby, Material::Painite] {
+            rod = forge(Mode::Rod(Some(HOOK)), "", Some(rod), st(m.item(), 1)).unwrap().0;
+            rod = forge(Mode::Rod(Some(SHAFT)), "", Some(rod), st(m.item(), 3)).unwrap().0;
+        }
+        assert_eq!((rod.mods.parts[HOOK], rod.mods.parts[SHAFT]), (Material::Painite.level(), Material::Painite.level()));
+        assert!(rod.mods.reel() > 1.5 && rod.mods.zone() > 2.0);
+        assert!(details(Mode::Rod(Some(HOOK)), Some(rod), None, |_| 0).contains("Лучше уже не бывает"));
+        let gold = Stack { mods: crate::inventory::mods::Mods { parts: [Material::Gold.level(); 3], name: None }, ..Stack::new(Item::FishingRod, 1) };
+        assert!(details(Mode::Rod(Some(SHAFT)), Some(gold), None, |_| 0).contains("Подмотка"));
+        assert!(details(Mode::Rod(Some(HOOK)), Some(gold), None, |_| 0).contains("Пирит"));
     }
 
     #[test]

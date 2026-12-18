@@ -90,6 +90,7 @@ impl Plugin for MiningPlugin {
         app.init_resource::<DigShape>()
             .init_resource::<DigBank>()
             .init_resource::<AutoStrike>()
+            .add_message::<top_hit::Sparkle>()
             .init_resource::<DebrisAssets>()
             .init_resource::<terraform::Terraform>()
             .add_message::<ChunkBroken>()
@@ -101,7 +102,7 @@ impl Plugin for MiningPlugin {
                     (aim, crate::craft::station_aim, auto_strike, strike).chain(),
                     debris::update,
                     (hit_fx::on_impact, top_hit::on_impact).after(strike),
-                    (top_hit::warm, top_hit::update),
+                    (top_hit::warm, top_hit::update, top_hit::sparkle),
                     wobble,
                     pulse_cross,
                     marks::cleanup,
@@ -473,6 +474,10 @@ fn strike(
                             }
                             fell_palm(&mut commands, &mut debris, &mut materials, &mut rng, &tf, &sd, dir);
                             crate::level::earn(crate::level::TREE);
+                            let young = crate::farm::trees::from_felled(rng.next());
+                            if young > 0 {
+                                gain.write(Gain { item: crate::farm::trees::sapling(maple), count: young, at: q + Vec3::Y * 0.5, wear: 0, mods: None });
+                            }
                             // Последний удар: у пальмы 4 дерева, у большого клёна больше (по запасу).
                             gain.write(Gain {
                                 item: log_item,
@@ -1566,6 +1571,7 @@ mod tests {
 
     #[test]
     fn deep_pit_has_no_vertical_walls() {
+        let _seed = terrain::lock_seed(0);
         let _lock = DIG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let (x, z) = (37.0, -52.0);
         terrain::reset_dig();
@@ -1594,6 +1600,7 @@ mod tests {
 
     #[test]
     fn digging_forward_makes_a_trench_not_a_crater() {
+        let _seed = terrain::lock_seed(0);
         let _lock = DIG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         // Игрок стоит и бьёт лопатой/киркой вперёд-вниз, понемногу шагая к яме.
         terrain::reset_dig();

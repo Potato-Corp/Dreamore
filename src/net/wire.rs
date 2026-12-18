@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use std::io::{self, Read};
 
 /// Версия протокола. Разные версии друг к другу не подключаются.
-pub const VERSION: u32 = 12;
+pub const VERSION: u32 = 15;
 /// Порт по умолчанию (TCP).
 pub const DEFAULT_PORT: u16 = 47_310;
 /// Больше кадр не бывает: снимок мира с раскопками — единицы мегабайт.
@@ -42,6 +42,9 @@ pub struct Pose {
     /// Предмет в руке: код `visible::held_code` (хэш id предмета), 0 — рука пустая.
     #[serde(default)]
     pub held: u32,
+    /// Материалы частей этого предмета (`Mods::parts`): без них деревянная коса у всех была железной.
+    #[serde(default)]
+    pub parts: [u8; 3],
     /// Игрок в паузе (Esc или настройки): над ним значок паузы.
     #[serde(default)]
     pub paused: bool,
@@ -64,6 +67,12 @@ pub struct Pose {
     /// Игрок умер (до возрождения): фигура падает и растворяется.
     #[serde(default)]
     pub dead: bool,
+    /// Поплавок в воде или в полёте (Update 6.1, этап 5): другие видят поплавок и леску. `None` — смотан.
+    #[serde(default)]
+    pub bobber: Option<[f32; 3]>,
+    /// Натяжение лески 0..1 (рыба на крючке): поплавок притоплен, леска прямее.
+    #[serde(default)]
+    pub tug: f32,
 }
 
 /// Как игрок движется: от этого поза ног и рук.
@@ -233,8 +242,12 @@ pub enum Change {
     Grass([f32; 3]),
     /// Хост → всем: грядка в клетке (культура или пусто, рост 0..1, влажная ли); `None` — грядки нет.
     Plot { cell: [i32; 2], state: Option<(String, f32, bool)> },
-    /// Гость → хосту: вспахать (0), посадить `crop` (1), собрать (2, `extra` — удача косы), полить (3).
+    /// Гость → хосту: вспахать (0), посадить `crop` (1), собрать (2, `extra` — удача косы), полить (3), удобрить (4).
     FarmAsk { cell: [i32; 2], act: u8, crop: String, extra: u32 },
+    /// Хост → всем: посаженное дерево в клетке (клён ли, рост 0..1); `None` — его нет.
+    Tree { cell: [i32; 2], state: Option<(bool, f32)> },
+    /// Гость → хосту: посадить (0), выкопать (1), удобрить (2), срубил взрослое (3). Ответ — `FarmGive`.
+    TreeAsk { cell: [i32; 2], act: u8, maple: bool },
     /// Хост → просившему: урожай или возврат семян при отказе (`note` — почему).
     FarmGive { cell: [i32; 2], items: Vec<(String, u32)>, note: String },
     /// Гость → хосту: посадил в ведро хомячка с этим номером (`bucket`).
@@ -331,13 +344,13 @@ mod tests {
                 players: vec![PeerInfo { id: 0, nick: "host".into(), skin: None, face: 1 }],
                 host_pose: Pose { pos: [1.0, 20.5, -3.25], yaw: 0.5, pitch: -0.1, crouch: 0.0, mode: Mode::Ground, ..Default::default() },
             },
-            Msg::State { id: 1, pose: Pose { pos: [0.1, 0.2, 0.3], yaw: 1.0, pitch: 0.0, crouch: 0.75, mode: Mode::Swim, held: 12345, paused: true, swing: 7, vib: 0.25, t: 12.5, fly: true, hurt: 3, dead: true } },
+            Msg::State { id: 1, pose: Pose { pos: [0.1, 0.2, 0.3], yaw: 1.0, pitch: 0.0, crouch: 0.75, mode: Mode::Swim, held: 12345, parts: [9, 0, 2], paused: true, swing: 7, vib: 0.25, t: 12.5, fly: true, hurt: 3, dead: true, bobber: Some([4.0, 1.5, -6.0]), tug: 0.5 } },
             Msg::Pings(vec![(0, 0), (1, 42)]),
             Msg::Chat { id: 1, text: "привет \"мир\"".into() },
             Msg::Bye,
             Msg::Probe { nonce: u64::MAX },
             Msg::ProbeOk { nonce: 7 },
-            Msg::World(vec![Change::Ground { x: -3, z: 7, depth: 1.25, shaped: true }, Change::Gone(u64::MAX), Change::Mask(5, 0b101), Change::Mine { at: [1.0, -18.0, 2.5], r: -1.5, fill: false }, Change::Ore(200_001), Change::Plot { cell: [4, -9], state: Some(("wheat".into(), 0.25, true)) }, Change::FarmAsk { cell: [4, -9], act: 1, crop: "radish".into(), extra: 0 }, Change::FarmGive { cell: [4, -9], items: vec![("wheat".into(), 3)], note: String::new() }, Change::HamTake { id: 7 }, Change::HamPut { at: [1.0, 2.0, 3.0], coat: 2 }, Change::Cloud { at: [0.5; 3] }, Change::Build { op: 0, cell: [1, -2, 3], block: "plank".into(), mask: 255, orient: 1 }, Change::Place { item: "chest".into(), at: [1.0, 2.0, 3.0], yaw: 0.5, store: vec![(3, "stone 4 0".into())] }]),
+            Msg::World(vec![Change::Ground { x: -3, z: 7, depth: 1.25, shaped: true }, Change::Gone(u64::MAX), Change::Mask(5, 0b101), Change::Mine { at: [1.0, -18.0, 2.5], r: -1.5, fill: false }, Change::Ore(200_001), Change::Tree { cell: [2, -3], state: Some((true, 0.5)) }, Change::TreeAsk { cell: [2, -3], act: 1, maple: false }, Change::Plot { cell: [4, -9], state: Some(("wheat".into(), 0.25, true)) }, Change::FarmAsk { cell: [4, -9], act: 1, crop: "radish".into(), extra: 0 }, Change::FarmGive { cell: [4, -9], items: vec![("wheat".into(), 3)], note: String::new() }, Change::HamTake { id: 7 }, Change::HamPut { at: [1.0, 2.0, 3.0], coat: 2 }, Change::Cloud { at: [0.5; 3] }, Change::Build { op: 0, cell: [1, -2, 3], block: "plank".into(), mask: 255, orient: 1 }, Change::Place { item: "chest".into(), at: [1.0, 2.0, 3.0], yaw: 0.5, store: vec![(3, "stone 4 0".into())] }]),
         ];
         let mut buf = Vec::new();
         for m in &msgs {

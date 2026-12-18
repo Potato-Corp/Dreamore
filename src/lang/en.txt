@@ -272,6 +272,12 @@
 = V-Sync
 Убирает разрывы картинки. Выключи, если игра кажется медленной на отклик.
 = Removes screen tearing. Turn it off if the game feels slow to respond.
+Предел FPS: нет
+= FPS limit: none
+Предел FPS: {}
+= FPS limit: {}
+При включённой синхронизации кадров всё равно не больше, чем показывает монитор.
+= With V-Sync on, the frame rate never goes above your monitor's refresh rate.
 Тряска камеры: {} %
 = Camera shake: {} %
 Показывать руку

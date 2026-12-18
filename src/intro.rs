@@ -306,7 +306,7 @@ pub struct MusicGate {
 }
 
 #[derive(Resource)]
-struct Intro {
+pub struct Intro {
     line: Timeline,
     cells: Cells,
     image: Handle<Image>,
@@ -318,6 +318,11 @@ struct Intro {
     /// Громкость звука после пропуска (1 → 0 за `SOUND_FADE_OUT`).
     fade: f32,
     warned: bool,
+}
+
+/// Заставка закрывает экран: курсор под ней спрятан.
+pub fn covering(intro: Option<&Intro>) -> bool {
+    intro.is_some_and(|i| i.active)
 }
 
 #[derive(Component)]

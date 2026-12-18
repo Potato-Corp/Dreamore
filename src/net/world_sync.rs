@@ -181,6 +181,7 @@ fn start(world: &mut World) {
         v.clear();
     }
     crate::farm::synced(world);
+    crate::farm::trees::synced(world);
     let (gone, masks) = crate::world::stream::nature_state(world);
     let mine = crate::camp::underground::snapshot(world);
     let pending = {
@@ -247,6 +248,7 @@ pub fn collect(world: &mut World, now: f64) -> Vec<Change> {
     let caves = CAVE_DIGS.lock().map(|mut v| std::mem::take(&mut *v)).unwrap_or_default();
     out.extend(caves.into_iter().map(|(old, at)| Change::Cave { old, at: at.to_array() }));
     out.extend(crate::farm::collect(world));
+    out.extend(crate::farm::trees::collect(world));
     out.extend(crate::bucket::collect(world));
     let mut s = world.resource_mut::<Synced>();
     let s = &mut *s;
@@ -354,7 +356,8 @@ pub fn changes_ok(list: &[Change]) -> bool {
             Change::Fire { at, fuel, slots } => at.iter().all(|v| v.is_finite()) && fuel.is_finite() && slots.len() <= crate::inventory::FIRE_SLOTS,
             Change::Grass(c) => c.iter().all(|v| v.is_finite()) && c[2] > 0.0 && c[2] < 20.0,
             Change::Plot { state, .. } => state.as_ref().is_none_or(|s| s.1.is_finite()),
-            Change::FarmAsk { .. } | Change::HamTake { .. } => true,
+            Change::Tree { state, .. } => state.is_none_or(|s| s.1.is_finite()),
+            Change::FarmAsk { .. } | Change::TreeAsk { .. } | Change::HamTake { .. } => true,
             Change::HamPut { at, .. } | Change::Cloud { at } => at.iter().all(|v| v.is_finite()),
             Change::FarmGive { items, .. } => items.len() <= 4,
             Change::Build { .. } | Change::Hay(_) | Change::Lift(_) => true,
@@ -441,7 +444,8 @@ pub fn apply(world: &mut World, list: Vec<Change>) {
             Change::Plot { cell, state } => crate::farm::remote_plot(world, cell, state),
             Change::FarmGive { cell, items, note } => crate::farm::remote_give(world, cell, &items, &note),
             // Просьбы выполняет только хост (`apply_from_guest`).
-            Change::FarmAsk { .. } | Change::HamTake { .. } | Change::HamPut { .. } => {}
+            Change::FarmAsk { .. } | Change::TreeAsk { .. } | Change::HamTake { .. } | Change::HamPut { .. } => {}
+            Change::Tree { cell, state } => crate::farm::trees::remote(world, cell, state),
             Change::Cloud { at } => {
                 world.write_message(crate::bucket::PutCloud(Vec3::from(at)));
             }
@@ -643,7 +647,11 @@ pub fn apply_from_guest(world: &mut World, list: Vec<Change>) -> (Vec<Change>, V
             back.extend(crate::farm::host_ask(world, *cell, *act, crop, *extra));
             continue;
         }
-        if matches!(c, Change::Plot { .. } | Change::FarmGive { .. }) || crate::bucket::host_ask(world, &c) {
+        if let Change::TreeAsk { cell, act, maple } = c {
+            back.extend(crate::farm::trees::host_ask(world, cell, act, maple));
+            continue;
+        }
+        if matches!(c, Change::Plot { .. } | Change::Tree { .. } | Change::FarmGive { .. }) || crate::bucket::host_ask(world, &c) {
             continue;
         }
         let Change::Store { item, at, slots } = c else {
@@ -871,6 +879,7 @@ mod tests {
         w.insert_resource(crate::menu::Screen::Playing);
         w.init_resource::<Synced>();
         w.init_resource::<crate::farm::Farm>();
+        w.init_resource::<crate::farm::trees::Trees>();
         w.init_resource::<crate::bucket::Outbox>();
         w.init_resource::<crate::net::Net>();
         w.init_resource::<Time>();
@@ -904,6 +913,21 @@ mod tests {
         assert!(pass.is_empty() && matches!(back.as_slice(), [Change::FarmGive { items, .. }] if items.is_empty()));
         assert_eq!(crate::farm::save_lines(&w).len(), 1);
         crate::farm::reset(&mut w);
+    }
+
+    /// Саженец: выкопанное хост отдаёт один раз, лишний компост возвращает, подделку не принимает.
+    #[test]
+    fn saplings_are_asked_from_host() {
+        let _s = terrain::lock_seed(0);
+        let mut w = world();
+        w.resource_mut::<Synced>().ready = true;
+        crate::farm::trees::load(&mut w, &["60 62 palm 0.5".to_string()]);
+        let ask = |act: u8| Change::TreeAsk { cell: [60, 62], act, maple: false };
+        let (pass, back) = apply_from_guest(&mut w, vec![Change::Tree { cell: [60, 62], state: None }, ask(2), ask(1), ask(1), ask(2)]);
+        assert!(pass.is_empty());
+        let got: Vec<(String, u32)> = back.iter().flat_map(|c| if let Change::FarmGive { items, .. } = c { items.clone() } else { vec![] }).collect();
+        assert_eq!(got, [("palm_sapling".to_string(), 1), ("compost".to_string(), 1)]);
+        assert_eq!(crate::farm::trees::collect(&mut w), vec![Change::Tree { cell: [60, 62], state: None }]);
     }
 
     fn palm() -> Solid {

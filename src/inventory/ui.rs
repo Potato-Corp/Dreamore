@@ -66,14 +66,26 @@ impl ItemIcons {
 }
 
 /// Картинка с перекрашенным лезвием (у удочки — стволом) под материал.
-fn tinted(src: &Image, rod: bool, base: [f32; 3]) -> Option<Image> {
+fn tinted(src: &Image, rod: bool, level: u8, base: [f32; 3]) -> Option<Image> {
+    use super::mods::{Material, recolor, top_pattern};
     let mut img = src.convert(bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb)?;
-    for p in img.data.as_mut()?.as_chunks_mut::<4>().0.iter_mut().filter(|p| p[3] > 0) {
+    let w = img.width().max(1) as i32;
+    // Ствол выше золота — гранёный камень, у двух высших их рисунок (как у модели, `models::tint_rod`).
+    let m = Material::of(level);
+    let gem = rod && m.blade_ok() && m.rank() > Material::Gold.rank();
+    for (i, p) in img.data.as_mut()?.as_chunks_mut::<4>().0.iter_mut().enumerate().filter(|(_, p)| p[3] > 0) {
         let c = [p[0], p[1], p[2]].map(|v| v as f32 / 255.0);
         // Дерево ствола: тёплый цвет, но не красная шишечка и не тёмная обводка.
         let hit = if rod { c[0] > c[2] + 0.15 && c[1] > c[0] * 0.55 && c[0] > 0.3 } else { super::mods::is_steel(c) };
         if hit {
-            let n = super::mods::recolor(c, base);
+            let (x, y) = (i as i32 % w, i as i32 / w);
+            let n = if gem {
+                let l = (c[0] + c[1] + c[2]) / 3.0;
+                let c = if (x - y).rem_euclid(3) == 0 { [(l + 0.35).min(1.0); 3] } else { [l; 3] };
+                top_pattern(level, bevy::math::IVec3::new(x, y, 0), c).unwrap_or_else(|| recolor(c, base))
+            } else {
+                recolor(c, base)
+            };
             for k in 0..3 {
                 p[k] = (n[k].min(1.0) * 255.0).round() as u8;
             }
@@ -262,7 +274,7 @@ fn spawn_ui(
             let base = if rod && m.level() > 0 { Some(m.tint().unwrap_or([0.72, 0.76, 0.82])) } else if rod { None } else { m.tint() };
             // Свой силуэт у дерева и трёх верхних материалов, остальное — перекрашенная картинка.
             let shaped = if rod { None } else { icons::tool_art::icon(item, m.level()) };
-            let own = shaped.or_else(|| base.and_then(|b| tinted(&src, rod, b)));
+            let own = shaped.or_else(|| base.and_then(|b| tinted(&src, rod, m.level(), b)));
             if let Some(img) = own {
                 variants.insert((item, m.level()), images.add(img));
             }

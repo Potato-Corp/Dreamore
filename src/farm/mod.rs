@@ -19,6 +19,7 @@
 //! Проверка: `/farm field` — поле всех культур и стадий перед игроком, `/farm grow` — всё созрело, `/farm clear`.
 
 pub mod look;
+pub mod trees;
 
 use crate::drops::{Aiming, Interact, ray_hit};
 use crate::inventory::{DropItem, Gain, Inventory, InventoryUi, Item, Stack};
@@ -168,6 +169,8 @@ pub enum Act {
     Harvest(u32),
     /// Полить клетки не дальше стольких (бутылочка — 1, ведро — 2).
     Water(i32),
+    /// Удобрить компостом: посев подрастает на часть стадии.
+    Compost,
 }
 
 /// Просьба гостя хосту.
@@ -253,6 +256,11 @@ fn center(cell: IVec2) -> Vec3 {
 
 /// Почему клетку нельзя вспахать (`None` — можно). Только по земле: что стоит сверху, знает `blocked`.
 fn refuse(cell: IVec2) -> Option<&'static str> {
+    refuse_on(cell, false)
+}
+
+/// То же; `sand` — песок годится (пальмам).
+fn refuse_on(cell: IVec2, sand: bool) -> Option<&'static str> {
     let p = cell.as_vec2();
     let (x, z) = (p.x, p.y);
     if crate::camp::mine::open_cell(cell.x, cell.y)
@@ -267,6 +275,7 @@ fn refuse(cell: IVec2) -> Option<&'static str> {
     }
     match terrain::ground_at(x, z) {
         Ground::Grass if terrain::dune_weight(x, z) < 0.5 => {}
+        Ground::Sand if sand && terrain::dune_weight(x, z) < 0.5 => {}
         Ground::Sand => return Some("Песок не вспахать: нужна трава"),
         Ground::Underwater => return Some("Под водой ничего не вырастет"),
         _ => return Some("Слишком круто для грядки"),
@@ -381,6 +390,12 @@ impl Farm {
                 }
                 if any { Ok(Vec::new()) } else { Err("Поливать можно только грядки") }
             }
+            Act::Compost => {
+                let p = self.plots.get_mut(&cell).filter(|p| p.crop.is_some() && !p.ripe()).ok_or("Тут нечему расти")?;
+                p.grow = (p.grow + 0.12 + 0.10 * (roll % 101) as f32 / 100.0).min(1.0);
+                self.touch(cell);
+                Ok(Vec::new())
+            }
         }
     }
 
@@ -388,6 +403,7 @@ impl Farm {
     fn refund(act: Act) -> Vec<(Item, u32)> {
         match act {
             Act::Plant(c) => vec![(c.seed(), 1)],
+            Act::Compost => vec![(Item::Compost, 1)],
             _ => Vec::new(),
         }
     }
@@ -417,7 +433,7 @@ impl Plugin for FarmPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Farm>()
             .add_message::<TillHit>()
-            .add_plugins(look::plugin)
+            .add_plugins((look::plugin, trees::plugin))
             .add_systems(PreUpdate, right_click.after(bevy::input::InputSystems).run_if(crate::menu::playing))
             .add_systems(
                 Update,
@@ -479,6 +495,7 @@ impl Hands<'_> {
                 Act::Plant(_) => have.filter(|p| p.crop.is_some()).map(|_| "Здесь уже посажено"),
                 Act::Harvest(_) => have.is_none_or(|p| !p.ripe()).then_some("Ещё не созрело"),
                 Act::Water(_) => None,
+                Act::Compost => have.is_none_or(|p| p.crop.is_none() || p.ripe()).then_some("Тут нечему расти"),
             };
             if bad.is_some() {
                 return false;
@@ -758,6 +775,7 @@ fn ask_change(a: Ask) -> Change {
         Act::Plant(c) => (1, c.id(), 0),
         Act::Harvest(n) => (2, "", n),
         Act::Water(r) => (3, "", r as u32),
+        Act::Compost => (4, "", 0),
     };
     Change::FarmAsk { cell: a.cell.to_array(), act, crop: crop.into(), extra }
 }
@@ -773,6 +791,7 @@ pub fn host_ask(world: &mut World, cell: [i32; 2], act: u8, crop: &str, extra: u
         1 => Act::Plant(Crop::from_id(crop)?),
         2 => Act::Harvest(extra),
         3 => Act::Water(extra.min(2) as i32),
+        4 => Act::Compost,
         _ => return None,
     };
     let c = IVec2::from(cell);

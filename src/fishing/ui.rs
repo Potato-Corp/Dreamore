@@ -345,12 +345,15 @@ fn draw(
     };
     let on = matches!(f.phase, Phase::Game | Phase::Reeling | Phase::Result | Phase::Caught);
     vis.set_if_neq(if on { Visibility::Inherited } else { Visibility::Hidden });
-    let (Some(ch), Some((species, _))) = (f.game.ch.filter(|_| on), f.catch) else {
+    let (Some(ch), Some(what)) = (f.game.ch.filter(|_| on), f.hooked()) else {
         return;
     };
     let g = f.game;
-    let info = species.info();
-    let rc = info.rarity.color();
+    // Рыба — цвет редкости; находка (Update 6.1, этап 5) — серо-голубая рамка.
+    let (icon, rc) = match what {
+        super::Hooked::Fish(s, _) => (Item::Fish(s), s.info().rarity.color()),
+        super::Hooked::Find(i, _) => (i, [0.70, 0.78, 0.86]),
+    };
     // Рамка цвета редкости: сразу видно, насколько рыба ценная.
     border.set_if_neq(BorderColor::all(rgb(rc)));
     *outline = Outline::new(Val::Px(2.0), Val::Px(0.0), Color::srgb(0.05, 0.06, 0.09));
@@ -378,7 +381,7 @@ fn draw(
     }
     // Силуэт: тёмный, пока рыба не поймана, виляет; после поимки — цветной и крупнее.
     if let (Some(icons), Ok((mut img, mut stf))) = (icons, fish.single_mut()) {
-        if let Some(h) = icons.0.get(&Item::Fish(species))
+        if let Some(h) = icons.0.get(&icon)
             && img.image != *h
         {
             img.image = h.clone();
@@ -392,22 +395,14 @@ fn draw(
         };
     }
     for (mut text, mut color, title) in &mut texts {
+        // Пользователь 2026-12-18: никаких надписей «Клюёт!», «Есть!», «Тянем…» — итог видно по планке
+        // (тряска, прыжок, цветной силуэт). Осталась только подсказка управления во время планки.
         let (want, c) = if title {
-            match result {
-                Some(2) if g.perfect => ("ИДЕАЛЬНО!".to_string(), [1.0, 0.85, 0.2]),
-                Some(2) => ("Есть!".to_string(), [0.4, 1.0, 0.5]),
-                Some(_) => ("Сорвалась…".to_string(), [1.0, 0.4, 0.45]),
-                None if g.result == Some(1) && g.flash < 1.0 => ("Жёлтая — ещё раз!".to_string(), [1.0, 0.9, 0.3]),
-                // До поимки видна только редкость: «клюёт редкая рыба!»
-                None => (format!("Клюёт {} рыба!", info.rarity.name()), rc),
-            }
+            (String::new(), rc)
         } else {
-            let streak = if f.streak >= 2 { format!(" · Серия ×{}", f.streak) } else { String::new() };
-            let moving = if ch.drift > 0.0 { " · зона ползёт!" } else { "" };
             let hint = match f.phase {
-                Phase::Game => format!("ЛКМ — стоп · попытка {}/2{streak}{moving}", g.tries + 1),
-                Phase::Reeling => format!("Тянем…{streak}"),
-                _ => streak.trim_start_matches(" · ").to_string(),
+                Phase::Game => format!("ЛКМ — стоп · попытка {}/2", g.tries + 1),
+                _ => String::new(),
             };
             (hint, [1.0, 1.0, 1.0])
         };

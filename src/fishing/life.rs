@@ -429,6 +429,7 @@ fn take_bottom(
     }
     let best = f.log.entry(b.species).or_insert(0.0);
     *best = best.max(b.mass);
+    f.recheck();
     gain.write(Gain { item, count: 1, at: tf.translation, wear: 0, mods: None });
     commands.entity(e).despawn();
 }

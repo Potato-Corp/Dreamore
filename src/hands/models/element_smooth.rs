@@ -23,6 +23,10 @@ pub fn mesh(item: Item) -> Option<Mesh> {
             let shell = crate::critters::snail::shell_geo(a, b, c).build();
             return Some(opaque(fit_shell(shell)));
         }
+        Item::PalmSapling | Item::MapleSapling => {
+            return Some(two_sided(opaque(crate::farm::trees::sprout_geo(item == Item::MapleSapling).build())).scaled_by(Vec3::splat(0.5)));
+        }
+        Item::Compost => g.at(Transform::from_scale(Vec3::splat(VS * 0.8)), compost),
         Item::WheatSeeds => g.at(Transform::from_scale(Vec3::splat(VS * 0.62)), |g| seeds(g, [0.90, 0.72, 0.36], Vec3::new(0.45, 0.45, 0.95))),
         Item::RadishSeeds => g.at(Transform::from_scale(Vec3::splat(VS * 0.62)), |g| seeds(g, [0.62, 0.34, 0.24], Vec3::splat(0.55))),
         Item::Radish => g.at(Transform::from_scale(Vec3::splat(VS * 0.72)), radish),
@@ -37,6 +41,23 @@ pub fn mesh(item: Item) -> Option<Mesh> {
         _ => return None,
     }
     Some(opaque(g.build()))
+}
+
+/// Горка компоста: тёмные комочки, среди них зелёные обрывки листьев и соломинки.
+fn compost(g: &mut Geo) {
+    ball(g, Vec3::Y * 1.0, Vec3::new(3.4, 1.5, 3.2), 0.08, 5.0, |_| [0.34, 0.22, 0.13]);
+    for k in 0..30 {
+        let t = k as f32 / 30.0;
+        let a = k as f32 * 2.4;
+        let d = 3.2 * (1.0 - t).sqrt();
+        let at = Vec3::new(a.cos() * d, 0.9 + 1.7 * t, a.sin() * d);
+        let (c, r): (Rgb, Vec3) = match k % 5 {
+            0 => ([0.48, 0.74, 0.24], Vec3::new(0.95, 0.16, 0.45)),
+            3 => ([0.92, 0.76, 0.40], Vec3::new(1.0, 0.14, 0.14)),
+            _ => ([0.48, 0.33, 0.20], Vec3::splat(0.5 + 0.2 * (a * 3.0).sin().abs())),
+        };
+        g.at(Transform::from_translation(at).with_rotation(Quat::from_euler(EulerRot::YXZ, a * 1.7, 0.4 * (a * 2.0).sin(), 0.3)), |g| ball(g, Vec3::ZERO, r, 0.0, k as f32, |_| c));
+    }
 }
 
 /// Горсть семян: горка зёрен размером `r`.
@@ -132,6 +153,21 @@ fn reeds(g: &mut Geo) {
         }
     }
     ball(g, Vec3::new(0.0, 0.5, 0.0), Vec3::new(1.1, 0.6, 0.95), 0.03, 2.0, |_| [0.80, 0.66, 0.40]);
+}
+
+/// Тонкие листья видны с обеих сторон: материал руки рисует только лицевую, поэтому добавляется изнанка.
+fn two_sided(m: Mesh) -> Mesh {
+    let n = m.count_vertices() as u32;
+    let mut back = m.clone();
+    if let Some(VertexAttributeValues::Float32x3(nrm)) = back.attribute_mut(Mesh::ATTRIBUTE_NORMAL) {
+        nrm.iter_mut().for_each(|v| *v = v.map(|k| -k));
+    }
+    let mut idx: Vec<u32> = m.indices().map_or_else(|| (0..n).collect(), |i| i.iter().map(|v| v as u32).collect());
+    idx.as_chunks_mut::<3>().0.iter_mut().for_each(|t| t.swap(1, 2));
+    back.insert_indices(bevy::mesh::Indices::U32(idx));
+    let mut m = m;
+    let _ = m.merge(&back);
+    m
 }
 
 /// Альфа цвета — 1: у предметов в руке и на земле она не вид материала.
@@ -375,7 +411,7 @@ mod tests {
     fn smooth_items_have_no_nan_and_are_sized() {
         let mut items: Vec<Item> = (1..=26).map(Item::Element).collect();
         items.push(Item::SnailShell);
-        items.extend([Item::Wheat, Item::Coin, Item::Bread, Item::Pearl, Item::Reed, Item::WheatSeeds, Item::RadishSeeds, Item::Radish]);
+        items.extend([Item::PalmSapling, Item::MapleSapling, Item::Compost, Item::Wheat, Item::Coin, Item::Bread, Item::Pearl, Item::Reed, Item::WheatSeeds, Item::RadishSeeds, Item::Radish]);
         for it in items {
             let m = mesh(it).expect("гладкая модель");
             let Some(VertexAttributeValues::Float32x3(p)) = m.attribute(Mesh::ATTRIBUTE_POSITION) else { panic!() };

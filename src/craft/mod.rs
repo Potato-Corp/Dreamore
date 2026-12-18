@@ -131,6 +131,9 @@ pub const RECIPES: &[Recipe] = &[
     Recipe { out: Item::Torch, count: crate::qol::torch::TORCH_CRAFT_YIELD, needs: &[Need::Item(Item::Wood, 1), Need::Item(Item::Charcoal, 1)], tier: 0, at: Station::Hand },
     Recipe { out: Item::Campfire, count: 1, needs: &[Need::Item(Item::Wood, 2), Need::Item(Item::Stone, 3)], tier: 0, at: Station::Hand },
     Recipe { out: Item::Rope, count: 1, needs: &[Need::Item(Item::Fiber, 3)], tier: 0, at: Station::Hand },
+    Recipe { out: Item::Compost, count: 2, needs: &[Need::Item(Item::Fiber, 6), Need::Item(Item::Dirt, 1)], tier: 0, at: Station::Hand },
+    Recipe { out: Item::Compost, count: 2, needs: &[Need::Item(Item::AmberGrass, 6), Need::Item(Item::Dirt, 1)], tier: 0, at: Station::Hand },
+    Recipe { out: Item::Compost, count: 2, needs: &[Need::Item(Item::Potato, 2), Need::Item(Item::Dirt, 1)], tier: 0, at: Station::Hand },
     Recipe { out: Item::Rope, count: 1, needs: &[Need::Item(Item::AmberGrass, 3)], tier: 0, at: Station::Hand },
     Recipe { out: Item::Rope, count: 1, needs: &[Need::Item(Item::Reed, 3)], tier: 0, at: Station::Hand },
     // Ковёр: нитки (верёвка) и ягоды на краску.

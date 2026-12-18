@@ -7,7 +7,9 @@
 //! Все числа — `assets/config/fishing.ron`.
 
 pub mod config;
+pub mod finds;
 mod life;
+mod remote;
 pub mod species;
 mod ui;
 
@@ -108,6 +110,8 @@ pub struct Fishing {
     /// Заброс в пруд Янтарного Леса: клюют рыбы леса (`species::Home::Amber`).
     amber: bool,
     catch: Option<(Species, f32)>,
+    /// Вместо рыбы на крючке находка: предмет и сколько (`finds`).
+    find: Option<(Item, u32)>,
     pub game: Game,
     /// Следующая поклёвка — эта рыба (команда /fish).
     forced: Option<Species>,
@@ -122,6 +126,10 @@ pub struct Fishing {
     pub card: Option<Card>,
     /// Коллекция: лучший вес каждого пойманного вида.
     pub log: HashMap<Species, f32>,
+    /// Выданные награды бестиария рыб, биты по `finds::MILESTONES` (строка сохранения `fishreward`).
+    pub rewards: u8,
+    /// Через столько секунд проверить награды бестиария (после улова, когда бестиарий уже обновился).
+    recheck: Option<f32>,
     /// Счётчики для рук: сколько было забросов и рывков удилища назад (обрыв, сход).
     pub casts: u32,
     pub snaps: u32,
@@ -163,10 +171,31 @@ impl Fishing {
         self.phase = Phase::Idle;
         self.game = Game::default();
         self.catch = None;
+        self.find = None;
         self.charge = 0.0;
         self.fly = None;
         self.hold = true;
         self.freeze = false;
+    }
+
+    /// Что на крючке после подсечки: рыба с весом или находка.
+    pub fn hooked(&self) -> Option<Hooked> {
+        self.catch.map(|(s, m)| Hooked::Fish(s, m)).or(self.find.map(|(i, n)| Hooked::Find(i, n)))
+    }
+
+    /// Поймано новое: через полсекунды проверить награды бестиария (`bestiary_rewards`).
+    pub fn recheck(&mut self) {
+        self.recheck = Some(0.5);
+    }
+
+    /// Удача с учётом «Мастера-рыболова».
+    fn luck(&self, mods: crate::inventory::Mods) -> f32 {
+        mods.rod_luck() * if finds::master(self.rewards) { finds::MASTER_LUCK } else { 1.0 }
+    }
+
+    /// Поплавок над водой или в ней: виден другим игрокам (`net::visible::fill`).
+    pub fn bobber_out(&self) -> bool {
+        matches!(self.phase, Phase::Flying | Phase::Waiting | Phase::Bite | Phase::Game | Phase::Reeling | Phase::Result)
     }
 
     /// Где поплавок (для изгиба удилища).
@@ -183,6 +212,13 @@ impl Fishing {
             _ => 0.0,
         }
     }
+}
+
+/// Что вытаскиваем.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Hooked {
+    Fish(Species, f32),
+    Find(Item, u32),
 }
 
 #[derive(Component)]
@@ -261,6 +297,7 @@ impl Plugin for FishingPlugin {
                     input,
                     simulate,
                     fly_catch,
+                    bestiary_rewards.run_if(crate::menu::playing),
                     place_basket,
                     use_basket.run_if(crate::menu::playing).after(Aiming),
                     lock,
@@ -269,7 +306,7 @@ impl Plugin for FishingPlugin {
             )
             .add_systems(Update, aim_basket.in_set(Aiming))
             .add_systems(PostUpdate, (draw_line, draw_ring).after(TransformSystems::Propagate))
-            .add_plugins((life::LifePlugin, ui::FishingUiPlugin));
+            .add_plugins((life::LifePlugin, ui::FishingUiPlugin, remote::RemotePlugin));
     }
 }
 
@@ -292,16 +329,17 @@ fn setup(
     let yellow = glow(&mut materials, [1.0, 0.86, 0.15], 2.5);
     // Поплавок из гладких цилиндров (этап B правок 2026-12-10).
     let cube = |m: &mut Assets<Mesh>, x: f32, y: f32| m.add(Cylinder::new(x * 0.5, y).mesh().resolution(14));
+    let parts = vec![
+        (cube(&mut meshes, 0.16, 0.08), red.clone(), 0.05),
+        (cube(&mut meshes, 0.17, 0.035), white.clone(), 0.0),
+        (cube(&mut meshes, 0.12, 0.07), red, -0.05),
+        (cube(&mut meshes, 0.03, 0.12), white, 0.14),
+        (cube(&mut meshes, 0.05, 0.05), yellow, 0.22),
+    ];
     commands
         .spawn((Bobber, Transform::default(), Visibility::Hidden))
         .with_children(|c| {
-            for (mesh, mat, y) in [
-                (cube(&mut meshes, 0.16, 0.08), red.clone(), 0.05),
-                (cube(&mut meshes, 0.17, 0.035), white.clone(), 0.0),
-                (cube(&mut meshes, 0.12, 0.07), red, -0.05),
-                (cube(&mut meshes, 0.03, 0.12), white, 0.14),
-                (cube(&mut meshes, 0.05, 0.05), yellow, 0.22),
-            ] {
+            for (mesh, mat, y) in parts.iter().cloned() {
                 c.spawn((Mesh3d(mesh), MeshMaterial3d(mat), Transform::from_xyz(0.0, y, 0.0), NotShadowCaster));
             }
         });
@@ -346,6 +384,9 @@ fn setup(
         ));
     }
     commands.insert_resource(LineMat(line));
+    // Поплавки и лески других игроков (`remote`): те же части, леска своего цвета, не меняется.
+    let other_line = materials.add(StandardMaterial { base_color: Color::srgb(1.0, 0.96, 0.82), unlit: true, ..default() });
+    commands.insert_resource(remote::Parts { bobber: parts, seg: seg.clone(), line: other_line });
     let basket = crate::hands::models::item(Item::FishBasket);
     let bottom = match basket.attribute(Mesh::ATTRIBUTE_POSITION) {
         Some(bevy::mesh::VertexAttributeValues::Float32x3(v)) => {
@@ -473,13 +514,22 @@ fn input(
                 .map(|(l, _)| l.species)
                 .next();
             let (r1, r2) = (f.rng().next(), f.rng().next());
+            let rod_luck = f.luck(inv.held_mods());
+            // Иногда вместо рыбы — находка (кроме рыбы, заказанной /fish).
+            if f.forced.is_none() && f.rng().next() < finds::chance(f.depth, rod_luck) {
+                let (r3, r4) = (f.rng().next(), f.rng().next());
+                let (item, n) = finds::pick(f.depth, night, f.amber, r3, r4);
+                start_game(&mut f, None, 0.0, inv.held_mods());
+                f.find = Some((item, n));
+                return;
+            }
             let (s, mass) = match f.forced.take() {
                 Some(s) => {
                     let (lo, hi) = s.info().mass;
                     (s, ((lo + (hi - lo) * r2 * r2) * 100.0).round() / 100.0)
                 }
                 None => {
-                    let luck = (1.0 + 0.2 * f.streak.min(5) as f32) * inv.held_mods().rod_luck();
+                    let luck = (1.0 + 0.2 * f.streak.min(5) as f32) * rod_luck;
                     pick_lucky(f.depth, night, near, luck, f.amber, r1, r2)
                 }
             };
@@ -491,7 +541,7 @@ fn input(
                 f.reel();
                 return;
             }
-            start_game(&mut f, s, mass, mods);
+            start_game(&mut f, Some(s), mass, mods);
         }
         Phase::Game if press => {
             let g = f.game;
@@ -535,15 +585,17 @@ fn rod_challenge(s: Species, mass: f32, m: crate::inventory::Mods) -> Challenge 
     Challenge { green, yellow: c.yellow + green - c.green, speed: c.speed * m.control(), ..c }
 }
 
-fn start_game(f: &mut Fishing, s: Species, mass: f32, mods: crate::inventory::Mods) {
+/// Планка: `s` — рыба, `None` — находка (лёгкая планка `finds::challenge`, её предмет ставит вызвавший).
+fn start_game(f: &mut Fishing, s: Option<Species>, mass: f32, mods: crate::inventory::Mods) {
     let c = 0.15 + f.rng().next() * 0.7;
     let zone_dir = if f.rng().next() < 0.5 { -1.0 } else { 1.0 };
     let first = 0.4 + f.rng().next() * 0.6;
-    f.catch = Some((s, mass));
+    f.catch = s.map(|s| (s, mass));
+    f.find = None;
     f.game = Game {
         dir: 1.0,
         center: c,
-        ch: Some(rod_challenge(s, mass, mods)),
+        ch: Some(s.map_or_else(finds::challenge, |s| rod_challenge(s, mass, mods))),
         zone_dir,
         tension: 0.3,
         next_pull: first,
@@ -675,7 +727,8 @@ fn simulate(
                 f.game.center = c;
             } else {
                 // Катушка крутится сама и подматывает рыбу.
-                f.game.progress = (f.game.progress + dt / cfg.reel_secs.max(0.1)).min(1.0);
+                // Ствол выше золота подматывает быстрее (`Mods::reel`).
+                f.game.progress = (f.game.progress + dt * inv.held_mods().reel() / cfg.reel_secs.max(0.1)).min(1.0);
                 f.game.spin += dt * cfg.reel_spin;
             }
             // Рывки рыбы (для вида): удилище и поплавок дёргаются в сторону.
@@ -748,6 +801,7 @@ fn fly_catch(
     mut gain: MessageWriter<Gain>,
     mut baskets: Query<(&mut Basket, &Transform), (Without<Player>, Without<FlyingFish>)>,
     (mut debris, mut mats, mut landed): (ResMut<crate::mining::debris::DebrisAssets>, ResMut<Assets<StandardMaterial>>, Local<bool>),
+    (mut meshes, mut seen, mut finds_look): (ResMut<Assets<Mesh>>, ResMut<crate::books::Discovered>, Local<FindLook>),
 ) {
     if f.phase != Phase::Caught {
         *landed = false;
@@ -756,7 +810,7 @@ fn fly_catch(
         }
         return;
     }
-    let (Ok(cam), Ok(ptf), Some((s, mass))) = (camera.single(), player.single(), f.catch) else {
+    let (Ok(cam), Ok(ptf), Some(what)) = (camera.single(), player.single(), f.hooked()) else {
         return;
     };
     let bob = f.bobber;
@@ -776,6 +830,7 @@ fn fly_catch(
         pos.y += (t * 11.0).sin().abs() * 0.14 * fade * fade;
         if !*landed {
             *landed = true;
+            crate::sound::play_at(crate::sound::SfxId::Drop, end);
             let mut rng = crate::mining::debris::Rng(0xF15A ^ (f.timer.to_bits() as u64) << 7);
             let sand = crate::world::terrain::node_color(end.x.round() as i32, end.z.round() as i32, end.y, 1.0);
             let colors = [sand, sand.map(|c| c * 0.85), sand.map(|c| (c * 1.1).min(1.0))];
@@ -786,23 +841,48 @@ fn fly_catch(
     let scale = Vec3::splat(0.75 + 0.25 * fly_t);
     match flying.iter_mut().next() {
         Some((_, mut tf)) => *tf = Transform { translation: pos, rotation: rot, scale },
-        None => {
-            if let Some(a) = assets.as_ref()
-                && let Some(mesh) = a.meshes.get(&s)
-            {
+        None => match what {
+            Hooked::Fish(s, _) => {
+                if let Some(a) = assets.as_ref()
+                    && let Some(mesh) = a.meshes.get(&s)
+                {
+                    commands.spawn((
+                        FlyingFish,
+                        Mesh3d(mesh.clone()),
+                        MeshMaterial3d(a.mat.clone()),
+                        Transform { translation: pos, rotation: rot, scale },
+                        NotShadowCaster,
+                    ));
+                }
+            }
+            Hooked::Find(item, _) => {
+                // Модель предмета как в руке, размером с ладонь; меш строится один раз на вид.
+                let (mesh, k, mat) = finds_look.get(item, &mut meshes, &mut mats);
                 commands.spawn((
                     FlyingFish,
-                    Mesh3d(mesh.clone()),
-                    MeshMaterial3d(a.mat.clone()),
-                    Transform { translation: pos, rotation: rot, scale },
+                    Mesh3d(mesh),
+                    MeshMaterial3d(mat),
+                    Transform { translation: pos, rotation: rot, scale: scale * k },
                     NotShadowCaster,
                 ));
             }
-        }
+        },
     }
     if f.timer < cfg.catch_secs + cfg.show_secs {
         return;
     }
+    let (s, mass) = match what {
+        Hooked::Fish(s, mass) => (s, mass),
+        Hooked::Find(item, n) => {
+            gain.write(Gain { item, count: n, at: end, wear: 0, mods: None });
+            crate::level::earn(crate::level::FIND);
+            for (e, _) in &flying {
+                commands.entity(e).despawn();
+            }
+            f.reel();
+            return;
+        }
+    };
     // Идеально — рыба тяжелее на четверть.
     let perfect = f.game.perfect;
     let mass = if perfect { (mass * 1.25 * 100.0).round() / 100.0 } else { mass };
@@ -829,6 +909,8 @@ fn fly_catch(
     match basket {
         Some((mut b, _)) => {
             b.put(s);
+            // Улов в корзине тоже пойман: в бестиарий сразу, а не когда вынут.
+            seen.0.insert(Item::Fish(s));
             notice.0 = Some(format!("{text} → в корзину ({})", b.count()));
         }
         None => {
@@ -840,6 +922,79 @@ fn fly_catch(
         commands.entity(e).despawn();
     }
     f.reel();
+    f.recheck();
+}
+
+/// Модели находок в полёте: меш и масштаб по виду, общий материал (цвета в вершинах).
+#[derive(Default)]
+struct FindLook {
+    meshes: HashMap<Item, (Handle<Mesh>, f32)>,
+    mat: Option<Handle<StandardMaterial>>,
+}
+
+impl FindLook {
+    fn get(&mut self, item: Item, meshes: &mut Assets<Mesh>, mats: &mut Assets<StandardMaterial>) -> (Handle<Mesh>, f32, Handle<StandardMaterial>) {
+        let mat = self
+            .mat
+            .get_or_insert_with(|| mats.add(StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.6, reflectance: 0.3, ..default() }))
+            .clone();
+        let (mesh, k) = self.meshes.entry(item).or_insert_with(|| {
+            use bevy::mesh::VertexAttributeValues;
+            let m = crate::hands::models::item(item);
+            let ext = match m.attribute(Mesh::ATTRIBUTE_POSITION) {
+                Some(VertexAttributeValues::Float32x3(p)) if !p.is_empty() => {
+                    let (lo, hi) = p.iter().fold((Vec3::MAX, Vec3::MIN), |(lo, hi), v| (lo.min(Vec3::from(*v)), hi.max(Vec3::from(*v))));
+                    (hi - lo).max_element()
+                }
+                _ => 0.0,
+            };
+            (meshes.add(m), if ext > 1e-3 { 0.35 / ext } else { 1.0 })
+        });
+        (mesh.clone(), *k, mat)
+    }
+}
+
+/// Награды бестиария рыб: после улова (`Fishing::recheck`) — все положенные и ещё не выданные (`finds::due`).
+/// Старое сохранение с собранным бестиарием получит их на первом же улове.
+fn bestiary_rewards(
+    time: Res<Time>,
+    seen: Res<crate::books::Discovered>,
+    mut f: ResMut<Fishing>,
+    mut notice: ResMut<Notice>,
+    mut gain: MessageWriter<Gain>,
+    mut sfx: MessageWriter<crate::sound::Sfx>,
+    player: Query<&Transform, With<Player>>,
+) {
+    let Some(t) = f.recheck else {
+        return;
+    };
+    let t = t - time.delta_secs();
+    if t > 0.0 {
+        f.recheck = Some(t);
+        return;
+    }
+    f.recheck = None;
+    let Ok(ptf) = player.single() else {
+        return;
+    };
+    let (due, bits) = finds::due(seen.fish(), f.rewards);
+    f.rewards = bits;
+    let Some(last) = due.last() else {
+        return;
+    };
+    for m in &due {
+        for &(item, count) in m.gifts {
+            gain.write(Gain { item, count, at: ptf.translation + Vec3::Y, wear: 0, mods: None });
+        }
+        crate::level::earn(m.xp);
+    }
+    let gifts: Vec<String> = last.gifts.iter().map(|(i, n)| format!("{} ×{n}", i.name())).collect();
+    notice.0 = Some(if last.pct == 100 {
+        format!("Бестиарий рыб собран! Мастер-рыболов: удача +10% навсегда · {}", gifts.join(", "))
+    } else {
+        format!("Бестиарий рыб {}%: награда — {}", last.pct, gifts.join(", "))
+    });
+    sfx.write(crate::sound::Sfx::here(crate::sound::SfxId::LevelTen));
 }
 
 /// Куда падает пойманная рыба: на землю справа впереди игрока, ~1,3 м от ног.
@@ -1199,7 +1354,17 @@ fn commands_in(
         let parts: Vec<&str> = c.split_whitespace().collect();
         match parts.as_slice() {
             ["fish", rest @ ..] => {
+                // /fish find [id предмета] … — находка вместо рыбы (без id — случайная).
+                let (find, rest) = match rest {
+                    ["find", tail @ ..] => {
+                        let (a, b) = (f.rng().next(), f.rng().next());
+                        let item = tail.first().and_then(|id| Item::from_id(id)).map(|i| (i, 1));
+                        (Some(item.unwrap_or_else(|| finds::pick(5.0, false, false, a, b))), tail)
+                    }
+                    _ => (None, rest),
+                };
                 let s = match rest.first() {
+                    _ if find.is_some() => Species::Sardine,
                     Some(id) => match Species::ALL.into_iter().find(|s| s.info().id == *id) {
                         Some(s) => s,
                         None => {
@@ -1219,7 +1384,8 @@ fn commands_in(
                     f.bobber.y = WATER_Y;
                 }
                 f.depth = 5.0;
-                start_game(&mut f, s, (lo + hi) / 2.0, default());
+                start_game(&mut f, find.is_none().then_some(s), (lo + hi) / 2.0, default());
+                f.find = find;
                 match rest.get(1..) {
                     // /fish <id> win — сразу «идеальный» улов: рыба летит к игроку.
                     Some(["win", ..]) => {
@@ -1255,7 +1421,11 @@ fn commands_in(
                     }
                     _ => {}
                 }
-                chat.reply(format!("Клюёт: {}", s.info().name), now);
+                let what = match find {
+                    Some((i, n)) => format!("находка {} ×{n}", i.name()),
+                    None => s.info().name.to_string(),
+                };
+                chat.reply(format!("Клюёт: {what}"), now);
             }
             // /rod charge 0.8 | /rod wait | /rod bite — застыть в фазе (для снимков).
             ["rod", what, rest @ ..] => {

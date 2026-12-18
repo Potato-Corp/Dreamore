@@ -74,10 +74,12 @@ pub enum SfxId {
     BarrelOpen,
     /// Правки 2026-12-17: взмах инструмента.
     Swing,
+    /// Каждый десятый уровень опыта (`level`), свой синтез: `tools/sfx_gen.py level_ten`.
+    LevelTen,
 }
 
 impl SfxId {
-    const ALL: [SfxId; 47] = [
+    const ALL: [SfxId; 48] = [
         SfxId::Jump,
         SfxId::Land,
         SfxId::PickRock,
@@ -125,6 +127,7 @@ impl SfxId {
         SfxId::HayBreak,
         SfxId::BarrelOpen,
         SfxId::Swing,
+        SfxId::LevelTen,
     ];
 
     /// Имя файла, число вариантов, громкость.
@@ -180,6 +183,7 @@ impl SfxId {
             SfxId::HayBreak => ("hay_break", 2, 0.5),
             SfxId::BarrelOpen => ("barrel_open", 3, 0.45),
             SfxId::Swing => ("swing", 4, 0.28),
+            SfxId::LevelTen => ("level_ten", 1, 0.6),
         }
     }
 
@@ -233,6 +237,7 @@ impl SfxId {
             SfxId::HayBreak => "Шуршит сено",
             SfxId::BarrelOpen => "Бочка открылась",
             SfxId::Swing => "Взмах",
+            SfxId::LevelTen => "Достижение",
         }
     }
 }
@@ -635,18 +640,37 @@ mod tests {
     }
 }
 
-/// Рыбалка: заброс и катушка, пока она сама подматывает рыбу.
-fn fishing(time: Res<Time>, f: Option<Res<crate::fishing::Fishing>>, mut out: MessageWriter<Sfx>, mut last: Local<(Option<crate::fishing::Phase>, f32)>) {
+/// Рыбалка: заброс и катушка — у игрока; всплеск поплавка, поклёвка, рыба из воды и сход — со стороны
+/// поплавка (Update 6.1, этап 5). Точка — на полпути к поплавку: на 20–30 м звук иначе почти пропадает.
+fn fishing(
+    time: Res<Time>,
+    f: Option<Res<crate::fishing::Fishing>>,
+    me: Query<&Transform, With<crate::player::Player>>,
+    mut out: MessageWriter<Sfx>,
+    mut last: Local<(Option<crate::fishing::Phase>, f32)>,
+) {
     use crate::fishing::Phase;
     let Some(f) = f else {
         return;
     };
     let (was, ref mut reel) = *last;
-    if was.is_some_and(|w| w != Phase::Flying) && f.phase == Phase::Flying {
+    let changed = |to: Phase| was.is_some_and(|w| w != to) && f.phase == to;
+    let there = me.single().map_or(f.bobber(), |tf| tf.translation.lerp(f.bobber(), 0.5));
+    let at = |id| Sfx { id, at: Some(there) };
+    if changed(Phase::Flying) {
         out.write(Sfx::here(SfxId::FishCast));
     }
-    if was.is_some_and(|w| w != Phase::Bite) && f.phase == Phase::Bite {
-        out.write(Sfx::here(SfxId::FishBite));
+    if was == Some(Phase::Flying) && f.phase == Phase::Waiting {
+        out.write(at(SfxId::ItemSplash));
+    }
+    if changed(Phase::Bite) {
+        out.write(at(SfxId::FishBite));
+    }
+    if changed(Phase::Caught) {
+        out.write(at(SfxId::SplashSmall));
+    }
+    if changed(Phase::Result) && f.game.result == Some(0) {
+        out.write(at(SfxId::ItemSplash));
     }
     if f.phase == Phase::Reeling {
         *reel -= time.delta_secs();

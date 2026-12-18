@@ -108,7 +108,7 @@ impl Form {
 }
 
 #[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
-enum Field {
+pub enum Field {
     Name,
     Seed,
     /// Новое название мира в списке.
@@ -175,7 +175,7 @@ struct MenuRoot;
 
 #[derive(Component, Clone, PartialEq, Debug)]
 #[require(crate::cursor::Clickable)]
-enum Act {
+pub enum Act {
     Play,
     Settings,
     Quit,
@@ -199,6 +199,7 @@ enum Act {
     /// Размер пикселя −/+.
     Pixel(i32),
     Vsync,
+    FpsLimit(i32),
     InvertY,
     /// Субтитры звуков.
     Subtitles,
@@ -611,6 +612,11 @@ fn fire(
                 settings.store();
                 dirty.0 = true;
             }
+            Act::FpsLimit(d) => {
+                settings.fps_limit = crate::frame_cap::step(settings.fps_limit, *d);
+                settings.store();
+                dirty.0 = true;
+            }
             Act::Motion => {
                 settings.ui_motion = !settings.ui_motion;
                 settings.store();
@@ -970,15 +976,17 @@ fn fit_panel(window: Query<&Window, With<PrimaryWindow>>, mut q: Query<(&FitPane
 }
 
 /// Мышь свободна, пока открыто меню или пауза.
-fn free_cursor(screen: Res<Screen>, mut cursor: Query<&mut CursorOptions, With<PrimaryWindow>>) {
+fn free_cursor(screen: Res<Screen>, intro: Option<Res<crate::intro::Intro>>, mut cursor: Query<&mut CursorOptions, With<PrimaryWindow>>) {
     if *screen == Screen::Playing || crate::shot::active() {
         return;
     }
+    // Под пиксельной заставкой курсора нет, он появляется вместе с меню.
+    let show = !crate::intro::covering(intro.as_deref());
     if let Ok(mut c) = cursor.single_mut()
-        && (c.grab_mode != CursorGrabMode::None || !c.visible)
+        && (c.grab_mode != CursorGrabMode::None || c.visible != show)
     {
         c.grab_mode = CursorGrabMode::None;
-        c.visible = true;
+        c.visible = show;
     }
 }
 
@@ -1714,7 +1722,7 @@ fn worlds_screen(commands: &mut Commands, f: &Fonts, confirm: Option<&str>, rena
                             icon_button(b, f, icon, Act::Rename(m.id.clone()), look);
                         }
                         icon_button(b, f, "⧉", Act::Copy(m.id.clone()), Look::Calm);
-                        let (icon, look) = if confirm == Some(m.id.as_str()) { ("✔", Look::Chosen(Tone::Red)) } else { ("🗑", Look::Calm) };
+                        let (icon, look) = if confirm == Some(m.id.as_str()) { ("✔", Look::Chosen(Tone::Red)) } else { (crate::style::BIN, Look::Calm) };
                         icon_button(b, f, icon, Act::Delete(m.id.clone()), look);
                     });
                 });
@@ -2083,6 +2091,8 @@ fn settings_screen(commands: &mut Commands, f: &Fonts, s: &Settings, scroll: f32
                             note(l, "Среднее добавляет тени в углах и под предметами. Высокое — ещё чёткие тени и тень от ближайшей лампы.");
                             toggle(l, "Вертикальная синхронизация", s.vsync, Act::Vsync);
                             note(l, "Убирает разрывы картинки. Выключи, если игра кажется медленной на отклик.");
+                            plus_minus(l, if s.fps_limit == 0 { "Предел FPS: нет".to_string() } else { format!("Предел FPS: {}", s.fps_limit) }, Act::FpsLimit(-1), Act::FpsLimit(1));
+                            note(l, "При включённой синхронизации кадров всё равно не больше, чем показывает монитор.");
                             toggle(l, "Живой интерфейс", s.ui_motion, Act::Motion);
                             note(l, "Кнопки наклоняются за мышью, градиенты движутся. Выключи, если движение мешает.");
                             plus_minus(l, format!("Тряска камеры: {} %", s.camera_shake), Act::Shake(-1), Act::Shake(1));

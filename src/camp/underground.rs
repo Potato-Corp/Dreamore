@@ -1504,14 +1504,17 @@ fn twinkles(
     time: Res<Time>,
     camera: Query<&GlobalTransform, With<PlayerCamera>>,
     parents: Query<&GlobalTransform, Without<Twinkle>>,
-    mut q: Query<(&Twinkle, &ChildOf, &mut Transform)>,
+    mut q: Query<(&Twinkle, &ChildOf, &InheritedVisibility, &mut Transform)>,
 ) {
     let Ok(cam) = camera.single() else {
         return;
     };
     let now = time.elapsed_secs();
     let face = cam.compute_transform().rotation;
-    for (s, parent, mut tf) in &mut q {
+    for (s, parent, seen, mut tf) in &mut q {
+        if !seen.get() {
+            continue;
+        }
         let Ok(pg) = parents.get(parent.parent()) else {
             continue;
         };
@@ -1519,7 +1522,9 @@ fn twinkles(
         let life = 0.9;
         let t = (now + s.phase).rem_euclid(s.period);
         if t > life {
-            tf.scale = Vec3::ZERO;
+            if tf.scale != Vec3::ZERO {
+                tf.scale = Vec3::ZERO;
+            }
             continue;
         }
         let k = t / life;
@@ -1572,8 +1577,7 @@ fn miner_lamp(
 /// Пересобрать грязные куски стен.
 fn remesh_now(commands: &mut Commands, meshes: &mut Assets<Mesh>, state: &mut MineState) {
     let dirty: Vec<IVec3> = state.dirty.drain().collect();
-    for c in dirty {
-        let [shell, slabs, shell_s, slabs_s] = mine::chunk_mesh(c);
+    for (c, [shell, slabs, shell_s, slabs_s]) in crate::par::map(dirty, |c| (c, mine::chunk_mesh(c))) {
         // Слой кусков — один этаж (см. `mine::GAP`).
         let floor = mine::level_of(mine::Y_LO + (c.y * mine::CHUNK) as f32 + 1.0);
         let root = state.rock[floor];
@@ -2573,16 +2577,21 @@ fn wall_torches(
     }
 }
 
-/// Огонь факела шахты: кадры живого огня (`smooth::torch_fire`), у каждого факела своя фаза.
+/// Огонь факела шахты: кадры живого огня (`smooth::torch_fire`), у каждого факела своя фаза. Меняется
+/// только огонь, который сейчас на экране: смена меша дорогая (рамка, шейдер, отправка на видеокарту), а
+/// факелов в шахте больше двухсот, и до 2026-12-17 все они горели каждый кадр, даже когда игрок наверху.
 #[derive(Component)]
 struct MineFlame(f32);
 
-fn mine_flames(time: Res<Time>, mut frames: Local<Vec<Handle<Mesh>>>, mut meshes: ResMut<Assets<Mesh>>, mut q: Query<(&MineFlame, &mut Mesh3d)>) {
+fn mine_flames(time: Res<Time>, mut frames: Local<Vec<Handle<Mesh>>>, mut meshes: ResMut<Assets<Mesh>>, mut q: Query<(&MineFlame, &ViewVisibility, &mut Mesh3d)>) {
     if frames.is_empty() {
         *frames = (0..super::smooth::FIRE_FRAMES).map(|f| meshes.add(super::smooth::torch_fire(f, Vec3::Y * 0.47, 0.075, 0.38))).collect();
     }
     let t = time.elapsed_secs();
-    for (f, mut mesh) in &mut q {
+    for (f, seen, mut mesh) in &mut q {
+        if !seen.get() {
+            continue;
+        }
         let k = ((t / 0.06 + f.0 * 4.0) as i64).rem_euclid(frames.len() as i64) as usize;
         if mesh.0 != frames[k] {
             mesh.0 = frames[k].clone();
@@ -2590,9 +2599,12 @@ fn mine_flames(time: Res<Time>, mut frames: Local<Vec<Handle<Mesh>>>, mut meshes
     }
 }
 
-fn torches(time: Res<Time>, mut q: Query<(&TorchLight, &MineLight, &mut PointLight)>) {
+fn torches(time: Res<Time>, mut q: Query<(&TorchLight, &MineLight, &InheritedVisibility, &mut PointLight)>) {
     let t = time.elapsed_secs();
-    for (l, m, mut p) in &mut q {
+    for (l, m, seen, mut p) in &mut q {
+        if !seen.get() {
+            continue;
+        }
         p.intensity = m.base * (0.85 + 0.1 * (t * 9.0 + l.phase).sin() + 0.05 * (t * 17.0 + l.phase * 1.3).sin());
     }
 }

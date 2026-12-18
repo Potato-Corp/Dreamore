@@ -232,7 +232,7 @@ fn safe_spot(at: Vec3, dir: Vec3, height: f32, placed: &Query<&Transform, With<c
     !near_build(at, placed)
 }
 
-type Trees<'w, 's> = Query<'w, 's, (Entity, &'static Transform, &'static Solid), (With<PlanIdx>, With<ChunkOf>, Without<Falling>)>;
+type Trees<'w, 's> = Query<'w, 's, (Entity, &'static Transform, &'static Solid), (With<PlanIdx>, With<ChunkOf>, Without<Falling>, Without<crate::farm::trees::Grown>)>;
 
 #[allow(clippy::too_many_arguments)]
 fn schedule(

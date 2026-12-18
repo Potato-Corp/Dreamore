@@ -825,7 +825,7 @@ fn draw(item: Item) -> Canvas {
             c.stroke(v(14.5, 17.5) - n * 4.6, v(14.5, 17.5) + n * 4.6, 2.4, 2.4, &STRAW, |_, s| if s > 0.0 { 1 } else { 0 });
         }
         // Настоящие иконки — в атласе (`assets/icons_src`), это запас.
-        Item::WheatSeeds | Item::RadishSeeds | Item::Radish => {
+        Item::WheatSeeds | Item::RadishSeeds | Item::Radish | Item::PalmSapling | Item::MapleSapling | Item::Compost => {
             c.disc(v(16.0, 18.0), if item == Item::Radish { 9.0 } else { 7.0 }, if item == Item::RadishSeeds { &GOLD_BAR } else { &STRAW });
         }
         Item::Reed => {

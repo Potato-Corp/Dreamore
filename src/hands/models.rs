@@ -390,7 +390,8 @@ pub fn item_vox(item: Item, parts: [u8; 3]) -> Vox {
                 m.capsule(v(k as f32 * 0.6, 4.5, 0.0), v(k as f32 * 2.0, 8.5, 0.0), 0.7, |_, _| [0.34, 0.62, 0.22]);
             }
         }
-        Item::WheatSeeds | Item::RadishSeeds => {
+        // Рисуются гладкие модели (`element_smooth`), это запас.
+        Item::WheatSeeds | Item::RadishSeeds | Item::PalmSapling | Item::MapleSapling | Item::Compost => {
             let c = if item == Item::WheatSeeds { [0.90, 0.72, 0.36] } else { [0.62, 0.34, 0.24] };
             m.capsule(v(-1.0, 1.0, 0.0), v(1.0, 1.0, 0.0), 2.0, |_, _| c);
         }
@@ -811,19 +812,54 @@ fn part_color(level: u8) -> Rgb {
     crate::inventory::mods::Material::of(level).tint().unwrap_or([0.66, 0.70, 0.76])
 }
 
-/// Ствол и вставки (кольца) удочки — цвета своего материала.
+/// Камень выше золота (пирит … пейнит): у удочки свой вид, как у топовых инструментов.
+fn rod_gem(level: u8) -> bool {
+    use crate::inventory::mods::Material;
+    let m = Material::of(level);
+    level > 0 && m.blade_ok() && m.rank() > Material::Gold.rank()
+}
+
+/// Ствол и вставки (кольца) удочки — цвета своего материала. Выше золота (пользователь 2026-12-18:
+/// «текстуру другую и вид, как у инструментов»): ствол гранёный, у бенитоита и пейнита их рисунок со
+/// свечением; у танзанита и выше у основания друза; крюк выше золота — кристалл-навершие рукояти.
 fn tint_rod(m: &mut Vox, parts: [u8; 3]) {
-    use crate::inventory::mods::{INSERT, SHAFT, recolor};
-    let (shaft, insert) = (parts[SHAFT], parts[INSERT]);
+    use crate::inventory::mods::{HOOK, INSERT, Material, SHAFT, recolor, top_pattern};
+    let (shaft, insert, hook) = (parts[SHAFT], parts[INSERT], parts[HOOK]);
+    let paint = |l: u8, p: IVec3, c: Rgb| top_pattern(l, p, c).unwrap_or_else(|| recolor(c, part_color(l)));
+    let gem = rod_gem(shaft);
     m.recolor(|p, c| {
         if shaft > 0 && c == WOOD_LIGHT && p.y >= 5 {
-            recolor([0.7; 3], part_color(shaft))
+            if gem {
+                // Косые светлые грани по спирали вокруг ствола.
+                let facet = (p.y + 2 * p.x - p.z).rem_euclid(4) == 0;
+                paint(shaft, p, if facet { [0.95; 3] } else { [0.7; 3] })
+            } else {
+                recolor([0.7; 3], part_color(shaft))
+            }
         } else if insert > 0 && c == GOLD {
             part_color(insert)
         } else {
             c
         }
     });
+    if gem && tool_shapes::own_shape(Material::of(shaft)) {
+        // Друза у основания ствола: четыре косых кристалла вверх-наружу.
+        for (x, y, z, dx, dz) in [(1, 6, 0, 1, 0), (-2, 7, -1, -1, 0), (0, 8, 1, 0, 1), (-1, 9, -2, 0, -1)] {
+            for k in 0..3 {
+                let p = iv(x + dx * k, y + k, z + dz * k);
+                m.set(p, paint(shaft, p, if k == 2 { [0.98; 3] } else { [0.62; 3] }));
+            }
+        }
+    }
+    if rod_gem(hook) {
+        // Тёмный торец рукояти становится камнем крюка, под ним остриё.
+        for (y, r) in [(-10, 2), (-11, 2), (-12, 1), (-13, 1)] {
+            m.block(iv(-r, y, -r), iv(r - 1, y, r - 1), |p| {
+                let light = y == -13 || p.x + p.z < -1;
+                paint(hook, p, if light { [0.95; 3] } else { [0.6; 3] })
+            });
+        }
+    }
 }
 
 fn rod(m: &mut Vox) {
@@ -1281,6 +1317,53 @@ pub fn arm() -> Mesh {
 mod tests {
     use super::*;
     use bevy::mesh::VertexAttributeValues;
+
+    /// Удочки по материалам, вид сбоку (сырой RGB): `cargo test rod_sheet -- --ignored` → `shots/rod_sheet.raw`.
+    #[test]
+    #[ignore]
+    fn rod_sheet() {
+        let looks: [[u8; 3]; 7] = [[0, 0, 0], [3, 3, 3], [4, 4, 4], [5, 5, 5], [7, 7, 7], [8, 8, 8], [9, 9, 9]];
+        let (cw, ch, s) = (16, 76, 4);
+        let (w, h) = (cw * looks.len() as i32 * s, ch * s);
+        let mut out = vec![70u8; (w * h * 3) as usize];
+        for (n, parts) in looks.into_iter().enumerate() {
+            let mut m = Vox::default();
+            rod(&mut m);
+            tint_rod(&mut m, parts);
+            let (lo, hi) = m.bounds();
+            for y in lo.y..=hi.y {
+                for x in lo.x..=hi.x {
+                    // Ближняя к зрителю клетка (смотрим с −Z).
+                    let Some(c) = (lo.z..=hi.z).find_map(|z| m.get(iv(x, y, z))) else { continue };
+                    let (px, py) = (n as i32 * cw + x + 6, 62 - y);
+                    for dy in 0..s {
+                        for dx in 0..s {
+                            let i = (((py * s + dy) * w + px * s + dx) * 3) as usize;
+                            out[i..i + 3].copy_from_slice(&c.map(|v| (v.clamp(0.0, 1.0) * 255.0) as u8));
+                        }
+                    }
+                }
+            }
+        }
+        std::fs::write("shots/rod_sheet.raw", out).unwrap();
+    }
+
+    #[test]
+    fn top_rod_looks_differ() {
+        let cells = |parts: [u8; 3]| {
+            let mut m = Vox::default();
+            rod(&mut m);
+            tint_rod(&mut m, parts);
+            m
+        };
+        let gold = cells([3, 3, 3]);
+        let painite = cells([9, 9, 9]);
+        // Друза и навершие добавляют клетки, остриё навершия — ниже рукояти.
+        assert!(painite.len() > gold.len());
+        assert!(painite.bounds().0.y < gold.bounds().0.y);
+        // Верх удилища на месте: кончик лески считается от него.
+        assert_eq!(painite.bounds().1.y, gold.bounds().1.y);
+    }
 
     #[test]
     fn models_have_no_nan() {

@@ -91,7 +91,7 @@ fn world() -> Vec<(String, Mesh)> {
     for (n, g) in crate::structures::props::sheet() {
         v.push((n, g.build()));
     }
-    for s in crate::farm::look::sheet() {
+    for s in crate::farm::look::sheet().into_iter().chain(crate::farm::trees::sheet()) {
         v.push(s);
     }
     for b in [false, true] {

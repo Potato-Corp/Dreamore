@@ -332,9 +332,13 @@ fn held(
     }
 }
 
-fn animate(time: Res<Time>, assets: Res<TorchAssets>, mut q: Query<(&Flame, &mut Mesh3d, &mut Transform)>) {
+fn animate(time: Res<Time>, assets: Res<TorchAssets>, mut q: Query<(&Flame, &ViewVisibility, &mut Mesh3d, &mut Transform)>) {
     let t = time.elapsed_secs();
-    for (f, mut mesh, mut tf) in &mut q {
+    for (f, seen, mut mesh, mut tf) in &mut q {
+        // Невидимый огонь не трогаем (см. `underground::mine_flames`).
+        if !seen.get() {
+            continue;
+        }
         let (list, secs) = if f.held { (&assets.held[..], FRAME_SECS) } else { (&assets.placed[..], FIRE_SECS) };
         let frame = ((t / secs + f.phase * 4.0) as i64).rem_euclid(list.len() as i64) as usize;
         if mesh.0 != list[frame] {

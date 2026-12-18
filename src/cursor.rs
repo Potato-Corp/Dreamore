@@ -8,6 +8,9 @@
 //! В самой игре (инвентарь, станции, чат) он тот же, но из крупных пикселей, как кнопки меню (`pixel_frame`).
 //! В терминале смерти и создания мира курсор другой: крупные пиксели, цвет сообщений терминала с тёмно-зелёным контуром.
 //!
+//! На предупреждении об эпилепсии — те же крупные пиксели, но красные. Под пиксельной заставкой курсор
+//! спрятан и появляется вместе с меню (`intro::covering`).
+//!
 //! Захват и видимость мыши остаются у `player::cursor_capture`, `menu::free_cursor` и остальных.
 //!
 //! Что нажимается: узлы с `Clickable` (его требуют компоненты кнопок) и с `Interaction`.
@@ -89,14 +92,12 @@ const TERM: [&str; 11] = [
     "O...OO..",
 ];
 
-/// Картинка курсора терминала: клетка — `cell` точек экрана. `over` — мышь над буквой.
-fn term_frame(cell: u32, over: bool) -> Image {
+/// Картинка курсора крупными пикселями: клетка — `cell` точек экрана, контур и заливка.
+fn term_frame(cell: u32, rim: [u8; 4], fill: [u8; 4]) -> Image {
     let side = cell * TERM.len() as u32;
-    // Цвет сообщений терминала (`death_system::GREEN`), над буквой — их же яркий.
-    let fill = if over { crate::death_system::BRIGHT } else { crate::death_system::GREEN }.to_srgba().to_u8_array();
     let data = (0..side * side)
         .flat_map(|i| match TERM[(i / side / cell) as usize].as_bytes().get((i % side / cell) as usize) {
-            Some(b'O') => [6, 64, 22, 255],
+            Some(b'O') => rim,
             Some(b'#') => fill,
             _ => [0; 4],
         })
@@ -179,6 +180,18 @@ fn side_px(sf: f32) -> u32 {
     ((SIDE * sf * 1.25) as u32).clamp(32, 96)
 }
 
+/// Контур и заливка курсоров крупными пикселями: терминал, он же над буквой, предупреждение, он же над кнопкой.
+fn special() -> [([u8; 4], [u8; 4]); 4] {
+    let green = [6, 64, 22, 255];
+    let red = [74, 0, 0, 255];
+    [
+        (green, crate::death_system::GREEN.to_srgba().to_u8_array()),
+        (green, crate::death_system::BRIGHT.to_srgba().to_u8_array()),
+        (red, crate::warning::RED.to_srgba().to_u8_array()),
+        (red, [255, 96, 80, 255]),
+    ]
+}
+
 /// Нарисованные кадры и где сейчас анимация.
 #[derive(Default)]
 struct Art {
@@ -214,7 +227,7 @@ fn animate(
     window: Query<(Entity, &Window, &CursorOptions), With<PrimaryWindow>>,
     nodes: Query<(&RelativeCursorPosition, &InheritedVisibility), With<Clickable>>,
     plain: Query<(&Interaction, &InheritedVisibility)>,
-    (death, screen): (Res<crate::death_system::DeathState>, Res<crate::menu::Screen>),
+    (death, screen, warning): (Res<crate::death_system::DeathState>, Res<crate::menu::Screen>, Option<Res<crate::warning::Pending>>),
     mut images: ResMut<Assets<Image>>,
     mut art: Local<Art>,
 ) {
@@ -239,9 +252,9 @@ fn animate(
                 CursorIcon::Custom(CustomCursor::Image(CustomCursorImage { handle, hotspot: (spot, spot), ..default() }))
             })
             .collect();
-        // Кадры терминала — в конце, после обычных.
-        for over in [false, true] {
-            let handle = images.add(term_frame(term_cell(w.scale_factor()), over));
+        // Кадры терминала (цвет его сообщений, над буквой — яркий) и предупреждения — в конце, после обычных.
+        for (rim, fill) in special() {
+            let handle = images.add(term_frame(term_cell(w.scale_factor()), rim, fill));
             art.frames.push(CursorIcon::Custom(CustomCursor::Image(CustomCursorImage { handle, hotspot: (0, 0), ..default() })));
         }
         art.side = side;
@@ -252,7 +265,9 @@ fn animate(
     art.hover = toward(art.hover, over, dt / HOVER_SECS);
     art.press = toward(art.press, mouse.pressed(MouseButton::Left), dt / PRESS_SECS);
     art.flow = (art.flow + dt / FLOW_SECS).fract();
-    let i = if death.hide_hud() {
+    let i = if warning.is_some() {
+        FRAMES * 2 + 2 + usize::from(over)
+    } else if death.hide_hud() {
         FRAMES * 2 + usize::from(over)
     } else {
         index(art.hover, art.press, art.flow) + if *screen == crate::menu::Screen::Playing { FRAMES } else { 0 }
@@ -295,7 +310,7 @@ mod tests {
             assert_eq!(row.len(), TERM[0].len(), "строка {y}");
         }
         for sf in [1.0, 1.25, 1.5, 2.0] {
-            let img = term_frame(term_cell(sf), false);
+            let img = term_frame(term_cell(sf), special()[0].0, special()[0].1);
             assert!(img.width() <= 96);
             assert_eq!(img.data.unwrap()[3], 255, "кончик закрашен");
         }
@@ -310,6 +325,15 @@ mod tests {
             let spot = (PAD / SIDE * side as f32).round() as u32;
             assert_eq!(a(spot, spot), 255, "кончик закрашен при {sf}");
             assert!((0..side).all(|i| a(i, side - 1) == 0 && a(side - 1, i) == 0), "не обрезан при {sf}");
+        }
+    }
+
+    /// `shots/cursor_red_*.png`: предупреждение, обычный и над кнопкой.
+    #[test]
+    #[ignore]
+    fn red_cursor_sheet() {
+        for (k, (rim, fill)) in special().into_iter().enumerate().skip(2) {
+            term_frame(term_cell(1.0), rim, fill).try_into_dynamic().unwrap().save(format!("shots/cursor_red_{}.png", k - 2)).unwrap();
         }
     }
 
@@ -351,7 +375,7 @@ mod tests {
             }
         }
         // Последним — курсор терминала.
-        let term = term_frame(12, false).data.unwrap();
+        let term = term_frame(12, special()[0].0, special()[0].1).data.unwrap();
         for (i, c) in term.chunks(4).enumerate().filter(|(_, c)| c[3] > 0) {
             let (x, y) = (i as u32 % 132 + states.len() as u32 * side + 14, i as u32 / 132 + 14);
             out[((y * w + x) * 4) as usize..][..4].copy_from_slice(c);

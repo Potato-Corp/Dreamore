@@ -286,6 +286,8 @@ TWILIGHT продолжает работу.
 = Barrel opens
 Взмах
 = Whoosh
+Достижение
+= Achievement
 Качнулся фонарь
 = Lantern sways
 Плюх

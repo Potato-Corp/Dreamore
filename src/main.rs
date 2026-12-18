@@ -50,6 +50,7 @@ mod level;
 mod shop;
 mod larbador;
 mod pda;
+mod par;
 mod tour;
 mod picture;
 mod pick;
@@ -86,6 +87,7 @@ mod loading;
 mod net;
 mod os_keys;
 mod film;
+mod frame_cap;
 mod world;
 mod structures;
 mod sector;
@@ -184,6 +186,7 @@ fn main() {
                     ..default()
                 })
                 .set(ImagePlugin::default_nearest())
+                .set(par::pools())
                 .set(AssetPlugin {
                     file_path: find_assets(),
                     ..default()
@@ -237,7 +240,7 @@ fn main() {
         .add_plugins(dunes::DunesPlugin)
         .add_plugins((intro::IntroPlugin, warning::WarningPlugin))
         .add_plugins((amber::AmberPlugin, camp::sulfur::SulfurPlugin, locate::LocatePlugin, seacave::SeaCavePlugin, structures::StructuresPlugin, testworld::TestWorldPlugin, patchworld::PatchWorldPlugin))
-        .add_plugins((window_mode::WindowModePlugin, film::FilmPlugin, loading::LoadingPlugin))
+        .add_plugins((window_mode::WindowModePlugin, film::FilmPlugin, frame_cap::FrameCapPlugin, loading::LoadingPlugin))
         .add_systems(Update, window_icon)
         .run();
 }

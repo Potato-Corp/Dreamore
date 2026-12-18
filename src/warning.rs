@@ -4,6 +4,7 @@
 //! и музыка меню ждут, пока игрок не нажмёт Proceed. После нажатия в папке сохранений
 //! появляется файл `epilepsy_warning_seen`, и экран больше никогда не показывается.
 //! Пока экран висит, играет обычный белый шум (`WhiteNoise`, бесконечный источник звука в коде, без файла).
+//! Курсор на этом экране красный, крупными пикселями (`cursor`).
 //! В режиме снимков не показывается; `DREAMORE_WARNING=1` — показать принудительно.
 //!
 //! Вид (правки 2026-12-11): пиксельный шрифт Monocraft (OFL, «как в Майнкрафте»), текст медленно
@@ -20,9 +21,10 @@ use bevy::prelude::*;
 use bevy::ui::{FocusPolicy, RelativeCursorPosition};
 
 const SEEN_FILE: &str = "epilepsy_warning_seen";
-const RED: Color = Color::srgb(0.90, 0.08, 0.08);
-/// Громкость белого шума (0..1). Правки 2026-12-12c: «сильно тише» (было 0,12); Part 4.3 — ещё тише (было 0,03).
-const NOISE_VOLUME: f32 = 0.018;
+pub const RED: Color = Color::srgb(0.90, 0.08, 0.08);
+/// Громкость белого шума (0..1). Правки 2026-12-12c: «сильно тише» (было 0,12); Part 4.3 — ещё тише (было 0,03);
+/// 2026-12-17 — снова намного тише (было 0,018).
+const NOISE_VOLUME: f32 = 0.004;
 const RED_DARK: Color = Color::srgb(0.30, 0.0, 0.0);
 /// Шрифт экрана: пиксельный Monocraft (OFL, `assets/fonts/Monocraft-OFL.txt`).
 const FONT: &[u8] = include_bytes!("../assets/fonts/Monocraft.ttf");
@@ -54,7 +56,7 @@ pub fn needed(launch: &Launch) -> bool {
 
 /// Пока предупреждение не принято. `ui` — экран уже построен.
 #[derive(Resource)]
-struct Pending {
+pub struct Pending {
     ui: bool,
     /// Когда нажали Proceed (секунды): дальше идёт анимация ухода.
     pressed: Option<f32>,
@@ -73,7 +75,7 @@ struct WarningRoot;
 
 #[derive(Component)]
 #[require(crate::cursor::Clickable)]
-struct ProceedButton;
+pub struct ProceedButton;
 
 #[derive(Component)]
 struct Noise;
@@ -230,7 +232,7 @@ fn spawn_ui(mut commands: Commands, mut pending: ResMut<Pending>, fonts: Option<
 
 /// Ввод до меню не доходит (меню ловит клики по положению курсора, а не по фокусу).
 /// Клик по Proceed, Enter или пробел — принять.
-fn input(
+pub fn input(
     time: Res<Time>,
     pending: Option<ResMut<Pending>>,
     button: Query<&RelativeCursorPosition, With<ProceedButton>>,

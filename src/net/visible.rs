@@ -127,13 +127,19 @@ pub fn held_item(code: u32) -> Option<Item> {
 
 /// Своё для `Pose`: предмет в руке, пауза (меню Esc или настройки поверх мира), счётчик ударов.
 pub fn fill(world: &World, pose: &mut Pose) {
-    pose.held = held_code(world.get_resource::<Inventory>().and_then(Inventory::held));
+    let held = world.get_resource::<Inventory>().and_then(Inventory::held_stack);
+    pose.held = held_code(held.map(|s| s.item));
+    pose.parts = held.map_or([0; 3], |s| s.mods.parts);
     pose.paused = world.get_resource::<Screen>().is_some_and(|s| matches!(s, Screen::Pause | Screen::Settings));
     pose.swing = world.get_resource::<Swings>().map_or(0, |s| s.0);
     pose.vib = world.get_resource::<crate::dunes::seismo::Vibration>().map_or(0.0, |v| v.value);
     pose.hurt = world.get_resource::<Hurts>().map_or(0, |h| h.count);
     // Мёртв — от смерти до возрождения; терминал создания мира смертью не считается.
     pose.dead = world.get_resource::<crate::death_system::DeathState>().is_some_and(|d| !d.alive() && !d.booting());
+    // Поплавок: пока он над водой или в ней (пойманная рыба летит — уже нет).
+    let fishing = world.get_resource::<crate::fishing::Fishing>();
+    pose.bobber = fishing.filter(|f| f.bobber_out()).map(|f| f.bobber().to_array());
+    pose.tug = fishing.map_or(0.0, |f| f.tension());
 }
 
 /// Подставным фигурам: (предмет, пауза, счётчик взмахов) по переменным из шапки.

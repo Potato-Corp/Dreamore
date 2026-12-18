@@ -22,7 +22,7 @@ pub const SEED: u32 = 0x9A7C_4F01;
 /// Из какого мира взяты куски (решение пользователя 2026-12-09).
 pub const SOURCE: u32 = 1;
 /// Номер сборки: поднять — мир пересоздастся у пользователя.
-pub const VERSION: u32 = 15;
+pub const VERSION: u32 = 16;
 /// Id папки сохранения.
 pub const SAVE_ID: &str = "patch";
 /// Высота платформы (как у тестового мира: море на 14,6 под ней).
@@ -305,6 +305,10 @@ fn furnish(
         let store = (item == Item::Chest).then(update5_chest);
         place.write(SpawnPlaced { item, at, yaw: std::f32::consts::PI, store });
     }
+    // v16 (Update 6.1): наковальня и сундук со всем для посевов, саженцев, рыбалки и высших уровней.
+    let pi = std::f32::consts::PI;
+    place.write(SpawnPlaced { item: Item::Anvil, at: Vec3::new(6.0, PLATFORM_Y - 0.06, UPDATE61_Z), yaw: pi, store: None });
+    place.write(SpawnPlaced { item: Item::Chest, at: Vec3::new(9.0, PLATFORM_Y - 0.06, UPDATE61_Z), yaw: pi, store: Some(update61_chest()) });
     // Гладкие фонарь, дверь, люк и станции этапа B (v9).
     crate::building::placement::smooth_row(FURNITURE_CELL + IVec3::new(0, 0, 8));
 }
@@ -342,6 +346,40 @@ fn update5_chest() -> [Option<Stack>; CHEST_SLOTS] {
         (Item::Picture, 1),
     ];
     for (k, (item, n)) in things.into_iter().enumerate().take(CHEST_SLOTS) {
+        s[k] = Some(Stack::new(item, n));
+    }
+    s
+}
+
+/// Ряд Update 6.1 (наковальня и сундук) — на 4 м севернее площадки Update 5.
+const UPDATE61_Z: f32 = 32.0;
+
+/// Чем проверять Update 6.1: косой вспахать, посадить, полить, удобрить; саженцы; удочка;
+/// камни выше золота — на наковальню (лезвие, крюк, ствол).
+pub fn update61_chest() -> [Option<Stack>; CHEST_SLOTS] {
+    use crate::camp::ore::Mineral;
+    let mut s = [None; CHEST_SLOTS];
+    let things: [(Item, u32); 18] = [
+        (Item::Scythe, 1),
+        (Item::WheatSeeds, 16),
+        (Item::RadishSeeds, 16),
+        (Item::Potato, 8),
+        (Item::Carrot, 8),
+        (Item::WaterBottle, 2),
+        (Item::Compost, 8),
+        (Item::PalmSapling, 4),
+        (Item::MapleSapling, 4),
+        (Item::FishingRod, 1),
+        (Item::Pickaxe, 1),
+        (Item::IronIngot, 8),
+        (Item::GoldIngot, 4),
+        (Item::Ore(Mineral::Ruby), 4),
+        (Item::Ore(Mineral::Tanzanite), 4),
+        (Item::Ore(Mineral::Benitoite), 4),
+        (Item::Ore(Mineral::Painite), 4),
+        (Item::Torch, 8),
+    ];
+    for (k, (item, n)) in things.into_iter().enumerate() {
         s[k] = Some(Stack::new(item, n));
     }
     s

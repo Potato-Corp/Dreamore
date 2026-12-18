@@ -4,7 +4,8 @@
 //!   DREAMORE_FILM_FROM / _TO       с какого по какой кадр писать (0 и 600)
 //!   DREAMORE_FILM_EVERY            писать каждый N-й кадр (2)
 //!   DREAMORE_FILM_DO="120:load:ID;700:title;900:esc"   действия на кадрах:
-//!       load:ID — загрузить мир, new:зерно — создать мир, title — «В главное меню», quit — выйти, esc — нажать Esc,
+//!       load:ID — загрузить мир, new:зерно — создать мир, title — «В главное меню», quit — выйти, esc и enter — нажать клавишу,
+//!       click:FpsLimit(-1) — щёлкнуть кнопку меню с этим действием (`menu::Act`, как в Debug),
 //!       chat:/команда — команда чата (смерть от обвала: chat:/death rock)
 //! После кадра _TO игра закрывается сама.
 
@@ -41,7 +42,8 @@ impl Plugin for FilmPlugin {
             focused_mode: bevy::winit::UpdateMode::Continuous,
             unfocused_mode: bevy::winit::UpdateMode::Continuous,
         })
-        .add_systems(PreUpdate, act.after(bevy::input::InputSystems))
+        .add_systems(PreUpdate, act.after(bevy::input::InputSystems).before(crate::warning::input))
+        .add_systems(PreUpdate, click.after(bevy::ui::UiSystems::Focus))
         .add_systems(Last, record);
     }
 }
@@ -74,11 +76,30 @@ fn act(
             "new" => cmd.0 = Some(crate::save::Command::Create(crate::save::NewWorld { seed: arg.to_string(), ..default() })),
             "quit" => cmd.0 = Some(crate::save::Command::Quit),
             "esc" => keys.press(KeyCode::Escape),
+            "enter" => keys.press(KeyCode::Enter),
             "chat" => {
                 chat.pending.push(arg.to_string());
                 chat.open = true;
             }
+            "click" => {}
             _ => warn!("FILM: неизвестное действие {a}"),
+        }
+    }
+}
+
+/// Щелчок по кнопке меню: мышь «над ней» два кадра, в первом нажата, во втором отпущена.
+fn click(film: Res<Film>, mut mouse: ResMut<ButtonInput<MouseButton>>, mut q: Query<(&crate::menu::Act, &mut bevy::ui::RelativeCursorPosition)>) {
+    for (n, a) in &film.script {
+        let Some(name) = a.strip_prefix("click:").filter(|_| *n == film.frame || *n + 1 == film.frame) else { continue };
+        let Some((_, mut at)) = q.iter_mut().find(|(act, _)| format!("{act:?}") == name) else {
+            warn!("FILM: нет кнопки {name}");
+            continue;
+        };
+        at.cursor_over = true;
+        if *n == film.frame {
+            mouse.press(MouseButton::Left);
+        } else {
+            mouse.release(MouseButton::Left);
         }
     }
 }
@@ -86,6 +107,7 @@ fn act(
 fn record(mut commands: Commands, mut film: ResMut<Film>, time: Res<Time<Real>>, mut exit: MessageWriter<AppExit>, mut keys: ResMut<ButtonInput<KeyCode>>) {
     film.frame += 1;
     keys.release(KeyCode::Escape);
+    keys.release(KeyCode::Enter);
     let f = film.frame;
     if f >= film.from && f <= film.to && (f - film.from).is_multiple_of(film.every) {
         let path = format!("{}/f{:05}_{:05}.png", film.dir, f, time.elapsed().as_millis());

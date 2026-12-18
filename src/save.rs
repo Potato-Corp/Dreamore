@@ -379,6 +379,8 @@ pub struct SaveData {
     pub thirst: Option<f32>,
     /// Опыт игрока (`level`), в старых сохранениях нет — ноль.
     pub xp: u32,
+    /// Выданные награды бестиария рыб (`fishing::finds`), биты; в старых сохранениях нет — ноль.
+    pub fish_reward: u8,
     /// Маяки мест смерти, до которых ещё не дошли.
     pub beacon: Vec<Vec3>,
     /// Что игрок находил (бестиарии и рецепты) и спрятано ли окно крафта.
@@ -407,6 +409,8 @@ pub struct SaveData {
     pub sector: Vec<String>,
     /// Грядки и посевы (`farm::save_lines`), в старых сохранениях нет.
     pub farm: Vec<String>,
+    /// Посаженные деревья (`farm::trees::save_lines`).
+    pub trees: Vec<String>,
     /// Выданные сундуки построек мира (`structures::save_lines`), в старых сохранениях нет.
     pub structures: Vec<String>,
 }
@@ -584,6 +588,9 @@ impl SaveData {
         if self.xp > 0 {
             let _ = writeln!(s, "xp {}", self.xp);
         }
+        if self.fish_reward > 0 {
+            let _ = writeln!(s, "fishreward {}", self.fish_reward);
+        }
         for l in &self.shop {
             let _ = writeln!(s, "shop {l}");
         }
@@ -592,6 +599,9 @@ impl SaveData {
         }
         for l in &self.farm {
             let _ = writeln!(s, "farm {l}");
+        }
+        for l in &self.trees {
+            let _ = writeln!(s, "tree {l}");
         }
         for l in &self.amber {
             let _ = writeln!(s, "amber {l}");
@@ -725,6 +735,7 @@ impl SaveData {
                 "haygone" => d.hay_gone.extend(v.parse::<u8>()),
                 "thirst" => d.thirst = v.parse().ok(),
                 "xp" => d.xp = v.parse().unwrap_or(0),
+                "fishreward" => d.fish_reward = v.parse().unwrap_or(0),
                 "vitals" => {
                     if let [h, f, o] = nums(v)[..] {
                         d.vitals = Some((h, f, o));
@@ -748,6 +759,7 @@ impl SaveData {
                 "sector" => d.sector.push(v.to_string()),
                 "amber" => d.amber.push(v.to_string()),
                 "farm" => d.farm.push(v.to_string()),
+                "tree" => d.trees.push(v.to_string()),
                 "structures" => d.structures.push(v.to_string()),
                 "oremask" => {
                     if let [i, m] = parts[..]
@@ -866,10 +878,12 @@ pub struct Settings {
     pub prompt_screen: bool,
     /// Язык интерфейса (`lang`). По умолчанию зависит от сборки.
     pub lang: crate::lang::Lang,
-    /// Живой интерфейс: наклоны кнопок и бегущие градиенты (`ui_fx`). По умолчанию — как в Windows.
+    /// Живой интерфейс: наклоны кнопок и бегущие градиенты (`ui_fx`). По умолчанию включён.
     pub ui_motion: bool,
     /// Свет и тени (`light_fx`).
     pub light: crate::light_fx::Quality,
+    /// Предел кадров в секунду (`frame_cap`), 0 — без предела.
+    pub fps_limit: u32,
 }
 
 impl Default for Settings {
@@ -899,8 +913,9 @@ impl Default for Settings {
             subtitles: false,
             prompt_screen: true,
             lang: crate::lang::Lang::default_for_build(),
-            ui_motion: crate::ui_fx::system_motion(),
+            ui_motion: true,
             light: crate::light_fx::Quality::High,
+            fps_limit: 0,
         }
     }
 }
@@ -917,9 +932,16 @@ impl Settings {
     }
 
     pub fn load() -> Self {
+        let s = fs::read_to_string(root().join("settings.txt")).map_or_else(|_| Self::default(), |t| Self::from_text(&t, crate::ui_fx::system_motion()));
+        crate::lang::set(s.lang);
+        s
+    }
+
+    /// Настройки из текста файла. `effects` — включены ли «Эффекты анимации» Windows (нужно старым файлам).
+    fn from_text(text: &str, effects: bool) -> Self {
         let mut s = Self::default();
-        if let Ok(text) = fs::read_to_string(root().join("settings.txt")) {
-            for (k, v) in pairs(&text) {
+        {
+            for (k, v) in pairs(text) {
                 match k {
                     "sensitivity" => s.sensitivity = v.parse().unwrap_or(1.0f32).clamp(0.2, 4.0),
                     "autosave" => s.autosave = v != "0",
@@ -944,7 +966,11 @@ impl Settings {
                     "invert_y" => s.invert_y = v == "1",
                     "subtitles" => s.subtitles = v == "1",
                     "prompt_screen" => s.prompt_screen = v != "0",
-                    "ui_motion" => s.ui_motion = v != "0",
+                    "live_ui" => s.ui_motion = v != "0",
+                    // До 0.9.6 начальное значение бралось из «Эффектов анимации» Windows и записывалось как
+                    // выбор игрока. Выключено при выключенных эффектах — это не выбор, а то самое значение.
+                    "ui_motion" => s.ui_motion = v != "0" || !effects,
+                    "fps_limit" => s.fps_limit = crate::frame_cap::nearest(v.parse().unwrap_or(0u32)),
                     "light" => s.light = crate::light_fx::Quality::from_word(v).unwrap_or(s.light),
                     "lang" => s.lang = crate::lang::Lang::from_word(v).unwrap_or(s.lang),
                     "key_offuse" => s.key_offuse = crate::qol::offhand::key_from(v).filter(|k| crate::qol::offhand::bindable(*k)).unwrap_or(s.key_offuse),
@@ -952,14 +978,17 @@ impl Settings {
                 }
             }
         }
-        crate::lang::set(s.lang);
         s
     }
 
     pub fn store(&self) {
         let _ = fs::create_dir_all(root());
-        let text = format!(
-            "sensitivity {}\nautosave {}\npixel {}\narm {}\ndeath_esc {}\nminimap {}\nminimap_round {}\nminimap_rotate {}\nminimap_zoom {}\nminimap_scale {}\nauto_replace {}\nkey_swap {}\nkey_offuse {}\ncamera_shake {}\nwindow {}\ndiscord {}\nsound {}\nmaster {}\nmusic {}\nvsync {}\ninvert_y {}\nsubtitles {}\nprompt_screen {}\nlang {}\nui_motion {}\nlight {}\n",
+        let _ = fs::write(root().join("settings.txt"), self.to_text());
+    }
+
+    fn to_text(self) -> String {
+        format!(
+            "sensitivity {}\nautosave {}\npixel {}\narm {}\ndeath_esc {}\nminimap {}\nminimap_round {}\nminimap_rotate {}\nminimap_zoom {}\nminimap_scale {}\nauto_replace {}\nkey_swap {}\nkey_offuse {}\ncamera_shake {}\nwindow {}\ndiscord {}\nsound {}\nmaster {}\nmusic {}\nvsync {}\ninvert_y {}\nsubtitles {}\nprompt_screen {}\nlang {}\nlive_ui {}\nlight {}\nfps_limit {}\n",
             self.sensitivity,
             u8::from(self.autosave),
             self.pixel,
@@ -985,9 +1014,9 @@ impl Settings {
             u8::from(self.prompt_screen),
             self.lang.word(),
             u8::from(self.ui_motion),
-            self.light.word()
-        );
-        let _ = fs::write(root().join("settings.txt"), text);
+            self.light.word(),
+            self.fps_limit
+        )
     }
 }
 
@@ -1398,6 +1427,7 @@ fn gather(world: &mut World, meta: Meta) -> SaveData {
     let vitals = Some((v.health, v.hunger, v.oxygen));
     let thirst = Some(v.thirst);
     let xp = crate::level::total(world);
+    let fish_reward = world.resource::<Fishing>().rewards;
     let beacon = crate::death_system::saved_beacon(world);
     let mut seen: Vec<Item> = world.resource::<crate::books::Discovered>().0.iter().copied().collect();
     seen.sort_by_key(|i| i.id());
@@ -1410,6 +1440,7 @@ fn gather(world: &mut World, meta: Meta) -> SaveData {
         dunes: crate::dunes::save_lines(world),
         amber: crate::amber::save_lines(world),
         farm: crate::farm::save_lines(world),
+        trees: crate::farm::trees::save_lines(world),
         pda: crate::pda::save_lines(world),
         larbador: crate::larbador::save_lines(world),
         shop: crate::shop::save_lines(world),
@@ -1425,6 +1456,7 @@ fn gather(world: &mut World, meta: Meta) -> SaveData {
         vitals,
         thirst,
         xp,
+        fish_reward,
         beacon,
         chests,
         fires,
@@ -1543,6 +1575,7 @@ fn apply(world: &mut World, d: SaveData) {
         for (s, m) in &d.log {
             f.log.insert(*s, *m);
         }
+        f.rewards = d.fish_reward;
     }
     // Выкопанное: возвращаем и просим пересобрать рельеф.
     if !d.dug.is_empty() {
@@ -1640,6 +1673,7 @@ fn apply(world: &mut World, d: SaveData) {
     crate::sector::load(world, &d.sector);
     crate::amber::load(world, &d.amber);
     crate::farm::load(world, &d.farm);
+    crate::farm::trees::load(world, &d.trees);
     crate::structures::load(world, &d.structures);
     crate::building::reset(world);
     crate::building::save::load(&d.building);
@@ -1786,6 +1820,7 @@ fn apply_cmd(world: &mut World) {
             world.resource_mut::<crate::books::Discovered>().0.clear();
             *world.resource_mut::<crate::books::Books>() = default();
             world.resource_mut::<Fishing>().log.clear();
+            world.resource_mut::<Fishing>().rewards = 0;
             // КПК нового мира пустой: прошлые записи и очередь уведомлений не переезжают.
             *world.resource_mut::<crate::pda::Pda>() = default();
             let mut meta = Meta::numbered(seed);
@@ -1849,6 +1884,7 @@ fn take_personal(to: &mut SaveData, from: SaveData) {
     to.vitals = from.vitals;
     to.thirst = from.thirst;
     to.xp = from.xp;
+    to.fish_reward = from.fish_reward;
     to.beacon = from.beacon;
     to.seen = from.seen;
     to.craft_hidden = from.craft_hidden;
@@ -1931,6 +1967,22 @@ fn enter_play(world: &mut World) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Предел FPS и «Живой интерфейс» переживают перезапуск; старый файл читается бережно.
+    #[test]
+    fn settings_survive_restart_and_old_files() {
+        assert!(Settings::default().ui_motion, "новому игроку — включён");
+        let s = Settings { fps_limit: 144, ui_motion: false, vsync: false, ..default() };
+        for effects in [true, false] {
+            let r = Settings::from_text(&s.to_text(), effects);
+            assert_eq!((r.fps_limit, r.ui_motion, r.vsync), (144, false, false), "выбор игрока не трогаем");
+        }
+        let old = |v: &str, effects| Settings::from_text(&format!("vsync 1\nui_motion {v}\n"), effects);
+        assert!(!old("0", true).ui_motion, "выключил сам");
+        assert!(old("0", false).ui_motion, "выключено вслед за Windows, а не игроком");
+        assert!(old("1", true).ui_motion && old("1", false).ui_motion);
+        assert_eq!(old("1", true).fps_limit, 0);
+    }
 
     #[test]
     fn renamed_world_keeps_everything_else() {
@@ -2096,7 +2148,9 @@ mod tests {
             vitals: Some((55.5, 40.0, 100.0)),
             thirst: Some(33.0),
             farm: vec!["5 -7 carrot 0.5000 120".into()],
+            trees: vec!["3 -4 maple 0.5000".into()],
             xp: 345,
+            fish_reward: 5,
             beacon: vec![Vec3::new(1.5, -20.0, 3.25)],
             seen: vec![Item::Wood, Item::Fish(Species::Tuna)],
             craft_hidden: true,

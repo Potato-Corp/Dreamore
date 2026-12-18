@@ -46,6 +46,7 @@ impl Plugin for AvatarPlugin {
 #[derive(Clone, Copy)]
 struct Held {
     code: u32,
+    parts: [u8; 3],
     wrist: Entity,
 }
 
@@ -87,6 +88,14 @@ const JOIN_QUIET: f64 = 3.0;
 /// Насколько ниже поверхности плавает тело.
 const DRAFT: f32 = 0.2;
 
+impl Rig {
+    /// Суставы в порядке `avatar_mesh::JOINTS` (как в `SkinnedMesh`).
+    fn joints(&self) -> [Entity; shape::JOINTS] {
+        let ([h0, h1], [k0, k1], [s0, s1], [e0, e1]) = (self.hips, self.knees, self.shoulders, self.elbows);
+        [self.pelvis, self.waist, self.chest, self.neck, h0, h1, k0, k1, s0, s1, e0, e1]
+    }
+}
+
 impl Drown {
     /// Всплыть на шаг. Истина — пора таять.
     fn step(&mut self, at: &mut Vec3, dt: f32) -> bool {
@@ -123,13 +132,14 @@ pub fn death_pose(t: f32) -> (f32, f32, f32, f32) {
 /// Кисть правой руки: на столько ниже локтя (почти конец предплечья).
 const HAND_DOWN: f32 = FOREARM_LEN + FOREARM_R * 0.4;
 
-/// Размер предмета в руке фигуры (самая длинная сторона, м): инструменты как настоящие,
+/// Размер предмета в руке фигуры (самая длинная сторона, м): инструменты как настоящие (коса — почти в рост),
 /// постройки — маленькой копией, как в руке от первого лица.
 fn held_size(item: Item) -> f32 {
     use crate::inventory::Tool;
     match item.tool() {
         Some(Tool::Rod) => 1.1,
         Some(Tool::Basket) => 0.35,
+        Some(Tool::Scythe) => 1.25,
         Some(_) => 0.75,
         None if item.station() => 0.32,
         None => 0.24,
@@ -137,18 +147,20 @@ fn held_size(item: Item) -> f32 {
 }
 
 /// Меш предмета и его масштаб в руке фигуры (по рамке меша).
-fn held_mesh(item: Item) -> (Mesh, f32) {
+/// Третье — самая высокая точка меша (у удочки — кончик), в координатах меша.
+fn held_mesh(item: Item, parts: [u8; 3]) -> (Mesh, f32, Vec3) {
     use bevy::mesh::VertexAttributeValues;
-    let mesh = crate::hands::models::item(item);
-    let ext = match mesh.attribute(Mesh::ATTRIBUTE_POSITION) {
+    let mesh = crate::hands::models::item_with(item, parts);
+    let (ext, top) = match mesh.attribute(Mesh::ATTRIBUTE_POSITION) {
         Some(VertexAttributeValues::Float32x3(pts)) if !pts.is_empty() => {
             let (lo, hi) = pts.iter().fold((Vec3::MAX, Vec3::MIN), |(lo, hi), p| (lo.min(Vec3::from(*p)), hi.max(Vec3::from(*p))));
-            (hi - lo).max_element()
+            let top = pts.iter().map(|p| Vec3::from(*p)).max_by(|a, b| a.y.total_cmp(&b.y)).unwrap_or(Vec3::ZERO);
+            ((hi - lo).max_element(), top)
         }
-        _ => 0.0,
+        _ => (0.0, Vec3::ZERO),
     };
     let scale = if ext > 1e-3 { held_size(item) / ext } else { 1.0 };
-    (mesh, scale)
+    (mesh, scale, top)
 }
 
 /// Снимки: `DREAMORE_NET_DUMMY_SWING_K` — взмах подставных фигур застыл на этой доле.
@@ -164,8 +176,9 @@ fn frozen_swing() -> Option<f32> {
 }
 
 /// Предмет в руке: сменился код — старая кисть с мешем убирается, новая ставится на локоть.
-fn update_held(commands: &mut Commands, acts: &mut Acts, code: u32, elbow: Entity, assets: &mut AvatarAssets, meshes: &mut Assets<Mesh>) {
-    if acts.held.map(|h| h.code) == Some(code) || (acts.held.is_none() && code == 0) {
+#[allow(clippy::too_many_arguments)]
+fn update_held(commands: &mut Commands, id: u32, acts: &mut Acts, (code, parts): (u32, [u8; 3]), elbow: Entity, assets: &mut AvatarAssets, meshes: &mut Assets<Mesh>) {
+    if acts.held.is_some_and(|h| (h.code, h.parts) == (code, parts)) || (acts.held.is_none() && code == 0) {
         return;
     }
     if let Some(h) = acts.held.take() {
@@ -174,16 +187,27 @@ fn update_held(commands: &mut Commands, acts: &mut Acts, code: u32, elbow: Entit
     let Some(item) = super::visible::held_item(code) else {
         return;
     };
-    let (mesh, scale) = assets.items.entry(item).or_insert_with(|| {
-        let (m, s) = held_mesh(item);
-        (meshes.add(m), s)
+    let (mesh, scale, top) = assets.items.entry((item, parts)).or_insert_with(|| {
+        let (m, s, top) = held_mesh(item, parts);
+        (meshes.add(m), s, top)
     });
     let wrist = commands
         .spawn((Transform::from_xyz(0.03, -HAND_DOWN, 0.0), Visibility::default(), ChildOf(elbow)))
         .id();
-    commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(assets.item_mat.clone()), Transform::from_scale(Vec3::splat(*scale)), ChildOf(wrist)));
-    acts.held = Some(Held { code, wrist });
+    let held = commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(assets.item_mat.clone()), Transform::from_scale(Vec3::splat(*scale)), ChildOf(wrist))).id();
+    // Кончик удочки: отсюда идёт леска к поплавку (`fishing::remote`).
+    if item == Item::FishingRod {
+        commands.spawn((RodTipMark(id), Transform::from_translation(*top), ChildOf(held)));
+    }
+    acts.held = Some(Held { code, parts, wrist });
 }
+
+/// Предмет в руке фигуры: меш, масштаб и самая высокая точка меша (кончик удочки).
+type HeldLook = (Handle<Mesh>, f32, Vec3);
+
+/// Кончик удочки в руке фигуры игрока с этим номером.
+#[derive(Component)]
+pub struct RodTipMark(pub u32);
 
 /// Фигура игрока с номером.
 #[derive(Component)]
@@ -222,7 +246,7 @@ pub struct AvatarAssets {
     /// По нику: вид, раскрашенная сетка и материал.
     looks: HashMap<String, (Look, Handle<Mesh>, Handle<BodyMat>)>,
     /// Предметы в руке: меш и масштаб; материал один (цвета в вершинах, как у предметов на земле).
-    items: HashMap<Item, (Handle<Mesh>, f32)>,
+    items: HashMap<(Item, [u8; 3]), HeldLook>,
     item_mat: Handle<StandardMaterial>,
 }
 
@@ -348,12 +372,7 @@ pub fn spawn_rig(
     }
     // Порядок — как `avatar_mesh::JOINTS`. Положение самой сетки не важно (её ведут суставы), но она
     // дочерняя корню — уходит вместе с фигурой.
-    let mut joints = vec![pelvis, waist, chest, neck];
-    joints.extend(hips);
-    joints.extend(knees);
-    joints.extend(shoulders);
-    joints.extend(elbows);
-    debug_assert_eq!(joints.len(), shape::JOINTS);
+    let joints = Rig { pelvis, waist, chest, neck, hips, knees, shoulders, elbows, face: root }.joints().to_vec();
     let mut body = commands.spawn((
         Mesh3d(mesh.clone()),
         MeshMaterial3d(mat.clone()),
@@ -391,7 +410,7 @@ fn sync(
     mut meshes: ResMut<Assets<Mesh>>,
     (mut faces, mut images): (ResMut<super::face::FaceAssets>, ResMut<Assets<Image>>),
     time: Res<Time<Real>>,
-    mut bodies: Query<(Entity, &mut Avatar, &mut Transform)>,
+    mut bodies: Query<(Entity, &mut Avatar, &mut Transform, &mut Visibility)>,
     mut joints: Query<&mut Transform, Without<Avatar>>,
     // Кого уже видели и когда появились первые игроки: сменил скин — сборки нет, вошёл новый — есть.
     (mut known, mut since): (Local<std::collections::HashSet<u32>>, Local<Option<f64>>),
@@ -403,7 +422,7 @@ fn sync(
     let now = time.elapsed_secs_f64();
     let dt = time.delta_secs();
     let mut have: HashMap<u32, Entity> = HashMap::new();
-    for (e, mut a, mut tf) in &mut bodies {
+    for (e, mut a, mut tf, mut vis) in &mut bodies {
         let peer = peers.others().find(|(id, p)| *id == a.id && p.nick == a.nick && p.look() == a.look).map(|(_, p)| p);
         // Игрок ушёл, сменил ник или скин или ещё ни разу не прислал положение — фигуры нет
         // (со сменой скина она тут же появится заново).
@@ -433,7 +452,7 @@ fn sync(
                 a.acts.drown = None;
                 a.acts.born = Some(0.0);
                 if let Some((_, mesh, _)) = assets.looks.get(&a.nick) {
-                    super::rebuild::start(&mut commands, &mut meshes, &assets.item_mat, e, mesh);
+                    super::rebuild::start(&mut commands, &mut meshes, &assets.item_mat, (e, a.rig.joints()), mesh);
                 }
                 a.motion = Motion::new(&seen(&pose, None));
                 tf.scale = Vec3::ONE;
@@ -470,13 +489,13 @@ fn sync(
                 m.base.emissive = LinearRgba::gray(0.55 * glow);
             }
         }
-        // Собирается из пикселей: самой фигуры сначала не видно.
+        // Собирается из пикселей: самой фигуры сначала не видно. Прячется видимостью, а не размером:
+        // пикселям нужны её настоящие суставы (`rebuild::posed`).
+        let hide = dying.is_none() && a.acts.born.is_some_and(super::rebuild::hidden);
+        vis.set_if_neq(if hide { Visibility::Hidden } else { Visibility::Inherited });
         if let Some(t) = a.acts.born {
             let t = t + dt.min(0.1);
             a.acts.born = (dying.is_none() && !super::rebuild::done(t)).then_some(t);
-            if dying.is_none() {
-                tf.scale = Vec3::splat(if super::rebuild::hidden(t) { 0.001 } else { 1.0 });
-            }
         }
         // Удар: короткая красная вспышка (материал трогается только пока она идёт).
         if pose.hurt != a.acts.hurt {
@@ -510,7 +529,7 @@ fn sync(
         }
         let mut b = body::solve(&drive);
         let acts = &mut a.acts;
-        update_held(&mut commands, acts, pose.held, rig.elbows[1], &mut assets, &mut meshes);
+        update_held(&mut commands, a.id, acts, (pose.held, pose.parts), rig.elbows[1], &mut assets, &mut meshes);
         // Правая рука: держит предмет, при ударе машет.
         let mut wrist = body::HOLD_WRIST;
         if acts.held.is_some() {
@@ -577,7 +596,7 @@ fn sync(
         let mut acts = acts;
         if known.insert(id) && now - from > JOIN_QUIET && !pose.dead {
             acts.born = Some(0.0);
-            super::rebuild::start(&mut commands, &mut meshes, &assets.item_mat, root, &mesh);
+            super::rebuild::start(&mut commands, &mut meshes, &assets.item_mat, (root, rig.joints()), &mesh);
         }
         commands.entity(root).insert(Avatar { id, nick: p.nick.clone(), look, motion, rig, acts, mat });
     }

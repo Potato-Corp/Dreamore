@@ -6,6 +6,7 @@
 pub mod flowers;
 pub mod maple;
 pub mod models;
+pub mod plant;
 pub mod rocks;
 
 use crate::player::Player;

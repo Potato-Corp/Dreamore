@@ -23,7 +23,7 @@ use bevy::prelude::*;
 /// Зерно тестового мира (случайное зерно в него не попадёт: `random_seed` даёт другие).
 pub const TEST_SEED: u32 = 0x7E57_0B1D;
 /// Номер сборки тестового мира: поднять — мир пересоздастся у пользователя.
-pub const VERSION: u32 = 12;
+pub const VERSION: u32 = 13;
 /// Id папки сохранения.
 pub const SAVE_ID: &str = "test";
 /// Высота платформы (море на 14,6 — его нет нигде).
@@ -182,6 +182,9 @@ fn furnish(mut stocked: ResMut<crate::structures::Stocked>, screen: Res<crate::m
     for (k, store) in element_chests().into_iter().enumerate() {
         place.write(SpawnPlaced { item: Item::Chest, at: Vec3::new(29.0 + k as f32 * 2.0, PLATFORM_Y - 0.06, 18.0), yaw: std::f32::consts::PI, store: Some(store) });
     }
+    // v13 (Update 6.1): сундук для посевов, саженцев, рыбалки и высших уровней — как в мире патча.
+    let store = crate::patchworld::update61_chest();
+    place.write(SpawnPlaced { item: Item::Chest, at: Vec3::new(33.0, PLATFORM_Y - 0.06, 18.0), yaw: std::f32::consts::PI, store: Some(store) });
 }
 
 #[cfg(test)]
