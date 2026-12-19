@@ -63,7 +63,7 @@ fn world() -> Vec<(String, Mesh)> {
         if let Some(l) = furniture::look(b)
             && seen.insert(std::mem::discriminant(&l))
         {
-            v.push((format!("мебель {b:?}"), furniture_smooth::mesh(l)));
+            v.push((format!("мебель {b:?}"), furniture_smooth::mesh(l, 0)));
         }
     }
     let u = 1.0 / 16.0;

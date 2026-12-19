@@ -216,7 +216,7 @@ fn ray_box(o: Vec3, d: Vec3, lo: Vec3, hi: Vec3) -> Option<f32> {
     (t0 <= t1).then_some(t0)
 }
 
-fn aimed<'a>(cam: &GlobalTransform, props: impl Iterator<Item = (Entity, &'a Prop, &'a Transform)>) -> Option<(Entity, f32)> {
+pub fn aimed<'a>(cam: &GlobalTransform, props: impl Iterator<Item = (Entity, &'a Prop, &'a Transform)>) -> Option<(Entity, f32)> {
     let (o, d) = (cam.translation(), cam.forward().as_vec3());
     props
         .filter_map(|(e, p, tf)| {
@@ -680,13 +680,14 @@ pub fn hit(
     mut stores: ResMut<BarrelStores>,
     mut obstacles: ResMut<crate::nature::Obstacles>,
     (mut spawn, mut notice): (ResMut<BedSpawn>, ResMut<Notice>),
-    (mut debris, mut materials, mut kick, lib, mut landed, time): (
+    (mut debris, mut materials, mut kick, lib, mut landed, time, rules): (
         ResMut<crate::mining::debris::DebrisAssets>,
         ResMut<Assets<StandardMaterial>>,
         ResMut<crate::player::ViewKick>,
         Res<crate::viewmodel::AnimLibrary>,
         MessageWriter<crate::viewmodel::bridge::StrikeLanded>,
         Res<Time>,
+        Res<crate::rules::Rules>,
     ),
 ) {
     let Ok(cam) = camera.single() else {
@@ -705,7 +706,7 @@ pub fn hit(
         let metal = matches!(p.kind, PropKind::Cart | PropKind::ChestCart);
         // Топор по дереву, кирка/молот по железу, меч по ткани ломают быстрее.
         let fast = matches!((metal, s.tool), (false, Tool::Axe) | (true, Tool::Pickaxe | Tool::Hammer)) || (p.kind == PropKind::Tent && s.tool == Tool::Sword);
-        p.hp = p.hp.saturating_sub(if fast { 2 } else { 1 });
+        p.hp = if rules.creative() { 0 } else { p.hp.saturating_sub(if fast { 2 } else { 1 }) };
         p.shake = 1.0;
         use crate::viewmodel::viewmodel_anim::Material as M;
         landed.write(crate::viewmodel::bridge::StrikeLanded(if metal { M::Rock } else { M::Wood }));

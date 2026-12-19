@@ -64,7 +64,7 @@ fn flicker(
     fresh: Query<(Entity, &TextColor), (Without<Flick>, Or<(With<Text>, With<TextSpan>)>)>,
     parents: Query<&ChildOf>,
     terminals: Query<(), With<Terminal>>,
-    mut q: Query<(&mut TextColor, &mut Flick)>,
+    mut q: Query<(&mut TextColor, &mut Flick, &InheritedVisibility)>,
 ) {
     for (e, c) in &fresh {
         if parents.iter_ancestors(e).any(|a| terminals.contains(a)) {
@@ -72,7 +72,10 @@ fn flicker(
         }
     }
     let t = time.elapsed_secs();
-    for (mut c, mut f) in &mut q {
+    for (mut c, mut f, seen) in &mut q {
+        if !seen.get() {
+            continue;
+        }
         if c.0 != f.wrote {
             f.base = c.0;
         }

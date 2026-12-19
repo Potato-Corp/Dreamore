@@ -1,11 +1,10 @@
 //! Мебель: стул, стол, подвесная лампа — отдельные модели, как двери (клетка `FULL`, бьют и держат тело
-//! по своим коробкам `boxes`). Соломенная крыша — скат в общем меше чанка (`roof`), занятость как у лестницы.
+//! по своим коробкам `boxes`). Колонны, мосты, пьедестал, рамка и статуя — `decor` (`Look::Decor`).
 //! Вид сетки: перёд — +Z, поворот `orient & 3` как у станций. Сидеть пока нельзя: место для этого —
 //! `seat` (высота сиденья), его прочитает будущая система «сесть на E».
 
 use super::blocks::Block;
 use super::grid::{self, CELL, Part};
-use super::shapes::Quads;
 use crate::hands::voxel::Vox;
 use crate::qol::light_sources::LightSource;
 use bevy::light::NotShadowCaster;
@@ -16,9 +15,6 @@ use std::f32::consts::FRAC_PI_2;
 /// Кубиков на клетку.
 const N: i32 = 16;
 const POP: f32 = 0.12;
-/// Свес крыши за край клетки и толщина свеса (в клетках).
-const EAVE: f32 = 0.15;
-const EAVE_THICK: f32 = 0.1;
 
 type Rgb = [f32; 3];
 const IRON: Rgb = [0.30, 0.31, 0.35];
@@ -125,6 +121,8 @@ pub enum Look {
     Tumba(Rgb),
     /// Ковёр: основа и узор.
     Rug(Rgb, Rgb),
+    /// Колонна, мост, пьедестал, рамка, статуя.
+    Decor(super::decor::Look),
 }
 
 /// Цвета ковра: красная основа, песочный узор.
@@ -190,7 +188,7 @@ pub fn look(block: Block) -> Option<Look> {
         Block::Table => Some(Look::Table(PALM_PLANKS)),
         Block::MapleTable => Some(Look::Table(MAPLE_PLANKS)),
         Block::Rug => Some(Look::Rug(RUG.0, RUG.1)),
-        _ => None,
+        _ => super::decor::look(block).map(Look::Decor),
     }
 }
 
@@ -313,30 +311,6 @@ fn lamp_glow() -> Vox {
     m
 }
 
-/// Крыша для иконки и руки: клин, высокая сторона сзади (−Z), ряды соломы.
-fn roof_model() -> Vox {
-    let mut m = Vox::default();
-    for z in 0..N {
-        let top = N - 1 - z;
-        for y in 0..=top {
-            for x in 0..N {
-                let row = (top - y + (x / 3) % 2) / 4;
-                let c = if (top - y) % 4 == 3 {
-                    [0.48, 0.35, 0.13]
-                } else if super::blocks::noise(x, row * 7 + y, 51) < 0.3 {
-                    [0.66, 0.51, 0.18]
-                } else if y == top {
-                    [0.89, 0.78, 0.42]
-                } else {
-                    [0.79, 0.64, 0.26]
-                };
-                m.set(IVec3::new(x, y, z), c);
-            }
-        }
-    }
-    m
-}
-
 /// Модель для иконки и руки (угол в нуле).
 pub fn model(block: Block) -> Vox {
     match look(block) {
@@ -345,6 +319,7 @@ pub fn model(block: Block) -> Vox {
         Some(Look::Pouf(c)) => return pouf_vox(c),
         Some(Look::Tumba(c)) => return tumba_vox(c),
         Some(Look::Rug(c, p)) => return rug_vox(c, p),
+        Some(Look::Decor(d)) => return super::decor::vox(d),
         None => {}
     }
     match block {
@@ -362,7 +337,7 @@ pub fn model(block: Block) -> Vox {
             }
             m
         }
-        _ => roof_model(),
+        _ => super::slopes::vox(block),
     }
 }
 
@@ -396,6 +371,8 @@ fn local_boxes(block: Block) -> Vec<(Vec3, Vec3)> {
 pub fn boxes(part: Part) -> Vec<(Vec3, Vec3)> {
     let list = if standing(part) {
         vec![(Vec3::new(5.0, 0.0, 5.0) / 16.0, Vec3::new(11.0, 12.5, 11.0) / 16.0)]
+    } else if let Some(Look::Decor(d)) = look(part.block) {
+        super::decor::boxes(d, part.orient).into_iter().map(|(a, b)| (Vec3::from(a) / 16.0, Vec3::from(b) / 16.0)).collect()
     } else {
         local_boxes(part.block)
     };
@@ -410,113 +387,13 @@ pub fn boxes(part: Part) -> Vec<(Vec3, Vec3)> {
         .collect()
 }
 
-// ---------- Крыша в общем меше ----------
-
-/// Треугольник; обход выбирается так, чтобы нормаль смотрела по `out`.
-fn tri(q: &mut Quads, [a, mut b, mut c]: [Vec3; 3], out: Vec3) {
-    let mut n = (b - a).cross(c - a).normalize();
-    if n.dot(out) < 0.0 {
-        std::mem::swap(&mut b, &mut c);
-        n = -n;
-    }
-    // Четвёртая вершина не рисуется: она держит счёт «по четыре на грань» для призрака (`ghost_thin`).
-    let k = q.pos.len() as u32;
-    for p in [a, b, c, c] {
-        q.pos.push(p.to_array());
-        q.nor.push(n.to_array());
-        q.uv.push([0.0, 0.0]);
-    }
-    q.idx.extend([k, k + 1, k + 2]);
-}
-
-/// Скат крыши в клетке `base`: клин (высокая сторона там же, где у лестницы) и свес у низкого края.
-pub fn roof(q: &mut Quads, base: Vec3, part: Part) {
-    let flip = part.orient & 4 != 0;
-    let put = |p: Vec3| {
-        let p = if flip {
-            Vec3::new(p.x, 1.0 - p.y, p.z)
-        } else {
-            p
-        };
-        base + super::doors::turn(p, part.orient)
-    };
-    let dir = |n: Vec3| {
-        let n = if flip { Vec3::new(n.x, -n.y, n.z) } else { n };
-        super::doors::turn(n + 0.5, part.orient) - 0.5
-    };
-    let (e, t) = (1.0 + EAVE, EAVE_THICK);
-    let v = Vec3::new;
-    let mut add = |pts: &[Vec3], out: Vec3| {
-        let (p, o) = (pts.iter().map(|p| put(*p)).collect::<Vec<_>>(), dir(out));
-        for k in 1..p.len() - 1 {
-            tri(q, [p[0], p[k], p[k + 1]], o);
-        }
-    };
-    add(
-        &[
-            v(0.0, 1.0, 0.0),
-            v(1.0, 1.0, 0.0),
-            v(1.0, -EAVE, e),
-            v(0.0, -EAVE, e),
-        ],
-        Vec3::new(0.0, 1.0, 1.0),
-    );
-    add(
-        &[
-            v(0.0, 0.0, 0.0),
-            v(1.0, 0.0, 0.0),
-            v(1.0, 0.0, 1.0),
-            v(0.0, 0.0, 1.0),
-        ],
-        Vec3::NEG_Y,
-    );
-    add(
-        &[
-            v(0.0, 0.0, 0.0),
-            v(1.0, 0.0, 0.0),
-            v(1.0, 1.0, 0.0),
-            v(0.0, 1.0, 0.0),
-        ],
-        Vec3::NEG_Z,
-    );
-    // Низ свеса и его торец.
-    add(
-        &[
-            v(0.0, 0.0, 1.0),
-            v(1.0, 0.0, 1.0),
-            v(1.0, -EAVE - t, e),
-            v(0.0, -EAVE - t, e),
-        ],
-        Vec3::new(0.0, -1.0, -0.6),
-    );
-    add(
-        &[
-            v(0.0, -EAVE - t, e),
-            v(1.0, -EAVE - t, e),
-            v(1.0, -EAVE, e),
-            v(0.0, -EAVE, e),
-        ],
-        Vec3::Z,
-    );
-    for x in [0.0, 1.0] {
-        let n = if x == 0.0 { Vec3::NEG_X } else { Vec3::X };
-        add(&[v(x, 0.0, 0.0), v(x, 0.0, 1.0), v(x, 1.0, 0.0)], n);
-        add(&[v(x, 0.0, 1.0), v(x, -EAVE - t, e), v(x, -EAVE, e)], n);
-    }
-}
-
-/// Меш одной крыши; начало — середина клетки.
-pub fn roof_mesh(part: Part) -> Mesh {
-    let mut q = Quads::default();
-    roof(&mut q, Vec3::splat(-0.5), part);
-    q.mesh()
-}
-
 // ---------- Модели в мире ----------
 
 #[derive(Resource)]
 struct FurnitureAssets {
     meshes: HashMap<Block, Handle<Mesh>>,
+    /// Колонны и мосты: вид зависит от соседей (биты `orient`), строится по первому требованию.
+    linked: HashMap<(Block, u16), Handle<Mesh>>,
     glow: Handle<Mesh>,
     /// Лампа на полу: без цепи, с дужкой, и её пламя.
     stand: Handle<Mesh>,
@@ -565,12 +442,13 @@ fn setup(
     // Стулья, столы, пуфики, тумбы — гладкие модели «как рыба» (`furniture_smooth`).
     for block in Block::ALL {
         if let Some(l) = look(block) {
-            list.insert(block, meshes.add(super::furniture_smooth::mesh(l)));
+            list.insert(block, meshes.add(super::furniture_smooth::mesh(l, 0)));
         }
     }
     let glow = meshes.add(super::smooth_parts::lamp_glow(-pivot(Block::Lamp) * CELL, CELL / N as f32));
     commands.insert_resource(FurnitureAssets {
         meshes: list,
+        linked: HashMap::default(),
         glow,
         stand,
         stand_glow,
@@ -599,8 +477,9 @@ fn place(cell: IVec3, part: Part, sway: Quat) -> Transform {
 /// Модели ровно там, где мебель в сетке.
 fn sync(
     mut commands: Commands,
-    assets: Res<FurnitureAssets>,
-    q: Query<(Entity, &Piece)>,
+    mut assets: ResMut<FurnitureAssets>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut q: Query<(Entity, &mut Piece, &mut Mesh3d)>,
     mut seen: Local<Option<u32>>,
 ) {
     let rev = grid::with(|g| g.revision);
@@ -610,9 +489,19 @@ fn sync(
     *seen = rev;
     let mut want: HashMap<IVec3, Part> =
         grid::with(|g| g.models().filter(|m| m.1.block.furniture()).collect()).unwrap_or_default();
-    for (e, p) in &q {
-        if want.get(&p.cell) == Some(&p.part) {
+    let mut linked = |assets: &mut FurnitureAssets, part: Part| {
+        let Some(l) = look(part.block).filter(|_| part.block.structural()) else { return assets.meshes[&part.block].clone() };
+        assets.linked.entry((part.block, part.orient)).or_insert_with(|| meshes.add(super::furniture_smooth::mesh(l, part.orient))).clone()
+    };
+    for (e, mut p, mut mesh) in &mut q {
+        let now = want.get(&p.cell).copied();
+        if now == Some(p.part) {
             want.remove(&p.cell);
+        } else if let Some(part) = now.filter(|n| n.block.structural() && n.block == p.part.block && (n.orient ^ p.part.orient) & 3 == 0) {
+            // Сменились только соседи: та же деталь, другой меш, без выскакивания.
+            want.remove(&p.cell);
+            mesh.0 = linked(&mut assets, part);
+            p.part = part;
         } else {
             commands.entity(e).despawn();
         }
@@ -624,7 +513,7 @@ fn sync(
                 part,
                 age: 0.0,
             },
-            Mesh3d(if standing(part) { assets.stand.clone() } else { assets.meshes[&part.block].clone() }),
+            Mesh3d(if standing(part) { assets.stand.clone() } else { linked(&mut assets, part) }),
             place(cell, part, Quat::IDENTITY).with_scale(Vec3::splat(0.85)),
             Visibility::Visible,
         ));
@@ -722,38 +611,5 @@ mod tests {
             "между ножками пусто"
         );
         assert_eq!(g.models().count(), 1);
-    }
-
-    #[test]
-    fn roof_mesh_is_closed_and_turns() {
-        for orient in 0..8u16 {
-            let p = Part {
-                block: Block::Roof,
-                mask: shapes::stairs((orient & 3) as u8, orient & 4 != 0),
-                orient,
-            };
-            let mut q = Quads::default();
-            roof(&mut q, Vec3::ZERO, p);
-            q.check();
-            // Высокая стенка — там же, где у лестницы задняя половина; свес — с другой стороны.
-            let half = shapes::boxes(p.mask)
-                .into_iter()
-                .find(|b| (b.1 - b.0).x < 0.6 || (b.1 - b.0).z < 0.6)
-                .unwrap();
-            let back = ((half.0 + half.1) * 0.5 - 0.5).with_y(0.0).normalize();
-            let along = |v: &[f32; 3]| (Vec3::from(*v) - 0.5).dot(back);
-            let wall: Vec<f32> = q
-                .pos
-                .iter()
-                .filter(|v| (along(v) - 0.5).abs() < 1e-4)
-                .map(|v| v[1])
-                .collect();
-            assert!(
-                wall.iter().any(|y| y.abs() < 1e-4) && wall.iter().any(|y| (y - 1.0).abs() < 1e-4),
-                "{orient}"
-            );
-            let eave = q.pos.iter().map(along).fold(f32::MAX, f32::min);
-            assert!((eave + 0.5 + EAVE).abs() < 1e-4, "{orient}");
-        }
     }
 }

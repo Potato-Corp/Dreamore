@@ -29,7 +29,8 @@ Requires Windows 10 or 11 and a graphics card with DirectX 12 or Vulkan support.
 | H | inspect the held item |
 | Z | zoom |
 | V | rotate a block while building |
-| G | pickaxe: round or flat hole |
+| G | building: 1×1 grid or free placement |
+| R | rotate a bridge |
 | Y | shovel: mode |
 | L | list of effects |
 | M / B | map / map marker |

@@ -14,7 +14,7 @@ pub mod marks;
 pub mod terraform;
 
 use crate::hands::Strike;
-use crate::inventory::{Gain, Item, Notice, Tool};
+use crate::inventory::{Gain, Item, Tool};
 use crate::nature::{Body, CutGrass, Kind, Obstacles, Pieces, ROCK_PALETTES, Solid, rocks};
 use crate::player::{Player, PlayerCamera};
 use crate::water::WATER_Y;
@@ -98,7 +98,6 @@ impl Plugin for MiningPlugin {
             .add_systems(
                 Update,
                 (
-                    switch_shape.run_if(crate::chat::chat_closed),
                     (aim, crate::craft::station_aim, auto_strike, strike).chain(),
                     debris::update,
                     (hit_fx::on_impact, top_hit::on_impact).after(strike),
@@ -152,28 +151,11 @@ fn auto_strike(
     }
 }
 
-fn switch_shape(
-    keys: Res<ButtonInput<KeyCode>>,
-    ui: Res<crate::inventory::InventoryUi>,
-    inv: Res<crate::inventory::Inventory>,
-    mut shape: ResMut<DigShape>,
-    mut notice: ResMut<Notice>,
-) {
-    if ui.open || !keys.just_pressed(KeyCode::KeyG) || inv.held() != Some(Item::Pickaxe) {
-        return;
-    }
-    *shape = match *shape {
-        DigShape::Ball => DigShape::Square,
-        DigShape::Square => DigShape::Ball,
-    };
-    notice.0 = Some(format!("Яма: {}", shape_name(*shape)));
-}
-
-pub fn shape_name(s: DigShape) -> &'static str {
-    match s {
-        DigShape::Ball => "круглая (шар)",
-        DigShape::Square => "ровная (квадрат)",
-    }
+/// Что под киркой на поверхности: глубже `STONE_DEPTH` — камень, выше — как было на поверхности.
+fn ground_under(q: Vec3) -> Ground {
+    let (nx, nz) = (q.x.round() as i32, q.z.round() as i32);
+    let depth = terrain::natural_height(nx, nz) - terrain::node_height(nx, nz);
+    if depth > bedrock::STONE_DEPTH { Ground::Cliff } else { terrain::natural_ground(nx, nz) }
 }
 
 /// Отлетела глыба камня (для шахты: из рудоносной выпадает самородок).
@@ -241,13 +223,14 @@ fn strike(
     mut scars: Query<(Entity, &mut Scar, &mut MeshMaterial3d<StandardMaterial>)>,
     mut debris: ResMut<DebrisAssets>,
     mut materials: ResMut<Assets<StandardMaterial>>,
-    (mut obstacles, mut kick, anim_lib, mut landed, inv, mut notice): (
+    (mut obstacles, mut kick, anim_lib, mut landed, inv, mut notice, rules): (
         ResMut<Obstacles>,
         ResMut<crate::player::ViewKick>,
         Res<crate::viewmodel::AnimLibrary>,
         MessageWriter<crate::viewmodel::bridge::StrikeLanded>,
         Res<crate::inventory::Inventory>,
         ResMut<crate::inventory::Notice>,
+        Res<crate::rules::Rules>,
     ),
     shape: Res<DigShape>,
     mut bank: ResMut<DigBank>,
@@ -286,7 +269,8 @@ fn strike(
         let mut rng = Rng(0x9E37_79B9 ^ (now * 1000.0) as u64 ^ ((origin.x * 77.0) as u64) << 20);
         // Лезвие с наковальни: сила удара и шанс лишнего предмета.
         let mods = inv.held_mods();
-        let power = mods.power();
+        // Креатив: дерево и камень — с одного удара.
+        let power = if rules.creative() { 1.0e4 } else { mods.power() };
         let lucky = rng.next() < mods.luck();
         let extra = u32::from(lucky) + u32::from(rng.next() < mods.bounty());
         let near: Vec<(Entity, Transform, Body)> = solids
@@ -340,6 +324,8 @@ fn strike(
                 }),
                 Some(Hit::Ground(_)) if mow.is_some() => Some(M::Grass),
                 Some(Hit::Ground(q)) if q.y < crate::camp::mine::MINE_TOP => Some(M::Rock),
+                // Слой камня на дне ямы и голые скалы звучат камнем (правка 2026-12-18).
+                Some(Hit::Ground(q)) if ground_under(q) == Ground::Cliff => Some(M::Rock),
                 Some(Hit::Ground(_)) => Some(M::Dirt),
                 None if mow_at.is_some() => Some(M::Grass),
                 None => None,
@@ -791,14 +777,8 @@ fn strike(
             }
             // Лопата копает так же, но только на поверхности (в шахте камень ей не по силам).
             Some(Hit::Ground(q)) if matches!(s.tool, Tool::Pickaxe | Tool::Shovel) => {
-                // Что под киркой: глубже 2,5 м — камень, выше — как было на поверхности.
                 let (nx, nz) = (q.x.round() as i32, q.z.round() as i32);
-                let depth = terrain::natural_height(nx, nz) - terrain::node_height(nx, nz);
-                let ground = if depth > bedrock::STONE_DEPTH {
-                    Ground::Cliff
-                } else {
-                    terrain::natural_ground(nx, nz)
-                };
+                let ground = ground_under(q);
                 let before: Vec<(Entity, f32)> = solids
                     .iter()
                     .filter(|(_, _, tf, ..)| tf.translation.xz().distance(q.xz()) < SLUMP_RADIUS as f32 + 1.5)

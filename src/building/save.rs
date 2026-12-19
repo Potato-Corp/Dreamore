@@ -16,6 +16,14 @@ fn write(g: &Grid) -> Vec<String> {
             }
         }
     }
+    // Свободные блоки: угол в 1/`grid::FREE` клетки.
+    for f in g.all_free() {
+        out.push(format!("free {} {} {} {} {} {}", f.at.x, f.at.y, f.at.z, f.part.block.id(), f.part.mask, f.part.orient));
+    }
+    // Предметы на пьедесталах и в рамках — после самих подставок.
+    for (c, s) in g.all_shown() {
+        out.push(format!("show {} {} {} {}", c.x, c.y, c.z, crate::save::stack_text(&s)));
+    }
     out
 }
 
@@ -23,6 +31,19 @@ fn write(g: &Grid) -> Vec<String> {
 fn read(g: &mut Grid, lines: &[String]) {
     for l in lines {
         let w: Vec<&str> = l.split_whitespace().collect();
+        if let ["show", x, y, z, rest @ ..] = &w[..]
+            && let (Ok(x), Ok(y), Ok(z), Some(stack)) = (x.parse(), y.parse(), z.parse(), crate::save::stack_from(rest))
+        {
+            g.show(IVec3::new(x, y, z), Some(stack));
+            continue;
+        }
+        if let ["free", x, y, z, id, mask, orient] = w[..]
+            && let (Ok(x), Ok(y), Ok(z), Ok(mask), Ok(orient)) = (x.parse(), y.parse(), z.parse(), mask.parse(), orient.parse())
+            && let Some(block) = Block::from_id(id)
+        {
+            g.add_free(grid::Free { at: IVec3::new(x, y, z), part: Part { block, mask, orient } });
+            continue;
+        }
         if let [x, y, z, id, mask, orient] = w[..]
             && let (Ok(x), Ok(y), Ok(z), Ok(mask), Ok(orient)) = (x.parse(), y.parse(), z.parse(), mask.parse(), orient.parse())
             && let Some(block) = Block::from_id(id)
@@ -96,6 +117,26 @@ mod tests {
     use super::*;
     use crate::building::shapes;
 
+    /// Предмет на пьедестале переживает сохранение с износом и второй раз не ставится поверх.
+    #[test]
+    fn displayed_items_round_trip() {
+        use crate::inventory::{Item, Stack};
+        let mut g = Grid::default();
+        let c = IVec3::new(-3, 7, 20);
+        let axe = Stack { wear: 9, ..Stack::new(Item::Axe, 1) };
+        assert_eq!(g.show(c, Some(axe)), None);
+        assert_eq!(g.shown(c), None, "без подставки некуда");
+        g.add(c, Part { block: Block::Pedestal, mask: shapes::FULL, orient: 2 });
+        g.show(c, Some(axe));
+        assert_eq!(g.show(c, Some(Stack::new(Item::Stone, 1))), Some(axe));
+        let lines = write(&g);
+        let mut back = Grid::default();
+        read(&mut back, &lines);
+        assert_eq!((back.shown(c), write(&back)), (Some(axe), lines));
+        back.remove(c, 0);
+        assert!(back.shown(c).is_none() && back.all_shown().is_empty());
+    }
+
     #[test]
     fn round_trip_with_shared_cells() {
         let mut g = Grid::default();
@@ -133,6 +174,35 @@ mod tests {
         read(&mut back, &lines);
         assert_eq!(write(&back), lines);
         assert_eq!(back.models().count(), 8 + 32 + 12);
+    }
+
+    #[test]
+    fn free_blocks_round_trip_and_collide() {
+        let mut g = Grid::default();
+        let stone = Part { block: Block::Stone, mask: shapes::FULL, orient: 1 };
+        let a = grid::Free { at: IVec3::new(-33, 321, 70), part: stone };
+        let b = grid::Free { at: IVec3::new(-33 + 64, 321, 70), part: Part { block: Block::BrickStairs, mask: shapes::stairs(1, false), orient: 1 } };
+        assert!(g.add_free(a) && g.add_free(b), "вплотную можно");
+        assert!(!g.add_free(grid::Free { at: a.at + IVec3::X * 10, part: stone }), "внутрь нельзя");
+        g.add(IVec3::new(4, 4, 4), stone);
+        let lines = write(&g);
+        assert_eq!(lines.len(), 3);
+        let mut back = Grid::default();
+        read(&mut back, &lines);
+        assert_eq!(write(&back), lines);
+        assert_eq!(back.all_free(), g.all_free());
+        // Луч попадает в свободный блок и знает его угол; снять — по углу.
+        let o = a.corner() + Vec3::new(0.5, 0.5, 4.0);
+        let hit = back.ray(o, Vec3::NEG_Z, 6.0).unwrap();
+        assert_eq!(hit.free, Some(a.at));
+        assert!((hit.t - (4.0 - 1.0)).abs() < 1e-4);
+        // Тело на нём стоит: верх блока — пол.
+        let top = super::super::colliders::floor_at(&back, a.corner() + Vec3::new(0.5, 3.0, 0.5), 0.1, 3.0 + a.corner().y).unwrap();
+        assert!((top - (a.corner().y + 1.0)).abs() < 1e-4);
+        assert_eq!(back.remove_free(a.at), Some(a));
+        assert!(back.ray(o, Vec3::NEG_Z, 6.0).is_none());
+        // Клетка, задевающая свободный блок, занята.
+        assert!(!back.fits_part(grid::cell_of(b.corner() + 0.5), stone));
     }
 
     #[test]

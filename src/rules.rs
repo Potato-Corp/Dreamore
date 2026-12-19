@@ -340,7 +340,7 @@ fn toggle_fly(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, rules: Res<Rules
 
 /// Сущность-цель подсказки «пить».
 #[derive(Component)]
-struct WaterSpot;
+pub struct WaterSpot;
 
 /// Глоток из водоёма утоляет столько.
 const SIP: f32 = 22.0;
@@ -412,7 +412,7 @@ fn aim_water(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn drink(
+pub fn drink(
     keys: Res<ButtonInput<KeyCode>>,
     mouse: Res<ButtonInput<MouseButton>>,
     captured: Res<MouseCaptured>,
@@ -424,13 +424,17 @@ fn drink(
     mut v: ResMut<Vitals>,
     mut gain: MessageWriter<Gain>,
     mut ripples: ResMut<crate::water::WaterRipples>,
-    mut notice: ResMut<Notice>,
+    (mut notice, honey): (ResMut<Notice>, Res<crate::critters::bees::Honey>),
 ) {
     if !captured.0 {
         return;
     }
     let Ok(cam) = cam.single() else { return };
     if mouse.just_pressed(MouseButton::Right) && inv.held() == Some(Item::Bottle) {
+        // По улью — мёд (`critters::bees`).
+        if honey.aim.is_some() {
+            return;
+        }
         match water_under(cam) {
             Some((at, _)) => {
                 let k = inv.selected;

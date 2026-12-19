@@ -22,7 +22,7 @@ pub const SEED: u32 = 0x9A7C_4F01;
 /// Из какого мира взяты куски (решение пользователя 2026-12-09).
 pub const SOURCE: u32 = 1;
 /// Номер сборки: поднять — мир пересоздастся у пользователя.
-pub const VERSION: u32 = 16;
+pub const VERSION: u32 = 19;
 /// Id папки сохранения.
 pub const SAVE_ID: &str = "patch";
 /// Высота платформы (как у тестового мира: море на 14,6 под ней).
@@ -31,7 +31,7 @@ pub const PLATFORM_Y: f32 = 18.0;
 const MARGIN: f32 = 20.0;
 
 pub fn name() -> String {
-    format!("Мир патча (v{VERSION})")
+    format!("Test World (v{VERSION})")
 }
 
 /// Открыт ли сейчас мир патча.
@@ -309,6 +309,10 @@ fn furnish(
     let pi = std::f32::consts::PI;
     place.write(SpawnPlaced { item: Item::Anvil, at: Vec3::new(6.0, PLATFORM_Y - 0.06, UPDATE61_Z), yaw: pi, store: None });
     place.write(SpawnPlaced { item: Item::Chest, at: Vec3::new(9.0, PLATFORM_Y - 0.06, UPDATE61_Z), yaw: pi, store: Some(update61_chest()) });
+    // v17 (Update 6.2): сундук с новыми блоками.
+    place.write(SpawnPlaced { item: Item::Chest, at: Vec3::new(12.0, PLATFORM_Y - 0.06, UPDATE61_Z), yaw: pi, store: Some(update62_chest()) });
+    place.write(SpawnPlaced { item: Item::Chest, at: Vec3::new(15.0, PLATFORM_Y - 0.06, UPDATE61_Z), yaw: pi, store: Some(update62_extra()) });
+    crate::building::placement::decor_show(DECOR_CELL);
     // Гладкие фонарь, дверь, люк и станции этапа B (v9).
     crate::building::placement::smooth_row(FURNITURE_CELL + IVec3::new(0, 0, 8));
 }
@@ -347,6 +351,49 @@ fn update5_chest() -> [Option<Stack>; CHEST_SLOTS] {
     ];
     for (k, (item, n)) in things.into_iter().enumerate().take(CHEST_SLOTS) {
         s[k] = Some(Stack::new(item, n));
+    }
+    s
+}
+
+/// Update 6.2, этап 3: минералы, кирпич и столы для новых блоков, готовые мосты, колонны, рамки, статуя.
+pub fn update62_chest() -> [Option<Stack>; CHEST_SLOTS] {
+    use crate::building::blocks::Block;
+    use crate::camp::ore::Mineral;
+    let mut s = [None; CHEST_SLOTS];
+    let things: [(Item, u32); 18] = [
+        (Item::Block(Block::Locksmith), 1),
+        (Item::Block(Block::Stone), 64),
+        (Item::Block(Block::Planks), 64),
+        (Item::Brick, 32),
+        (Item::Block(Block::TileRoof), 32),
+        (Item::Block(Block::TileOuter), 8),
+        (Item::Block(Block::TileInner), 8),
+        (Item::Block(Block::TileRidge), 8),
+        (Item::Block(Block::StoneColumn), 16),
+        (Item::Block(Block::StoneArch), 8),
+        (Item::Block(Block::Bridge), 16),
+        (Item::Block(Block::StoneBridge), 16),
+        (Item::Block(Block::Pedestal), 4),
+        (Item::Block(Block::Frame), 4),
+        (Item::Noob, 2),
+        (Item::Ore(Mineral::Ruby), 4),
+        (Item::Ore(Mineral::Emerald), 4),
+        (Item::Ore(Mineral::Tanzanite), 4),
+    ];
+    for (k, (item, n)) in things.into_iter().enumerate().take(CHEST_SLOTS) {
+        s[k] = Some(Stack::new(item, n));
+    }
+    s
+}
+
+/// Второй сундук Update 6.2: блоки из минералов, меторий с шестом отладки, бутылочки для мёда, серное облако.
+pub fn update62_extra() -> [Option<Stack>; CHEST_SLOTS] {
+    use crate::building::blocks::{Block, GEMS};
+    let mut s = [None; CHEST_SLOTS];
+    let things = [(Item::DebugStick, 1), (Item::Block(Block::Meteor), 64), (Item::Bottle, 8), (Item::HoneyBottle, 2), (Item::SulfurBucket, 1), (Item::SulfurBucket, 1)];
+    let all = things.into_iter().chain(GEMS.map(|g| (Item::Block(g.1), 16)));
+    for (slot, (item, n)) in s.iter_mut().zip(all) {
+        *slot = Some(Stack::new(item, n));
     }
     s
 }
@@ -392,7 +439,10 @@ const IRRADIATOR_AT: Vec2 = Vec2::new(62.0, 14.0);
 const RECORDS_AT: Vec2 = Vec2::new(41.0, 14.0);
 
 /// Угол площадки с мебелью, клетки построек: x −34..−22, z 11..17 (−30,6..−19,8 м; 9,9..15,3 м).
-const FURNITURE_CELL: IVec3 = IVec3::new(-34, 20, 11);
+/// Пол рядов — на платформе (клетка 20), а не вровень с ней: вровень обе поверхности мерцали.
+const FURNITURE_CELL: IVec3 = IVec3::new(-34, 21, 11);
+/// Площадка с новыми и декоративными блоками (Update 6.2) к югу от сундука с ними.
+const DECOR_CELL: IVec3 = IVec3::new(2, 21, 42);
 
 // ---------- Таблички ----------
 
@@ -409,7 +459,7 @@ struct SignText {
 const SIGNS: [SignText; 22] = [
     SignText {
         at: Vec2::new(5.0, 10.0),
-        title: "Мир патча",
+        title: "Test World",
         lines: &[
             "Новое из Update 5 — площадка с кострами к югу отсюда, у пруда и у Дюн.",
             "Ещё здесь то, что исправил Prerelease Patch, и новое из Update Part 2 и 3.",
@@ -787,6 +837,19 @@ mod tests {
 
     /// Карта воды у пруда: уровень воды и глубина по узлам сетки.
     /// cargo test print_patch_water -- --ignored --nocapture
+    /// Площадки с блоками лежат на ровной платформе, а не вровень с ней (иначе мерцание), и не лезут в окна.
+    #[test]
+    fn block_floors_lie_on_the_platform() {
+        use crate::building::grid::CELL;
+        for (cell, w, d) in [(FURNITURE_CELL, 16, 11), (DECOR_CELL, 23, 13)] {
+            assert!(((cell.y - 1) as f32 * CELL - PLATFORM_Y).abs() < 0.01, "{cell}");
+            for (x, z) in [(-1, -1), (w, -1), (-1, d), (w, d)] {
+                let p = (cell + IVec3::new(x, 0, z)).as_vec3() * CELL;
+                assert!(WINDOWS.iter().all(|o| !o.contains(p.x, p.z)), "{p}");
+            }
+        }
+    }
+
     #[test]
     #[ignore]
     fn print_patch_water() {

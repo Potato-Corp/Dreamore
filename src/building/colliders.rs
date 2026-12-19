@@ -15,7 +15,18 @@ pub fn near(g: &Grid, lo: Vec3, hi: Vec3) -> Vec<Box3> {
     boxes_near(g, lo, hi, Part::body)
 }
 
+/// Коробки клеток и свободных блоков (`grid::Free`) вокруг области.
 pub fn boxes_near(g: &Grid, lo: Vec3, hi: Vec3, of: impl Fn(Part) -> Vec<Box3>) -> Vec<Box3> {
+    let mut out = cell_boxes(g, lo, hi, &of);
+    for f in g.free_near(lo, hi) {
+        let c = f.corner();
+        out.extend(of(f.part).into_iter().map(|(l, h)| (c + l, c + h)));
+    }
+    out
+}
+
+/// Только клетки.
+pub fn cell_boxes(g: &Grid, lo: Vec3, hi: Vec3, of: impl Fn(Part) -> Vec<Box3>) -> Vec<Box3> {
     let (a, b) = (grid::cell_of(lo), grid::cell_of(hi));
     let mut out = Vec::new();
     for z in a.z..=b.z {

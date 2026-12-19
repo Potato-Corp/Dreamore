@@ -1117,6 +1117,18 @@ fn draw(item: Item) -> Canvas {
                 c.disc(o, 2.6, &bloom_ramp(s.heart()));
             }
         }
+        Item::HoneyBottle => {
+            const HONEY: Ramp = [[1.0, 0.90, 0.50], [1.0, 0.72, 0.18], [0.90, 0.52, 0.08], [0.62, 0.32, 0.04]];
+            c.poly(&[v(13.0, 8.0), v(19.0, 8.0), v(19.0, 13.0), v(24.0, 17.0), v(24.0, 28.0), v(8.0, 28.0), v(8.0, 17.0), v(13.0, 13.0)], &GEM, |p| if p.x < 11.0 { -1 } else { 0 });
+            c.poly(&[v(9.5, 18.0), v(22.5, 18.0), v(22.5, 26.5), v(9.5, 26.5)], &HONEY, |p| if p.y < 20.0 || p.x < 11.5 { -1 } else if p.x > 20.0 { 1 } else { 0 });
+            c.poly(&[v(13.0, 4.0), v(19.0, 4.0), v(19.0, 8.0), v(13.0, 8.0)], &CORK, |p| if p.y < 5.5 { -1 } else { 0 });
+        }
+        Item::DebugStick => {
+            const ROD: Ramp = [[0.62, 0.56, 0.80], [0.40, 0.35, 0.54], [0.26, 0.23, 0.35], [0.14, 0.12, 0.20]];
+            const TIP: Ramp = [[0.97, 0.92, 1.0], [0.80, 0.68, 1.0], [0.60, 0.46, 0.95], [0.38, 0.26, 0.70]];
+            c.stroke(v(6.0, 28.0), v(23.0, 10.0), 3.0, 2.6, &ROD, |t, _| if (t * 7.0).fract() < 0.25 { -1 } else { 0 });
+            c.disc(v(24.5, 8.0), 5.0, &TIP);
+        }
         Item::Dye(_) | Item::BrownDye => {
             // Баночка с краской и пробкой.
             let paint = bloom_ramp(if let Item::Dye(s) = item { s.dye_color() } else { crate::building::furniture::BROWN });

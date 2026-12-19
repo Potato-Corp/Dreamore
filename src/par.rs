@@ -15,7 +15,11 @@ fn split(total: usize) -> (usize, usize, usize) {
 }
 
 pub fn pools() -> TaskPoolPlugin {
-    let (_, back, frame) = split(bevy::tasks::available_parallelism());
+    let (_, mut back, mut frame) = split(bevy::tasks::available_parallelism());
+    // Замер: DREAMORE_THREADS=<кадр>,<фон>.
+    if let Some((a, b)) = std::env::var("DREAMORE_THREADS").ok().and_then(|v| v.split_once(',').and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?)))) {
+        (frame, back) = (a, b);
+    }
     let mut o = TaskPoolOptions::default();
     (o.async_compute.min_threads, o.async_compute.max_threads) = (back, back);
     (o.compute.min_threads, o.compute.max_threads) = (frame, frame);

@@ -43,6 +43,11 @@ fn vertex(v: GhostIn) -> GhostOut {
         let pixel = 2.0 * depth / (view.clip_from_view[1][1] * view.viewport.w);
         p = p + v.normal * pixel * look.z;
     }
+    // Рамка под прицелом отодвинута от каждой грани наружу: растянуть весь блок мало, у плиты
+    // средняя плоскость осталась бы на месте и мерцала.
+    if (look.y < 0.5 && !halo) {
+        p = p + normalize(v.normal) * look.z;
+    }
     var out: GhostOut;
     out.clip = position_world_to_clip(p);
     out.uv = v.uv;
@@ -57,6 +62,16 @@ fn fragment(in: GhostOut) -> @location(0) vec4<f32> {
     let d = bayer4(in.clip.xy);
     // Производные нужны до любого отбрасывания.
     let px = max(fwidth(in.uv), vec2<f32>(1e-5));
+    // Рамка под прицелом в креативе: прозрачные грани, рёбра чуть заметнее, ореола нет.
+    if (look.y < 0.5) {
+        if (in.halo > 0.5) {
+            discard;
+        }
+        let a = in.uv / px;
+        let b = (1.0 - in.uv) / px;
+        let rib = (in.edges.x > 0.5 && a.x < 1.5) || (in.edges.y > 0.5 && b.x < 1.5) || (in.edges.z > 0.5 && a.y < 1.5) || (in.edges.w > 0.5 && b.y < 1.5);
+        return vec4<f32>(body.rgb, select(look.x, look.w, rib));
+    }
     if (in.halo > 0.5) {
         if (d >= look.w * pulse) {
             discard;

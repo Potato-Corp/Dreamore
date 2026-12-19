@@ -76,10 +76,15 @@ pub enum SfxId {
     Swing,
     /// Каждый десятый уровень опыта (`level`), свой синтез: `tools/sfx_gen.py level_ten`.
     LevelTen,
+    /// Правки 2026-12-19: блоки из минералов, удар в креативе, шаг по меторию.
+    GemPlace,
+    GemBreak,
+    CreativeBreak,
+    MeteorStep,
 }
 
 impl SfxId {
-    const ALL: [SfxId; 48] = [
+    const ALL: [SfxId; 52] = [
         SfxId::Jump,
         SfxId::Land,
         SfxId::PickRock,
@@ -128,6 +133,10 @@ impl SfxId {
         SfxId::BarrelOpen,
         SfxId::Swing,
         SfxId::LevelTen,
+        SfxId::GemPlace,
+        SfxId::GemBreak,
+        SfxId::CreativeBreak,
+        SfxId::MeteorStep,
     ];
 
     /// Имя файла, число вариантов, громкость.
@@ -184,6 +193,10 @@ impl SfxId {
             SfxId::BarrelOpen => ("barrel_open", 3, 0.45),
             SfxId::Swing => ("swing", 4, 0.28),
             SfxId::LevelTen => ("level_ten", 1, 0.6),
+            SfxId::GemPlace => ("gem_place", 3, 0.4),
+            SfxId::GemBreak => ("gem_break", 3, 0.5),
+            SfxId::CreativeBreak => ("creative_break", 2, 0.35),
+            SfxId::MeteorStep => ("meteor_step", 4, 0.22),
         }
     }
 
@@ -238,6 +251,10 @@ impl SfxId {
             SfxId::BarrelOpen => "Бочка открылась",
             SfxId::Swing => "Взмах",
             SfxId::LevelTen => "Достижение",
+            SfxId::GemPlace => "Звякнул камень",
+            SfxId::GemBreak => "Раскололся камень",
+            SfxId::CreativeBreak => "Блок исчез",
+            SfxId::MeteorStep => "Шаги по меторию",
         }
     }
 }
@@ -391,7 +408,7 @@ impl Plugin for SoundPlugin {
             .add_systems(Startup, start_loops)
             .insert_resource(FastOut(None))
             .add_systems(Startup, |mut out: ResMut<FastOut>| out.0 = open_fast())
-            .add_systems(Update, (body, swings, hits, gains, doors, chests, damage, vitals, fishing, foliage, play, ambient, reap).chain());
+            .add_systems(Update, (body, swings, hits, gains, doors, blocks, meteor_steps, chests, damage, vitals, fishing, foliage, play, ambient, reap).chain());
     }
 }
 
@@ -542,6 +559,47 @@ fn gains(time: Res<Time>, mut gain: MessageReader<crate::inventory::Gain>, mut o
     if gain.read().count() > 0 && now - *last > 0.08 {
         *last = now;
         out.write(Sfx::here(SfxId::Pickup));
+    }
+}
+
+/// Блоки: минералы звенят, когда их ставят и ломают; в креативе всё остальное ломается с хлопком.
+fn blocks(mut msgs: MessageReader<crate::building::BuildSound>, rules: Res<crate::rules::Rules>, mut out: MessageWriter<Sfx>) {
+    for b in msgs.read() {
+        if let Some(id) = block_sound(b.block, b.placed, rules.creative()) {
+            out.write(Sfx { id, at: Some(b.at) });
+        }
+    }
+}
+
+fn block_sound(block: crate::building::blocks::Block, placed: bool, creative: bool) -> Option<SfxId> {
+    match (block.gem().is_some(), placed) {
+        (true, true) => Some(SfxId::GemPlace),
+        (true, false) => Some(SfxId::GemBreak),
+        (false, false) if creative => Some(SfxId::CreativeBreak),
+        _ => None,
+    }
+}
+
+/// Шагов по меторию: через столько метров пути.
+const METEOR_STRIDE: f32 = 1.7;
+
+/// Свои шаги по меторию: блок прямо под ногами, игрок идёт, а не летит.
+fn meteor_steps(player: Query<(&crate::player::Player, &Transform)>, mut out: MessageWriter<Sfx>, mut state: Local<(Vec2, f32)>) {
+    let Ok((p, tf)) = player.single() else { return };
+    let at = tf.translation.xz();
+    let moved = at.distance(std::mem::replace(&mut state.0, at));
+    // Телепорт и прыжок шагами не считаются.
+    if moved > 1.0 || p.velocity.y.abs() > 1.0 {
+        return;
+    }
+    state.1 += moved;
+    if state.1 < METEOR_STRIDE {
+        return;
+    }
+    state.1 = 0.0;
+    let under = crate::building::grid::ray(tf.translation + Vec3::Y * 0.3, Vec3::NEG_Y, 0.5);
+    if under.is_some_and(|h| h.part.block == crate::building::blocks::Block::Meteor) {
+        out.write(Sfx::here(SfxId::MeteorStep));
     }
 }
 

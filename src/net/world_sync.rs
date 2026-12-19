@@ -143,6 +143,11 @@ fn op_change(op: Op) -> Change {
         Op::Add(c, p) => Change::Build { op: 0, cell: c.to_array(), block: p.block.id().into(), mask: p.mask, orient: p.orient },
         Op::Remove(c, o) => Change::Build { op: 1, cell: c.to_array(), block: String::new(), mask: o, orient: 0 },
         Op::Toggle(c) => Change::Build { op: 2, cell: c.to_array(), block: String::new(), mask: 0, orient: 0 },
+        // Свободный блок: вместо клетки — угол в 1/`grid::FREE` клетки.
+        Op::AddFree(f) => Change::Build { op: 3, cell: f.at.to_array(), block: f.part.block.id().into(), mask: f.part.mask, orient: f.part.orient },
+        Op::RemoveFree(at) => Change::Build { op: 4, cell: at.to_array(), block: String::new(), mask: 0, orient: 0 },
+        // Предмет на подставке: вместо вида блока — стопка строкой, пусто — забрали.
+        Op::Show(c, s) => Change::Build { op: 5, cell: c.to_array(), block: s.map_or(String::new(), |s| crate::save::stack_text(&s)), mask: 0, orient: 0 },
     }
 }
 
@@ -152,6 +157,10 @@ fn change_op(op: u8, cell: [i32; 3], block: &str, mask: u8, orient: u16) -> Opti
         0 => Some(Op::Add(c, Part { block: crate::building::blocks::Block::from_id(block)?, mask, orient })),
         1 if mask < 8 => Some(Op::Remove(c, mask)),
         2 => Some(Op::Toggle(c)),
+        3 => Some(Op::AddFree(grid::Free { at: c, part: Part { block: crate::building::blocks::Block::from_id(block)?, mask, orient } })),
+        4 => Some(Op::RemoveFree(c)),
+        5 if block.is_empty() => Some(Op::Show(c, None)),
+        5 => Some(Op::Show(c, Some(stack_of(block)?))),
         _ => None,
     }
 }
@@ -844,7 +853,15 @@ pub fn test_edit(world: &mut World, now: f64) {
     }
     let cell = grid::world_cell(me + Vec3::new(8.0, 3.0, -8.0));
     grid::with_mut(|g| g.add(cell, Part { block: crate::building::blocks::Block::Stone, mask: crate::building::shapes::FULL, orient: 0 }));
-    info!("NET EDIT сундук в {chest:.1?}, блок в {cell}");
+    // Блок не по сетке и ещё один, который сразу снят.
+    let part = Part { block: crate::building::blocks::Block::Stone, mask: crate::building::shapes::FULL, orient: 0 };
+    let at = grid::Free::snap(cell.as_vec3() + Vec3::new(3.3, 0.4, 0.2));
+    grid::with_mut(|g| {
+        g.add_free(grid::Free { at, part });
+        g.add_free(grid::Free { at: at + IVec3::Y * 2 * grid::FREE, part });
+        g.remove_free(at + IVec3::Y * 2 * grid::FREE);
+    });
+    info!("NET EDIT сундук в {chest:.1?}, блок в {cell}, свободный в {at}");
 }
 
 /// Для журнала проверок: сколько узлов выкопано и сколько срублено.
@@ -853,7 +870,7 @@ pub fn summary(world: &World) -> String {
     let parts = grid::with(|g| g.chunk_keys().iter().map(|k| g.chunk(*k).count()).sum::<usize>()).unwrap_or(0);
     let stored: usize = s.placed.values().map(|l| l.len()).sum();
     format!(
-        "dug {} gone {} masks {} mine {} ore {} placed {} stored {} cells {} hay {} lift {} playing {} fires {}",
+        "dug {} gone {} masks {} mine {} ore {} placed {} stored {} cells {} free {} hay {} lift {} playing {} fires {}",
         terrain::dug_snapshot().len(),
         s.gone.len(),
         s.masks.len(),
@@ -862,6 +879,7 @@ pub fn summary(world: &World) -> String {
         s.placed.len(),
         stored,
         parts,
+        grid::with(|g| g.all_free().len()).unwrap_or(0),
         s.hay.len(),
         s.lift,
         s.tables.values().filter(|t| t.1).count(),
@@ -987,7 +1005,7 @@ mod tests {
     #[test]
     fn grid_ops_round_trip_and_replay_is_not_logged() {
         let part = Part { block: crate::building::blocks::Block::Stone, mask: 0xff, orient: 0 };
-        for op in [Op::Add(IVec3::new(1, -2, 3), part), Op::Remove(IVec3::new(4, 5, -6), 7), Op::Toggle(IVec3::ZERO)] {
+        for op in [Op::Add(IVec3::new(1, -2, 3), part), Op::Remove(IVec3::new(4, 5, -6), 7), Op::Toggle(IVec3::ZERO), Op::AddFree(grid::Free { at: IVec3::new(65, -3, 130), part }), Op::RemoveFree(IVec3::new(-7, 0, 64)), Op::Show(IVec3::new(2, -9, 4), Some(Stack { wear: 5, ..Stack::new(Item::Axe, 1) })), Op::Show(IVec3::ONE, None)] {
             let Change::Build { op: o, cell, block, mask, orient } = op_change(op) else { panic!() };
             assert_eq!(change_op(o, cell, &block, mask, orient), Some(op));
         }

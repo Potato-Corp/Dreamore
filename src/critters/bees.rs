@@ -80,6 +80,85 @@ pub struct Hive {
     pub tree: Entity,
 }
 
+/// Когда из улья брали мёд (зерно мира, номер дерева → секунды игры) и улей под прицелом с бутылочкой.
+/// У каждого игрока свой счёт, в сохранение не пишется.
+#[derive(Resource, Default)]
+pub struct Honey {
+    taken: std::collections::HashMap<(u32, u64), f32>,
+    pub aim: Option<Entity>,
+}
+
+/// Улей снова полон через столько секунд; докуда достаёт бутылочка, м.
+const HONEY_SECS: f32 = 600.0;
+const HONEY_REACH: f32 = 4.0;
+
+impl Honey {
+    fn left(&self, key: (u32, u64), now: f32) -> f32 {
+        self.taken.get(&key).map_or(0.0, |t| (t + HONEY_SECS - now).max(0.0))
+    }
+}
+
+/// Улей под прицелом, когда в руке пустая бутылочка.
+fn honey_aim(
+    inv: Res<crate::inventory::Inventory>,
+    cam: Query<&GlobalTransform, With<PlayerCamera>>,
+    hives: Query<(Entity, &Transform), (With<Hive>, Without<HiveFall>)>,
+    mut honey: ResMut<Honey>,
+    mut interact: ResMut<crate::drops::Interact>,
+) {
+    let mut best: Option<(Entity, f32, Vec3)> = None;
+    if inv.held() == Some(crate::inventory::Item::Bottle)
+        && let Ok(cam) = cam.single()
+    {
+        let (o, dir) = (cam.translation(), cam.forward().as_vec3());
+        for (e, tf) in &hives {
+            let c = tf.translation - Vec3::Y * HIVE_H * 0.5;
+            let t = (c - o).dot(dir);
+            if t > 0.0 && t < HONEY_REACH && (o + dir * t).distance(c) < 0.32 && best.is_none_or(|b| t < b.1) {
+                best = Some((e, t, c));
+            }
+        }
+    }
+    let aim = best.map(|b| b.0);
+    if honey.aim != aim {
+        honey.aim = aim;
+    }
+    if let Some((e, t, c)) = best {
+        interact.offer_at(e, t, "[ПКМ] Собрать мёд".into(), c);
+    }
+}
+
+/// ПКМ бутылочкой по улью — мёд. Пчёлы не злятся.
+#[allow(clippy::too_many_arguments)]
+fn honey_take(
+    mouse: Res<ButtonInput<MouseButton>>,
+    (captured, ui, chat, rules): (Res<crate::player::MouseCaptured>, Res<crate::inventory::InventoryUi>, Res<crate::chat::ChatState>, Res<crate::rules::Rules>),
+    time: Res<Time>,
+    (hives, trees): (Query<(&Hive, &Transform)>, Query<&PlanIdx>),
+    mut honey: ResMut<Honey>,
+    mut inv: ResMut<crate::inventory::Inventory>,
+    mut gain: MessageWriter<crate::inventory::Gain>,
+    mut notice: ResMut<crate::inventory::Notice>,
+) {
+    if !mouse.just_pressed(MouseButton::Right) || !captured.0 || ui.open || chat.open || rules.spectator() {
+        return;
+    }
+    let Some((hive, tf)) = honey.aim.and_then(|e| hives.get(e).ok()) else { return };
+    let key = (terrain::world_seed(), trees.get(hive.tree).map_or(hive.tree.to_bits(), |i| i.0));
+    let (now, at) = (time.elapsed_secs(), tf.translation - Vec3::Y * HIVE_H * 0.5);
+    let left = honey.left(key, now);
+    if left > 0.0 {
+        notice.0 = Some(format!("Мёд наберётся через {} мин", (left / 60.0).ceil() as u32));
+        return;
+    }
+    let hand = inv.selected;
+    if inv.use_one(hand) {
+        honey.taken.insert(key, now);
+        crate::sound::play_at(crate::sound::SfxId::Pickup, at);
+        gain.write(crate::inventory::Gain { item: crate::inventory::Item::HoneyBottle, count: 1, at, wear: 0, mods: None });
+    }
+}
+
 /// Ульи, сбитые броском: на эти деревья (зерно мира, номер) новый не вешается, пока игра запущена.
 #[derive(Resource, Default)]
 struct Knocked(std::collections::HashSet<(u32, u64)>);
@@ -829,10 +908,12 @@ pub struct BeesPlugin;
 impl Plugin for BeesPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Knocked>();
-        app.add_systems(Startup, setup).add_systems(
+        app.init_resource::<Honey>().add_systems(Startup, setup).add_systems(
             Update,
             (
                 hang_hives,
+                honey_aim.in_set(crate::drops::Aiming).before(crate::rules::drink),
+                honey_take.after(crate::drops::Aiming).run_if(crate::menu::playing),
                 knock.before(crate::item_physics::simulate).run_if(crate::menu::in_world),
                 command,
                 leave_world,
@@ -853,6 +934,16 @@ pub fn sheet() -> Vec<(String, Geo)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hive_refills_after_a_while() {
+        let mut h = Honey::default();
+        let key = (1, 7);
+        assert_eq!(h.left(key, 5.0), 0.0);
+        h.taken.insert(key, 100.0);
+        assert!(h.left(key, 101.0) > HONEY_SECS - 2.0 && h.left((1, 8), 101.0) == 0.0);
+        assert_eq!(h.left(key, 100.0 + HONEY_SECS), 0.0);
+    }
 
     #[test]
     fn models_have_no_nan() {

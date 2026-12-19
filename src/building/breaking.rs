@@ -52,6 +52,53 @@ fn feel(stuff: Stuff) -> Feel {
     }
 }
 
+/// Можно ли вообще сломать блок: меторий — в креативе чем угодно, в выживании только шестом отладки.
+pub fn breakable(block: super::blocks::Block, creative: bool, held: Option<Item>) -> bool {
+    block != super::blocks::Block::Meteor || creative || held == Some(Item::DebugStick)
+}
+
+/// Креатив: пустая рука бьёт и то, что обычно берёт только инструмент, — деревья, камни, станции,
+/// вещи построек, стога и породу в шахте. Землю на поверхности не копает.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+fn creative_hand(
+    mut blows: MessageReader<Blow>,
+    rules: Res<crate::rules::Rules>,
+    camera: Query<&GlobalTransform, With<PlayerCamera>>,
+    solids: Solids,
+    blockers: Res<crate::craft::Blockers>,
+    props: Query<(Entity, &crate::structures::props::Prop, &Transform)>,
+    hay: Query<&Transform, With<crate::camp::Haystack>>,
+    mut strikes: MessageWriter<Strike>,
+) {
+    let hand = blows.read().any(|b| b.tool.is_none());
+    let Ok(cam) = camera.single() else { return };
+    if !hand || !rules.creative() || front(cam, &solids, &blockers).is_some() {
+        return;
+    }
+    let (o, dir) = (cam.translation(), cam.forward().as_vec3());
+    let near: Vec<(Entity, Transform, Body)> =
+        solids.iter().filter(|(_, s, tf)| tf.translation.distance(o) < REACH + s.body.reach()).map(|(e, s, tf)| (e, *tf, s.body)).collect();
+    let hit = trace(o, dir, &near);
+    let t = match hit {
+        Some(Hit::Solid(_, q) | Hit::Ground(q)) => q.distance(o),
+        None => REACH,
+    };
+    let tool = if blockers.ray(o, dir, REACH).is_some_and(|s| s < t) || crate::structures::props::aimed(cam, props.iter()).is_some_and(|p| p.1 < t + 0.3) {
+        Some(Tool::Axe)
+    } else if hay.iter().any(|tf| crate::camp::hay_hit(cam, tf)) {
+        Some(Tool::Scythe)
+    } else {
+        match hit {
+            Some(Hit::Solid(e, _)) => solids.get(e).ok().map(|(_, s, _)| if s.kind == crate::nature::Kind::Rock { Tool::Pickaxe } else { Tool::Axe }),
+            Some(Hit::Ground(q)) if q.y < crate::camp::mine::MINE_TOP => Some(Tool::Pickaxe),
+            _ => None,
+        }
+    };
+    if let Some(tool) = tool {
+        strikes.write(Strike { tool });
+    }
+}
+
 struct Wound {
     hp: f32,
     last: f32,
@@ -75,6 +122,7 @@ pub fn plugin(app: &mut App) {
         (
             aim.after(crate::craft::station_aim),
             (tools, punch.run_if(crate::menu::playing), blows).chain().after(aim),
+            creative_hand.after(blows),
             heal,
             super::wall_for_interact.before(crate::drops::Aiming),
         ),
@@ -189,7 +237,7 @@ fn blows(
         MessageWriter<ToolUsed>,
         MessageWriter<BuildSound>,
     ),
-    lib: Res<crate::viewmodel::AnimLibrary>,
+    (lib, rules): (Res<crate::viewmodel::AnimLibrary>, Res<crate::rules::Rules>),
 ) {
     let Ok(cam) = camera.single() else {
         blows.clear();
@@ -213,16 +261,23 @@ fn blows(
         {
             used.write(ToolUsed { tool });
         }
-        let center = grid::world_center(hit.cell);
+        // Меторий в выживании берёт только шест отладки.
+        if !breakable(block, rules.creative(), inv.held()) {
+            debris.sparks(&mut commands, &mut materials, &mut rng, hit.point + hit.normal * 0.04, -dir, 6);
+            continue;
+        }
+        let center = hit.world_center();
         let block_tf = Transform::from_translation(center).with_scale(Vec3::splat(grid::CELL));
-        let key = (hit.part.master(hit.cell), hit.part.mask.trailing_zeros());
+        // У свободного блока ключ — его угол и метка 99 (у клеток там номер октанта до 8).
+        let key = hit.free.map_or((hit.part.master(hit.cell), hit.part.mask.trailing_zeros()), |at| (at, 99));
         let wound = wounds.0.entry(key).or_insert_with(|| Wound {
             hp: block.hp(),
             last: now,
             anchor: commands.spawn((block_tf, Visibility::Visible)).id(),
         });
         let power = if b.tool.is_some() { inv.held_mods().power() } else { 1.0 };
-        wound.hp -= speed * power;
+        // Креатив: всё ломается с одного удара. Шест отладки берёт меторий так же.
+        wound.hp = if rules.creative() || block == super::blocks::Block::Meteor { 0.0 } else { wound.hp - speed * power };
         wound.last = now;
         let broken = wound.hp <= 1e-3;
         debris.burst(
@@ -245,7 +300,7 @@ fn blows(
             debris.sparks(&mut commands, &mut materials, &mut rng, hit.point + hit.normal * 0.04, -dir, 4);
         }
         // У станций и дверей трещин нет: модель не совпадает с коробкой.
-        if !broken && (block.modeled() || block.thin() || block.form() == super::blocks::Form::Roof) {
+        if !broken && (block.modeled() || block.thin() || block.sloped()) {
             continue;
         }
         if !broken {
@@ -269,8 +324,18 @@ fn blows(
         }
         commands.entity(wound.anchor).despawn();
         wounds.0.remove(&key);
-        let Some(part) = grid::with_mut(|g| g.remove(hit.cell, hit.octant)).flatten() else { continue };
+        let shown = grid::with(|g| g.shown(hit.cell)).flatten().filter(|_| hit.free.is_none());
+        let Some(part) = grid::with_mut(|g| match hit.free {
+            Some(at) => g.remove_free(at).map(|f| f.part),
+            None => g.remove(hit.cell, hit.octant),
+        })
+        .flatten() else {
+            continue;
+        };
         gain.write(Gain { item: Item::Block(part.block), count: 1, at: center, wear: 0, mods: None });
+        if let Some(s) = shown {
+            gain.write(super::display::gain_of(s, center));
+        }
         sound.write(BuildSound { placed: false, block: part.block, at: center });
     }
 }
@@ -291,6 +356,16 @@ fn heal(mut commands: Commands, time: Res<Time>, mut wounds: ResMut<Wounds>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn meteor_needs_creative_or_the_stick() {
+        use crate::building::blocks::Block;
+        let stick = Some(Item::DebugStick);
+        for (creative, held, ok) in [(true, None, true), (true, Some(Item::Pickaxe), true), (true, stick, true), (false, stick, true), (false, None, false), (false, Some(Item::Pickaxe), false)] {
+            assert_eq!(breakable(Block::Meteor, creative, held), ok, "{creative} {held:?}");
+            assert!(breakable(Block::Stone, creative, held));
+        }
+    }
 
     #[test]
     fn right_tool_is_fast_others_slow_hand_slowest() {

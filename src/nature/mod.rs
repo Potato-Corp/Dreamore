@@ -1365,8 +1365,10 @@ pub(crate) fn grass_chunk(chunk: IVec2, cuts: &[Vec3]) -> GrassMeshes {
             let z = (cz * CHUNK) as f32 + (gz as f32 + cell.next()) * step;
             let roll = cell.next();
             let mut rng = cell_rng(cx * 64 + gx, cz * 64 + gz, 56);
+            // Выкопан хоть один из четырёх узлов вокруг — пучок на кромке ямы свисал бы внутрь (правка 2026-12-18).
             let (nx, nz) = (x.round() as i32, z.round() as i32);
-            let dug = terrain::natural_height(nx, nz) - terrain::node_height(nx, nz) > 0.05;
+            let (fx, fz) = (x.floor() as i32, z.floor() as i32);
+            let dug = [(0, 0), (1, 0), (0, 1), (1, 1)].iter().any(|(dx, dz)| terrain::natural_height(fx + dx, fz + dz) - terrain::node_height(fx + dx, fz + dz) > 0.05);
             if test
                 || crate::patchworld::bare(x, z)
                 || dug

@@ -185,8 +185,11 @@ pub fn spawn(
             rng.range(-SPREAD, SPREAD),
         );
         let yaw = rng.range(-0.4, 0.4);
+        // Рамка своя: материал облаков меняется каждый кадр, и Bevy каждый раз мерил бы их заново по вершинам.
+        let frame = bevy::camera::primitives::MeshAabb::get_aabb(&mesh).unwrap_or_default();
         commands.spawn((
             Cloud::new(i),
+            (frame, bevy::camera::visibility::NoAutoAabb),
             Mesh3d(meshes.add(mesh)),
             MeshMaterial3d(material.clone()),
             Transform::from_translation(pos).with_rotation(Quat::from_rotation_y(yaw)),
@@ -239,7 +242,10 @@ pub fn update(
     // В пыльном небе Дюн облака желтоватые и тусклее.
     let dusty = [tint[0] * 0.92, tint[1] * 0.84, tint[2] * 0.62];
     let tint = mix3(tint, dusty, dust.amount);
-    if let Some(mut m) = materials.get_mut(&material.0) {
-        m.base_color = srgb(tint);
+    // Меньшей разницы не видно, а каждая правка материала заново проверяет все облака.
+    let (want, now) = (srgb(tint).to_srgba(), materials.get(&material.0).map(|m| m.base_color.to_srgba()));
+    let same = now.is_some_and(|n| (n.red - want.red).abs().max((n.green - want.green).abs()).max((n.blue - want.blue).abs()) < 0.002);
+    if !same && let Some(mut m) = materials.get_mut(&material.0) {
+        m.base_color = want.into();
     }
 }

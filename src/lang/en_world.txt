@@ -1340,12 +1340,6 @@
 = Rocks are falling from above! Step away or stand under a support
 Ближе к дну моря не копнуть: там держит свод
 = Can't dig closer to the seabed: the ceiling holds there
-Яма: {}
-= Hole: {}
-круглая (шар)
-= round (sphere)
-ровная (квадрат)
-= flat (square)
 Поднять
 = Raise
 Опустить
@@ -1709,10 +1703,10 @@ E или Esc — закрыть
 = Compost
 Выкопать
 = Dig up
-Падает со срубленной пальмы. ПКМ по траве или песку — посадить. Вырастет сама; пока молодая, её можно выкопать на E.
-= Drops from a felled palm. RMB on grass or sand to plant it. It grows on its own; while young, dig it up with E.
-Падает со срубленного клёна. ПКМ по траве — посадить. Растёт дольше пальмы; пока молодой, его можно выкопать на E.
-= Drops from a felled maple. RMB on grass to plant it. It grows slower than a palm; while young, dig it up with E.
+Падает со срубленной пальмы. ПКМ по земле — посадить почти где угодно. Вырастет сама; пока молодая, её можно выкопать на E с любым предметом в руке.
+= Drops from a felled palm. RMB on the ground to plant it almost anywhere. Grows by itself; while young, press E to dig it up with any item in hand.
+Падает со срубленного клёна. ПКМ по земле — посадить почти где угодно. Растёт дольше пальмы; пока молодой, его можно выкопать на E с любым предметом в руке.
+= Drops from a felled maple. RMB on the ground to plant it almost anywhere. Grows slower than a palm; while young, press E to dig it up with any item in hand.
 ПКМ по посеву или молодому дереву — оно сразу подрастёт. Делается из травы или остатков еды с землёй.
 = RMB on a crop or a young tree makes it grow a little at once. Made of grass or food scraps with dirt.
 
@@ -1757,3 +1751,151 @@ E или Esc — закрыть
 = Found in mown grass. RMB on a farm plot: plant. Wheat grows even without water, but slowly, and it still needs light.
 Попадаются в скошенной траве. ПКМ по грядке — посадить. Редис растёт быстрее всех, но только на влажной земле и при свете.
 = Found in mown grass. RMB on a farm plot: plant. Radish grows the fastest, but only on wet soil and in the light.
+
+# --- Update 6.2, этап 3: новые и декоративные блоки ---
+Черепичная крыша
+= Tiled Roof
+Внешний угол черепичной крыши
+= Tiled Roof Outer Corner
+Внутренний угол черепичной крыши
+= Tiled Roof Inner Corner
+Конёк черепичной крыши
+= Tiled Roof Ridge
+Внешний угол соломенной крыши
+= Thatch Roof Outer Corner
+Внутренний угол соломенной крыши
+= Thatch Roof Inner Corner
+Конёк соломенной крыши
+= Thatch Roof Ridge
+Каменная арка
+= Stone Arch
+Кирпичная арка
+= Brick Arch
+Чернитовая арка
+= Blackstone Arch
+Каменная колонна
+= Stone Column
+Чернитовая колонна
+= Blackstone Column
+Кленовая колонна
+= Maple Column
+Пальмовый мост
+= Palm Bridge
+Каменный мост
+= Stone Bridge
+Пьедестал
+= Pedestal
+Рамка
+= Item Frame
+Статуя нуба
+= Noob Statue
+Рубиновый блок
+= Ruby Block
+Рубиновая плитка
+= Ruby Tile
+Изумрудный блок
+= Emerald Block
+Изумрудная плитка
+= Emerald Tile
+Танзанитовый блок
+= Tanzanite Block
+Танзанитовая плитка
+= Tanzanite Tile
+Бенитоитовый блок
+= Benitoite Block
+Бенитоитовая плитка
+= Benitoite Tile
+Пейнитовый блок
+= Painite Block
+Пейнитовая плитка
+= Painite Tile
+Лазуритовый блок
+= Lapis Block
+Лазуритовая плитка
+= Lapis Tile
+Аметистовый блок
+= Amethyst Block
+Аметистовая плитка
+= Amethyst Tile
+Янтарный блок
+= Amber Block
+Янтарная плитка
+= Amber Tile
+Каменная подставка. ПКМ — поставить, V — повернуть. E с предметом в руке — поставить его сверху, ещё раз E — забрать.
+= A stone stand. RMB to place, V to rotate. Press E with an item in hand to put it on top, E again to take it back.
+Рамка на стену для любого предмета. ПКМ по стене — повесить. E с предметом в руке — вставить, ещё раз E — забрать.
+= A wall frame for any item. RMB on a wall to hang it. Press E with an item in hand to put it in, E again to take it back.
+Настил с перилами. Поставь первый у края, потом целься в сам мост: новая часть встаёт впереди, а если целиться в край или перила — сбоку, и мост становится шире. R — повернуть, чтобы сделать ветку.
+= A deck with railings. Place the first one at the edge, then aim at the bridge itself: the next part goes ahead, or to the side if you aim at the edge or railing, making it wider. R to rotate and branch off.
+Ставь одну на другую: база появится внизу, капитель — вверху. ПКМ — поставить.
+= Stack them up: the base appears at the bottom, the capital at the top. RMB to place.
+Половина свода. Две арки навстречу друг другу — целый проём. ПКМ — поставить, V — повернуть.
+= Half of a vault. Two arches facing each other make a full opening. RMB to place, V to rotate.
+Памятник нубу. ПКМ — поставить, V — повернуть.
+= A monument to the noob. RMB to place, V to rotate.
+Рамку вешают на стену
+= Frames hang on a wall
+[E] Забрать предмет
+= [E] Take the item
+[E] Поставить предмет
+= [E] Place the item
+R — повернуть
+= R — rotate
+Креатив: нажми на рецепт, материалы не нужны. Shift — стопка
+= Creative: click a recipe, no materials needed. Shift for a stack
+Меторий
+= Metorium
+Бутылочка мёда
+= Honey Bottle
+Шест отладки
+= Debug Rod
+Вкладка Оператора
+= Operator Tab
+Оператор
+= Operator
+[ПКМ] Собрать мёд
+= [RMB] Collect honey
+Мёд наберётся через {} мин
+= The honey will be back in {} min
+Стеклянная бутылочка. ПКМ по воде — набрать, по улью — собрать мёд.
+= A glass bottle. RMB on water to fill it, on a hive to collect honey.
+Густой мёд из улья. ПКМ — съесть: утоляет голод и немного жажду. Улей наполняется снова через 10 минут.
+= Thick honey from a hive. RMB to eat: satisfies hunger and a bit of thirst. A hive refills in 10 minutes.
+Админский шест. Только он ломает меторий в выживании, с одного удара.
+= An admin rod. The only thing that breaks metorium in survival, in one hit.
+Порода, которую не берёт ни один инструмент. В выживании её ломает только шест отладки, в креативе — один удар.
+= Rock no tool can touch. In survival only the debug rod breaks it; in creative, a single hit does.
+Свернул окно или минуту ничего не трогаешь — игра рисует 15 кадров. Вернулся — сразу полная скорость.
+= Window minimized or idle for a minute: the game drops to 15 FPS. Come back and it's instantly at full speed.
+Звякнул камень
+= A gem clinks
+Раскололся камень
+= A gem shatters
+Блок исчез
+= Block gone
+Шаги по меторию
+= Steps on metorium
+
+# --- Update 6.2, этап 4: саженцы ---
+Росток клёна
+= Maple Sprout
+Росток пальмы
+= Palm Sprout
+Молодой клён
+= Young Maple
+Молодая пальма
+= Young Palm
+{}, стадия {} из 4, {} %, осталось {} мин · E — выкопать
+= {}, stage {} of 4, {}%, {} min left · E to dig up
+{}, стадия {} из 4, {} %, осталось меньше минуты · E — выкопать
+= {}, stage {} of 4, {}%, less than a minute left · E to dig up
+{}, стадия {} из 4, {} %, ждёт свободного места · E — выкопать
+= {}, stage {} of 4, {}%, waiting for free space · E to dig up
+В воде дерево не вырастет
+= A tree won't grow in water
+Слишком круто для дерева
+= Too steep for a tree
+Здесь грядка
+= There is a garden bed here
+Сверху блоки: дереву не хватит места
+= Blocks above: the tree won't have room

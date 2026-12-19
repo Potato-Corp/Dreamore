@@ -42,6 +42,11 @@ WANT = {
     "snail_squish": (["squish", "slime splat", "wet squelch"], 2, 0.1, 2.0, 0.45),
     # Правки 2026-12-17: взмах инструмента.
     "swing": (["swing whoosh", "sword whoosh", "stick whoosh"], 4, 0.1, 1.2, 0.4),
+    # Правки 2026-12-19: блоки из минералов, удар в креативе, шаг по меторию.
+    "gem_place": (["glass clink small", "crystal clink", "glass tap"], 3, 0.1, 2.0, 0.6),
+    "gem_break": (["glass shatter small", "crystal break", "ice crack break"], 3, 0.2, 3.0, 0.9),
+    "creative_break": (["soft pop", "bubble pop", "pop short"], 2, 0.03, 1.0, 0.3),
+    "meteor_step": (["footstep concrete", "footstep stone", "footstep boot", "single footstep"], 4, 0.08, 1.5, 0.35),
     "trapdoor": (["wooden trapdoor open", "cellar door open", "wooden hatch creak"], 2, 0.3, 4.0, 1.0),
 }
 
@@ -54,7 +59,7 @@ def api(path, **params):
 
 
 # Явные промахи поиска по названию.
-SKIP = ("laser", "shot", "coin", "fear", "scream", "landing")
+SKIP = ("bell", "gong", "drum", "laser", "shot", "coin", "fear", "scream", "landing")
 # Звуки, которые уже были и не понравились (кирка до 2026-12-05).
 SKIP_IDS = {431019, 638696, 233629, 233633,
             # Люк до 2026-12-12c: не понравился.

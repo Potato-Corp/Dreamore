@@ -295,6 +295,18 @@ pub fn item_vox(item: Item, parts: [u8; 3]) -> Vox {
                 if p.y == 2 && (d > 4.4 || p.x.rem_euclid(4) == 0 || p.z.rem_euclid(4) == 0) { [0.94, 0.72, 0.40] } else { c }
             });
         }
+        Item::DebugStick => {
+            // Тёмный шест с кольцами и светящимся камнем на конце.
+            m.block(iv(0, -6, 0), iv(0, 10, 0), |p| if p.y % 4 == 0 { [0.46, 0.40, 0.62] } else { [0.20, 0.18, 0.26] });
+            m.capsule(v(0.0, 12.0, 0.0), v(0.0, 12.0, 0.0), 1.8, |_, p| if p.y > 12 { [0.86, 0.78, 1.0] } else { [0.60, 0.48, 0.95] });
+        }
+        Item::HoneyBottle => {
+            m.capsule(v(0.0, 0.5, 0.0), v(0.0, 4.0, 0.0), 2.6, |_, p| {
+                if p.x == -2 { [1.0, 0.88, 0.48] } else if p.y < 5 { [0.95, 0.62, 0.12] } else { [0.80, 0.92, 0.92] }
+            });
+            m.block(iv(-1, 6, -1), iv(0, 8, 0), |_| [0.80, 0.95, 0.97]);
+            m.block(iv(-1, 9, -1), iv(0, 10, 0), |_| [0.62, 0.42, 0.21]);
+        }
         Item::Bottle | Item::WaterBottle => {
             let water = item == Item::WaterBottle;
             m.capsule(v(0.0, 0.5, 0.0), v(0.0, 4.0, 0.0), 2.6, |_, p| {

@@ -24,8 +24,9 @@
 //!   Панель — тонкие полосы, связи в `orient` ведёт `Grid::relink`. Гнутое стекло (`curved_glass`) — до 9 клеток
 //!   по двум точкам: `Part::pieces`, номер клетки в `orient`, меш строит угловая.
 //! - Мебель (`furniture`): стулья, столы, пуфики, тумбы, лампа — модели, как двери; коробки — `furniture::boxes`.
-//!   Вид и материал — `furniture::look`, гладкие меши в мире — `furniture_smooth`, кубики только для иконки и руки. Крыша — скат в меше чанка,
-//!   занятость как у лестницы, соседние грани не прячет.
+//!   Вид и материал — `furniture::look`, гладкие меши в мире — `furniture_smooth`, кубики только для иконки и руки. Скаты, углы, конёк и арка (`slopes`) — в меше чанка,
+//!   занятость масками, соседние грани не прячут. Колонны, мосты, пьедестал, рамка, статуя — `decor`, предметы на них — `display`.
+//! - Блоки из минералов — `blocks::GEMS`: палитра кристалла, узоры `Gem` и `GemTile` в pixel_surface.wesl.
 //! - Форма, половина, четверть и поворот — `Block::pose` и `placement::aimed` по точке прицела.
 //! - Сохранение: строка `cell 0.9` (без неё сетка была 1 м, `save::migrate`), потом `part x y z вид маска поворот`, по чанкам; в старых сохранениях их нет.
 
@@ -34,6 +35,8 @@ pub mod breaking;
 pub mod chunk_mesh;
 pub mod colliders;
 pub mod curved_glass;
+pub mod decor;
+pub mod display;
 pub mod doors;
 pub mod furniture;
 pub mod furniture_smooth;
@@ -46,6 +49,7 @@ pub mod placement;
 pub mod recipes;
 pub mod save;
 pub mod shapes;
+pub mod slopes;
 pub mod smooth_parts;
 pub mod stations;
 
@@ -72,7 +76,7 @@ pub struct BuildingPlugin;
 
 impl Plugin for BuildingPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<BuildSound>().add_message::<DoorSound>().add_plugins((chunk_mesh::plugin, ghost::plugin, placement::plugin, breaking::plugin, stations::plugin, doors::plugin, furniture::plugin, glass::plugin, crafting_ui::plugin, hint::plugin));
+        app.add_message::<BuildSound>().add_message::<DoorSound>().add_plugins((chunk_mesh::plugin, ghost::plugin, placement::plugin, breaking::plugin, stations::plugin, doors::plugin, furniture::plugin, display::plugin, glass::plugin, crafting_ui::plugin, hint::plugin));
     }
 }
 

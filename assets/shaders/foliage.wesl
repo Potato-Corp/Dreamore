@@ -52,7 +52,10 @@ fn vertex(vertex_in: Vertex) -> VertexOutput {
     var wp = mesh_functions::mesh_position_local_to_world(world_from_local, vec4<f32>(vertex.position, 1.0));
 
     @if(VERTEX_UVS_B) {
-        let sway = vertex.uv_b.x;
+        // Качание записано в метрах для дерева обычного размера. У уменьшенной копии (саженцы) его надо
+        // уменьшить вместе с ней: иначе крона молодого клёна улетала на полметра от ствола по ветру.
+        let size = length(world_from_local[1].xyz);
+        let sway = vertex.uv_b.x * size;
         let press = vertex.uv_b.y;
         let t = globals.time;
         // Пальма качается целиком в одной фазе (по её корню), трава — каждый пучок по-своему.

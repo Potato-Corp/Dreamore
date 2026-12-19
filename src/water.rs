@@ -240,7 +240,7 @@ impl Plugin for WaterPlugin {
             .add_systems(Update, rebuild_water)
             .add_systems(
                 PostUpdate,
-                ((underwater_effects, update_material).chain(), follow_player)
+                ((underwater_effects, update_material).chain(), (follow_player, reflect_only_water))
                     .after(TransformSystems::Propagate),
             );
     }
@@ -268,7 +268,8 @@ pub fn is_sea(x: f32, z: f32) -> bool {
 
 /// Маска моря чанка: из запаса или построить.
 pub fn sea_mask(c: IVec2) -> Arc<Vec<bool>> {
-    let seed = terrain::world_seed();
+    // Зерно сохранения, а не рельефа: у мира патча рельеф тоже от мира 1, но клетки другие.
+    let seed = terrain::stored_seed();
     if let Ok(g) = SEA.read()
         && let Some((s, map)) = g.as_ref()
         && *s == seed
@@ -507,9 +508,13 @@ pub fn water_chunk_mesh(c: IVec2) -> Option<Mesh> {
 
 /// Ставит воду чанка (её ставит и убирает подгрузка мира вместе с чанком).
 pub fn spawn_water_chunk(commands: &mut Commands, meshes: &mut Assets<Mesh>, mat: &WaterHandle, c: IVec2, mesh: Mesh) -> Entity {
+    // Рамка своя: материал воды меняется каждый кадр, и Bevy каждый раз заново обмерял бы все куски
+    // по вершинам (1,5 мс на кадр, замер 2026-12-19). Меш заменили — рамку меняет `rebuild_water`.
+    let frame = bevy::camera::primitives::MeshAabb::get_aabb(&mesh).unwrap_or_default();
     commands
         .spawn((
             WaterChunk(c),
+            (frame, bevy::camera::visibility::NoAutoAabb),
             crate::world::ChunkOf(c),
             Mesh3d(meshes.add(mesh)),
             MeshMaterial3d(mat.0.clone()),
@@ -611,7 +616,8 @@ fn rebuild_water(
         let mesh = water_chunk_mesh(c);
         let old = chunks.iter().find(|(_, w, _)| w.0 == c);
         match (old, mesh) {
-            (Some((_, _, m)), Some(mesh)) => {
+            (Some((e, _, m)), Some(mesh)) => {
+                commands.entity(e).insert(bevy::camera::primitives::MeshAabb::get_aabb(&mesh).unwrap_or_default());
                 if let Some(mut slot) = meshes.get_mut(&m.0) {
                     *slot = mesh;
                 }
@@ -784,6 +790,17 @@ fn update_material(
     if let Some(mut pm) = pond.and_then(|p| materials.get_mut(&p.0)) {
         pm.uniform = pond_uniform;
         pm.reflection = reflection;
+    }
+}
+
+/// Воды в кадре нет — отражать нечего: второй проход по миру выключается.
+fn reflect_only_water(seen: Query<&ViewVisibility, With<MeshMaterial3d<WaterMaterial>>>, mut cam: Query<&mut Camera, With<ReflectionCamera>>, mut left: Local<u32>) {
+    let Ok(mut cam) = cam.single_mut() else { return };
+    // С запасом в несколько кадров: вода у края кадра не мигает.
+    *left = if seen.iter().any(|v| v.get()) { 10 } else { left.saturating_sub(1) };
+    let on = *left > 0;
+    if cam.is_active != on {
+        cam.is_active = on;
     }
 }
 

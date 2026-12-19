@@ -33,7 +33,7 @@ struct CatalogTitle;
 struct Tab(usize);
 
 /// Вкладки: название и предмет на иконке.
-const TABS: [(&str, Item); 11] = [
+const TABS: [(&str, Item); 12] = [
     ("Все предметы", Item::Chest),
     ("Инструменты", Item::Pickaxe),
     ("Блоки", Item::Brick),
@@ -45,13 +45,42 @@ const TABS: [(&str, Item); 11] = [
     ("Ресурсы", Item::Wood),
     ("Артефакты", Item::Noob),
     ("Облучатель и заклятия", Item::Irradiator),
+    ("Вкладка Оператора", Item::DebugStick),
 ];
+
+/// Вкладка оператора: админские вещи. Стоит отдельно, в самом конце ряда, на значке терминал;
+/// во вкладке «Все предметы» их нет.
+const OPERATOR: usize = 11;
+
+/// Значок терминала 24×24: корпус, тёмный экран, зелёные «>_» и строки.
+fn terminal_icon() -> Image {
+    use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+    const ART: [&str; 12] = [
+        "............", ".##########.", ".#oooooooo#.", ".#ogoooooo#.", ".#oogooooo#.", ".#ogoggooo#.", ".#oooooooo#.", ".#oggggooo#.", ".##########.",
+        ".....##.....", "...######...", "............",
+    ];
+    let data = (0..24 * 24)
+        .flat_map(|i| match ART[i / 24 / 2].as_bytes()[i % 24 / 2] {
+            b'#' => [126, 132, 146, 255],
+            b'o' => [12, 30, 20, 255],
+            b'g' => [74, 240, 120, 255],
+            _ => [0; 4],
+        })
+        .collect();
+    let size = Extent3d { width: 24, height: 24, depth_or_array_layers: 1 };
+    let mut img = Image::new(size, TextureDimension::D2, data, TextureFormat::Rgba8UnormSrgb, bevy::asset::RenderAssetUsages::default());
+    img.sampler = bevy::image::ImageSampler::nearest();
+    img
+}
 
 /// Вкладка «Облучатель и заклятия»: всё, что выходит из Облучателя (сюда же потом заклятия).
 const RESULTS: usize = 10;
 
 /// Вкладка предмета (1..): по типу из карточки.
 fn tab_of(item: Item) -> usize {
+    if matches!(item, Item::DebugStick | Item::Block(crate::building::blocks::Block::Meteor)) {
+        return OPERATOR;
+    }
     // Слитки — во вкладке минералов, сразу после руд.
     if matches!(item, Item::IronIngot | Item::GoldIngot) {
         return 7;
@@ -59,6 +88,7 @@ fn tab_of(item: Item) -> usize {
     // Мебель — своя вкладка: стулья, столы, пуфики, тумбы, лампа, ковры.
     if let Item::Block(b) = item
         && b.furniture()
+        && !b.structural()
     {
         return 4;
     }
@@ -156,10 +186,12 @@ fn spawn(
     (skin, icons): (Option<Res<Skin>>, Option<Res<ItemIcons>>),
     fonts: Res<crate::style::Fonts>,
     ui_skin: Option<Res<crate::ui_skin::UiSkin>>,
+    mut images: ResMut<Assets<Image>>,
 ) {
     let (Ok(root), true, Some(skin), Some(icons)) = (root.single(), have.is_empty(), skin, icons) else {
         return;
     };
+    let terminal = images.add(terminal_icon());
     commands.entity(root).with_children(|r| {
         r.spawn((
             CatalogPanel,
@@ -183,14 +215,16 @@ fn spawn(
             p.spawn((CatalogTitle, Text::new(TABS[0].0), fonts.text(22.0), TextColor(Color::WHITE)));
             p.spawn(Node { flex_wrap: FlexWrap::Wrap, column_gap: Val::Px(2.0), row_gap: Val::Px(2.0), flex_shrink: 0.0, ..default() }).with_children(|t| {
                 for (i, (_, item)) in TABS.iter().enumerate() {
+                    let icon = if i == OPERATOR { terminal.clone() } else { icons.of(&Stack::new(*item, 1)).clone() };
                     t.spawn((
                         CatalogTab(i),
-                        Node { width: Val::Px(TAB), height: Val::Px(TAB), justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..default() },
+                        // Вкладка оператора прижата к концу ряда, отдельно от остальных.
+                        Node { margin: if i == OPERATOR { UiRect::left(Val::Auto) } else { UiRect::DEFAULT }, width: Val::Px(TAB), height: Val::Px(TAB), justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..default() },
                         ImageNode::new(skin.normal.clone()),
                         RelativeCursorPosition::default(),
                     ))
                     .with_children(|s| {
-                        s.spawn((Node { width: Val::Px(TAB - 10.0), height: Val::Px(TAB - 10.0), ..default() }, ImageNode::new(icons.of(&Stack::new(*item, 1)).clone())));
+                        s.spawn((Node { width: Val::Px(TAB - 10.0), height: Val::Px(TAB - 10.0), ..default() }, ImageNode::new(icon)));
                     });
                 }
             });
@@ -301,7 +335,8 @@ fn tabs(
     }
     *shown = Some(tab.0);
     for (s, mut n) in &mut slots {
-        let want = if tab.0 == 0 || tab_of(s.0.item) == tab.0 { Display::Flex } else { Display::None };
+        let of = tab_of(s.0.item);
+        let want = if tab.0 == 0 && of != OPERATOR || of == tab.0 { Display::Flex } else { Display::None };
         if n.display != want {
             n.display = want;
         }
@@ -488,7 +523,10 @@ mod tests {
         assert!(groups.is_sorted());
         assert_eq!(tab_of(Item::Slag), RESULTS);
         assert_eq!(tab_of(Item::Element(1)), RESULTS);
-        assert_eq!(TABS.len(), RESULTS + 1);
+        // Вкладка оператора — последняя, после всех.
+        assert_eq!(TABS.len(), OPERATOR + 1);
+        assert_eq!((OPERATOR, tab_of(Item::DebugStick)), (RESULTS + 1, OPERATOR));
+        assert_eq!(tab_of(Item::Block(crate::building::blocks::Block::Meteor)), OPERATOR);
     }
 
     #[test]

@@ -15,7 +15,7 @@
 import bevy_pbr::render::pbr_fragment::pbr_input_from_standard_material;
 import bevy_pbr::render::pbr_functions::apply_pbr_lighting;
 import bevy_pbr::render::forward_io::{VertexOutput, FragmentOutput};
-import bevy_pbr::render::mesh_view_bindings::view;
+import bevy_pbr::render::mesh_view_bindings::{view, globals, lights};
 
 struct Surface {
     // x: текселей на метр, y: полос света, z: сила дизеринга, w: флаги (1 снап, 2 полосы, 4 туман, 8 дизеринг)
@@ -333,6 +333,193 @@ fn thatch(ps: vec3<f32>, dom: u32) -> f32 {
     return select(2.0, 3.0, h > 0.82);
 }
 
+// Черепица: 4 ряда и 4 чешуйки на клетку, ряды со сдвигом, низ чешуйки скруглён и светлый, под ним тень.
+// На скате ряды идут по высоте, какая бы ось ни была главной.
+fn shingle(ps: vec3<f32>, n: vec3<f32>) -> f32 {
+    let an = abs(n);
+    var uv = vec2<f32>(select(ps.x, ps.z, an.x > an.z), ps.y);
+    if (an.y > 0.95) {
+        uv = ps.xz;
+    } else if (flag(1u)) {
+        uv.y = (floor(uv.y * s.a.x) + 0.5) / s.a.x;
+    }
+    let row = floor(uv.y * 4.0);
+    let x = uv.x * 4.0 + select(0.0, 0.5, (i32(row) & 1) == 1);
+    let f = vec2<f32>(fract(x), fract(uv.y * 4.0));
+    let t = 4.0 / s.a.x;
+    // Нижний край: дуга, выше по краям чешуйки.
+    let c = (f.x - 0.5) * 2.0;
+    let low = c * c * 0.35;
+    if (f.y < low || f.x < t * 0.5) {
+        return 0.0;
+    }
+    if (f.y < low + t) {
+        return 3.0;
+    }
+    return select(2.0, 1.0, hash2(vec2<f32>(floor(x), row)) < 0.35);
+}
+
+// Узор на площадке (building::blocks::gem_figure): 1 ромбы, 2 звезда, 3 ёлочка, 4 кольца, 5 треугольник.
+fn gem_figure(v: u32, t: vec2<i32>, h: f32) -> f32 {
+    let p = select(t - 8, 7 - t, t < vec2<i32>(8));
+    if (v == 1u) {
+        var d = array<f32, 15>(3.0, 3.0, 2.0, 1.0, 1.0, 3.0, 0.0, 1.0, 1.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0);
+        return d[clamp(p.x + p.y, 0, 14)];
+    }
+    if (v == 2u) {
+        if ((p.x == 0 && p.y < 6) || (p.y == 0 && p.x < 6) || (p.x == p.y && p.x < 4)) {
+            return 3.0;
+        }
+        return select(select(1.0, 3.0, h > 0.92), 2.0, p.x + p.y < 4);
+    }
+    if (v == 3u) {
+        return 3.0 - f32((t.y + p.x) % 4);
+    }
+    if (v == 4u) {
+        let r = length(vec2<f32>(t) - vec2<f32>(6.5, 8.5));
+        if (r < 1.6) {
+            return 3.0;
+        }
+        return select(1.0, 2.0, i32(r) % 3 == 0);
+    }
+    let half = (12 - t.y) / 2;
+    if (t.y < 3 || t.y > 12 || p.x > half) {
+        return 1.0;
+    }
+    return select(2.0, 3.0, p.x == half || t.y == 3);
+}
+
+// Меторий: крупные глыбы разного тона, трещины между ними, редкие искры (тон 3, мерцают — `twinkle`).
+fn meteor(ps: vec3<f32>, dom: u32) -> f32 {
+    let uv = face_uv(ps, dom);
+    let w = vnoise(uv * 1.7 + vec2<f32>(vnoise(uv * 2.3) * 1.2, 3.0));
+    let h = cell_rand(ps, dom, 5.0);
+    if (abs(w - 0.5) < 0.03) {
+        return select(0.0, 3.0, h > 0.8);
+    }
+    if (h > 0.985) {
+        return 3.0;
+    }
+    return select(1.0, 2.0, vnoise(uv * 4.1 + 9.0) + (h - 0.5) * 0.3 > 0.55);
+}
+
+// Полированный минерал: тёмный шов, четыре скошенные грани, плоская площадка. Косые полосы света
+// на площадке сдвигаются вместе со взглядом — камень играет, когда идёшь мимо.
+fn gem(ps: vec3<f32>, n: vec3<f32>, dom: u32, count: f32) -> f32 {
+    let uv = face_uv(ps, dom) * count;
+    let f = fract(uv);
+    let e = count / s.a.x;
+    let m = min(f, 1.0 - f);
+    if (min(m.x, m.y) < e) {
+        return 0.0;
+    }
+    let side = hash2(floor(uv) + f32(dom) * 7.0);
+    let figure = select(0u, u32(s.b.w + 0.5), count < 1.5);
+    if (min(m.x, m.y) < select(0.25, 0.125, figure > 0u)) {
+        if (m.y <= m.x) {
+            return select(1.0, 2.0, f.y > 0.5);
+        }
+        return select(1.0, 2.0, f.x < 0.5 && side > 0.3);
+    }
+    let v = normalize(view.world_position - ps / s.b.y);
+    let look = dot(v, vec3<f32>(1.7, 1.1, 2.3)) + side;
+    let k = fract((f.x + f.y) * 0.5 + look);
+    if (k < 0.06 || (k > 0.12 && k < 0.15)) {
+        return 3.0;
+    }
+    if (figure > 0u) {
+        return gem_figure(figure, vec2<i32>(floor(f * 16.0)), cell_rand(ps, dom, 2.0));
+    }
+    return select(1.0, 2.0, k > 0.62);
+}
+
+// Мерцание искры метория: у каждого текселя свой период и сдвиг, 0 — погасла, 1 — горит.
+fn twinkle(ps: vec3<f32>, dom: u32) -> f32 {
+    let h = cell_rand(ps, dom, 21.0);
+    let w = 0.5 + 0.5 * sin(globals.time * (0.7 + 1.6 * h) + h * 43.0);
+    return smoothstep(0.25, 0.9, w);
+}
+
+// Что отражает полированный камень: небо с плывущими облаками, светлая полоса горизонта, тёмная земля.
+fn mirror(r: vec3<f32>) -> vec3<f32> {
+    if (r.y < 0.0) {
+        return mix(vec3<f32>(0.62, 0.66, 0.70), vec3<f32>(0.10, 0.10, 0.13), clamp(-r.y * 4.0, 0.0, 1.0));
+    }
+    var sky = mix(vec3<f32>(0.80, 0.92, 1.0), vec3<f32>(0.22, 0.46, 0.92), pow(clamp(r.y, 0.0, 1.0), 0.55));
+    let q = r.xz / (r.y + 0.25) * 1.6 + vec2<f32>(globals.time * 0.015, 0.0);
+    let c = vnoise(q) * 0.65 + vnoise(q * 2.3 + 4.0) * 0.35;
+    return mix(sky, vec3<f32>(1.0), smoothstep(0.52, 0.68, c) * clamp(r.y * 5.0, 0.0, 1.0));
+}
+
+// Полированный минерал как стекло: узор лежит в глубине камня и сдвигается от взгляда, грани наклонены
+// каждая по-своему, поверх — отражение неба по Френелю, блик солнца и косые отсветы.
+// `level` — освещённость 0..1, `pos` — ступень палитры.
+fn polished(ps: vec3<f32>, n: vec3<f32>, dom: u32, count: f32, level: f32, pos: f32) -> vec3<f32> {
+    var ax = vec3<f32>(1.0, 0.0, 0.0);
+    var ay = vec3<f32>(0.0, 1.0, 0.0);
+    if (dom == 0u) {
+        ax = vec3<f32>(0.0, 0.0, 1.0);
+    } else if (dom == 1u) {
+        ay = vec3<f32>(0.0, 0.0, 1.0);
+    }
+    let uv = face_uv(ps, dom) * count;
+    let f = fract(uv);
+    let m = min(f, 1.0 - f);
+    let figure = select(0u, u32(s.b.w + 0.5), count < 1.5);
+    let v = normalize(view.world_position - ps / s.b.y);
+    let bevel = min(m.x, m.y) < select(0.25, 0.125, figure > 0u);
+    var nn = n;
+    var tone = 1.0;
+    if (bevel) {
+        if (m.x < m.y) {
+            nn = normalize(n + ax * select(-0.55, 0.55, f.x > 0.5));
+        } else {
+            nn = normalize(n + ay * select(-0.55, 0.55, f.y > 0.5));
+        }
+        tone = select(1.0, 2.0, nn.y > 0.2);
+    } else {
+        // Взгляд уходит вглубь: узор сидит под поверхностью.
+        let d = -v;
+        let deep = 0.16 / max(abs(dot(v, n)), 0.35);
+        let g = clamp(f + vec2<f32>(dot(d, ax), dot(d, ay)) * deep, vec2<f32>(0.0), vec2<f32>(0.999));
+        if (figure > 0u) {
+            tone = min(gem_figure(figure, vec2<i32>(floor(g * 16.0)), 0.0), 2.6);
+        } else {
+            // Внутренние плоскости: светлые и тёмные сколы.
+            let k = floor(g.x * 3.0 + g.y * 2.0) + floor(g.x * 2.0 - g.y * 3.0) * 3.0;
+            tone = select(1.0, 2.0, hash2(vec2<f32>(k, floor(uv.x) + floor(uv.y) * 5.0)) > 0.6);
+        }
+        // Поверхность чуть неровная: отражение плывёт, а не стоит плоской заливкой.
+        nn = normalize(n + ax * (vnoise(uv * 2.0) - 0.5) * 0.10 + ay * (vnoise(uv * 2.0 + 7.0) - 0.5) * 0.10);
+    }
+    let e = count / s.a.x;
+    let seam = min(m.x, m.y) < e;
+    let k = u32(floor(pos));
+    let low = u32(tone);
+    let a = mix(s.ramps[low * 4u + k].rgb, s.ramps[low * 4u + min(k + 1u, 3u)].rgb, fract(pos));
+    let hi = min(low + 1u, 3u);
+    let b = mix(s.ramps[hi * 4u + k].rgb, s.ramps[hi * 4u + min(k + 1u, 3u)].rgb, fract(pos));
+    var rgb = mix(a, b, fract(tone));
+    if (seam) {
+        return s.ramps[k].rgb;
+    }
+    let facing = max(dot(nn, v), 0.0);
+    let fresnel = 0.10 + 0.90 * pow(1.0 - facing, 3.0);
+    let shine = 0.03 + 0.97 * level;
+    // Отражение чуть подкрашено самим камнем.
+    let seen = mirror(reflect(-v, nn)) * mix(vec3<f32>(1.0), s.ramps[11].rgb, 0.35);
+    rgb = mix(rgb, seen * shine, clamp(fresnel * 0.8, 0.0, 0.85));
+    if (lights.n_directional_lights > 0u && level > 0.45) {
+        let sun = normalize(lights.directional_lights[0].direction_to_light.xyz);
+        let nh = max(dot(nn, normalize(v + sun)), 0.0);
+        rgb += vec3<f32>(1.0, 0.96, 0.88) * (pow(nh, 260.0) * 2.2 + pow(nh, 36.0) * 0.22) * step(0.0, sun.y);
+    }
+    // Косые отсветы, как на стекле построек: плывут вместе со взглядом.
+    let w = fract((f.x + f.y) * 0.42 / count + dot(v, ax) * 0.55 + dot(v, ay) * 0.35);
+    let band = select(0.0, 1.0, w > 0.10 && w < 0.17) + select(0.0, 0.6, w > 0.21 && w < 0.24);
+    return mix(rgb, vec3<f32>(1.0), band * 0.30 * shine);
+}
+
 @fragment
 fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
     let p = in.world_position.xyz;
@@ -384,6 +571,14 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         tone = stripped(ps, dom);
     } else if (pattern == 11u) {
         tone = thatch(ps, dom);
+    } else if (pattern == 12u) {
+        tone = shingle(ps, n);
+    } else if (pattern == 13u) {
+        tone = gem(ps, n, dom, 1.0);
+    } else if (pattern == 14u) {
+        tone = gem(ps, n, dom, 2.0);
+    } else if (pattern == 15u) {
+        tone = meteor(ps, dom);
     }
     tone = clamp(tone, 0.0, s.c.w - 1.0);
 
@@ -406,6 +601,15 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let t = u32(tone) * 4u;
     let k = u32(floor(pos));
     var rgb = mix(s.ramps[t + k].rgb, s.ramps[t + min(k + 1u, 3u)].rgb, fract(pos));
+
+    if (pattern == 13u) {
+        rgb = polished(ps, n, dom, 1.0, level, pos);
+    } else if (pattern == 14u) {
+        rgb = polished(ps, n, dom, 2.0, level, pos);
+    } else if (pattern == 15u && tone > 2.5) {
+        // Искра светится сама и мерцает; погасшая сливается с породой.
+        rgb = mix(s.ramps[4u + min(k, 3u)].rgb, s.ramps[15].rgb * 1.5, twinkle(ps, dom));
+    }
 
     // Светлая кромка на острых рёбрах (камень), только на освещённых гранях.
     if (s.edge.w > 0.0 && length(fwidth(in.world_normal)) > s.edge.w && pos >= 1.0) {

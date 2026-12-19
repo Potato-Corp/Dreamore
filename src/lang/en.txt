@@ -680,6 +680,12 @@ V — повернуть
 = V — rotate
 Shift + ПКМ — поставить блок
 = Shift + RMB — place block
+[G] Сетка 1×1
+= [G] Grid 1×1
+[G] Без сетки
+= [G] No grid
+Этот блок — только по сетке 1×1
+= This block goes on the grid only
 Рецепт закреплён: {}
 = Recipe pinned: {}
 Рецепт откреплён: {}

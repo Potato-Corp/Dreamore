@@ -114,6 +114,16 @@ fn collect(chest: &mut ChestView, inv: &mut Inventory) -> Vec<Stack> {
     rest
 }
 
+/// Креатив: готовое `out` к стопке у курсора. `None` — там другой предмет или стопка полная.
+fn free_take(cursor: Option<Stack>, out: Stack) -> Option<Stack> {
+    let had = match cursor {
+        Some(s) if !s.same(&out) || s.count >= out.item.max_stack() => return None,
+        Some(s) => s.count,
+        None => 0,
+    };
+    Some(Stack { count: (had + out.count).min(out.item.max_stack()), ..out })
+}
+
 /// Результат и список рецептов. Идёт сразу после `inventory::ui::panel_clicks`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn clicks(
@@ -126,12 +136,26 @@ pub(crate) fn clicks(
     list: Query<(&RecipeIcon, &RelativeCursorPosition)>,
     mut notice: ResMut<Notice>,
     mut sounds: MessageWriter<UiSound>,
+    rules: Res<crate::rules::Rules>,
 ) {
     let Some(at) = chest.bench_open.filter(|_| ui.open) else { return };
     if !mouse.just_pressed(MouseButton::Left) {
         return;
     }
     if let Some((r, _)) = list.iter().find(|(r, c)| RECIPES[r.0].at == at && c.cursor_over()) {
+        // Креатив: клик сразу даёт готовое, материалы не нужны.
+        if rules.creative() {
+            let out = Stack::new(RECIPES[r.0].out, RECIPES[r.0].count);
+            let shift = keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
+            if shift && inv.add_stack(Stack { count: out.item.max_stack(), ..out }) == out.item.max_stack() {
+                notice.0 = Some("Нет места в инвентаре".into());
+            } else if !shift {
+                let Some(s) = free_take(ui.cursor, out) else { return };
+                ui.cursor = Some(s);
+            }
+            sounds.write(UiSound("click"));
+            return;
+        }
         if ui.cursor.is_some() {
             return;
         }
@@ -188,7 +212,7 @@ pub(crate) fn refresh(mut chest: ResMut<ChestView>) {
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
 fn show(
     ui: Res<InventoryUi>,
-    chest: Res<ChestView>,
+    (chest, rules): (Res<ChestView>, Res<crate::rules::Rules>),
     skin: Option<Res<Skin>>,
     mut part: Query<&mut Node, (With<BenchPart>, Without<RecipeIcon>)>,
     mut list: Query<(&RecipeIcon, &RelativeCursorPosition, &mut Node, &mut ImageNode), Without<BenchPart>>,
@@ -227,6 +251,7 @@ fn show(
             format!("{} ×{}: {}", r.out.name(), r.count, recipes::needs_text(r))
         }
         (None, Some(s)) => format!("Готово: {} ×{}. Shift — сделать всё", s.name(), s.count),
+        _ if rules.creative() => "Креатив: нажми на рецепт, материалы не нужны. Shift — стопка".into(),
         _ if at == Block::Kiln => "Рецепты стекла появятся позже".into(),
         _ => "Разложи материалы или нажми на рецепт".into(),
     };
@@ -265,6 +290,17 @@ fn give_back(ui: Res<InventoryUi>, mut chest: ResMut<ChestView>, mut inv: ResMut
 mod tests {
     use super::*;
     use crate::inventory::Item;
+
+    #[test]
+    fn creative_takes_for_free_and_stacks() {
+        let out = Stack::new(Item::Block(Block::StoneSlab), 6);
+        let one = free_take(None, out).unwrap();
+        assert_eq!(free_take(Some(one), out).unwrap().count, 12);
+        assert_eq!(free_take(Some(Stack::new(Item::Dirt, 1)), out), None, "чужую стопку не трогает");
+        let full = Stack { count: out.item.max_stack(), ..out };
+        assert_eq!(free_take(Some(full), out), None);
+        assert_eq!(free_take(Some(Stack { count: full.count - 1, ..out }), out), Some(full));
+    }
 
     #[test]
     fn grid_returns_to_the_bag() {

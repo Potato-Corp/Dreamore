@@ -24,7 +24,7 @@ pub fn mesh(item: Item) -> Option<Mesh> {
             return Some(opaque(fit_shell(shell)));
         }
         Item::PalmSapling | Item::MapleSapling => {
-            return Some(two_sided(opaque(crate::farm::trees::sprout_geo(item == Item::MapleSapling).build())).scaled_by(Vec3::splat(0.5)));
+            return Some(two_sided(opaque(crate::farm::trees::item_geo(item == Item::MapleSapling).build())).scaled_by(Vec3::splat(0.5)));
         }
         Item::Compost => g.at(Transform::from_scale(Vec3::splat(VS * 0.8)), compost),
         Item::WheatSeeds => g.at(Transform::from_scale(Vec3::splat(VS * 0.62)), |g| seeds(g, [0.90, 0.72, 0.36], Vec3::new(0.45, 0.45, 0.95))),

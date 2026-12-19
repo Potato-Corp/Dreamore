@@ -68,6 +68,14 @@ const BUOYANCY: f32 = 1.8;
 const CLIMB_OUT: f32 = 6.5;
 /// На сколько метров вниз игрок «прилипает» к склону, чтобы не подпрыгивать на спуске.
 const STICK: f32 = 0.35;
+/// Круче этого (спуск на метр по горизонтали) не прилипаем, а срываемся и падаем: иначе в выкопанную яму
+/// игрока протаскивало по отвесной стенке до дна за пару кадров (правка 2026-12-18). Примерно 50°.
+const STICK_SLOPE: f32 = 1.2;
+
+/// Держится ли игрок за склон: спуск под ногами не больше `stick` и не круче `STICK_SLOPE` к пройденному.
+fn sticks(drop: f32, moved: f32, stick: f32, stairs: bool) -> bool {
+    drop < stick && (stairs || drop <= moved * STICK_SLOPE + 0.02)
+}
 
 /// Скорость (м/с), с которой другие игроки мягко отталкивают своего (`net::push`). Ноль без сети.
 #[derive(Resource, Default)]
@@ -777,7 +785,7 @@ fn movement(
             p.velocity.y = p.velocity.y.max(0.0);
         }
         p.on_ground = false;
-    } else if pos.y <= ground || (p.on_ground && falling && pos.y - ground < stick) {
+    } else if pos.y <= ground || (p.on_ground && falling && sticks(pos.y - ground, (pos.xz() - tf.translation.xz()).length(), stick, stepped.is_some())) {
         let impact = -p.velocity.y;
         pos.y = ground;
         p.velocity.y = 0.0;
@@ -919,6 +927,15 @@ fn camera_feel(
 #[cfg(test)]
 mod spawn_tests {
     use super::*;
+
+    #[test]
+    fn steep_pit_wall_drops_instead_of_sticking() {
+        // Бег 6 м/с, 60 кадров: шаг 0,1 м. Пологий спуск держит, стенка ямы — нет.
+        assert!(sticks(0.08, 0.1, STICK, false));
+        assert!(!sticks(0.3, 0.1, STICK, false), "отвесная стенка: падаем");
+        assert!(!sticks(0.1, 0.0, STICK, false), "яма под стоящим: падаем");
+        assert!(sticks(0.3, 0.1, 0.5, true), "ступенька постройки держит как раньше");
+    }
 
     /// Игрок появляется ровно на полу беседки, а не под ним (иначе его выталкивает вверх и камера дёргается).
     #[test]

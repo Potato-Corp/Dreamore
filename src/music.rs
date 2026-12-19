@@ -19,7 +19,7 @@ use bevy::prelude::*;
 const VOLUME: f32 = 0.5;
 /// Песня Esc-меню: тихая.
 const PAUSE_TRACK: &str = "music/pause/pause_theme.mp3";
-const PAUSE_VOLUME: f32 = 0.35;
+const PAUSE_VOLUME: f32 = 0.17;
 /// Громкость музыки в мире: фон.
 const GAME_VOLUME: f32 = 0.4;
 /// За сколько секунд музыка появляется и затихает.

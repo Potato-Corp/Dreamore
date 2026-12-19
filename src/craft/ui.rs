@@ -145,7 +145,7 @@ pub(super) fn draw(
     mut bgs: Query<&mut ImageNode, With<RowBg>>,
     (skin, icons, fonts): (Option<Res<Skin>>, Option<Res<ItemIcons>>, Res<crate::style::Fonts>),
     (ui_skin, mouse): (Option<Res<crate::ui_skin::UiSkin>>, Res<ButtonInput<MouseButton>>),
-    (pins, seen): (Res<super::pins::Pins>, Res<crate::books::Discovered>),
+    (pins, seen, rules): (Res<super::pins::Pins>, Res<crate::books::Discovered>, Res<crate::rules::Rules>),
     mut last: Local<Vec<u32>>,
 ) {
     let (Ok(list), Some(skin), Some(icons)) = (list.single(), skin, icons) else {
@@ -185,7 +185,8 @@ pub(super) fn draw(
         .map_or(0, |f| f.jobs.iter().map(|j| j.1).sum());
     let heat = near.furnace.and_then(|e| furnaces.get(e).ok()).map_or(0, |f| f.heat);
     let mut sig: Vec<u32> = pins.0.iter().filter_map(|p| RECIPES.iter().position(|r| r.out == *p)).map(|i| i as u32 + 5000).collect();
-    sig.extend([seen.0.len() as u32, heat, u32::from(near.workbench), u32::from(near.furnace.is_some()), queue]);
+    let free = rules.creative();
+    sig.extend([u32::from(free), seen.0.len() as u32, heat, u32::from(near.workbench), u32::from(near.furnace.is_some()), queue]);
     for r in RECIPES {
         for n in r.needs {
             sig.push(n.have_with(&inv, heat).min(999));
@@ -219,7 +220,7 @@ pub(super) fn draw(
         .map(|(i, r)| {
             let rank = if !near.has(r.at) {
                 2
-            } else if !missing_with(&inv, r, heat).is_empty() {
+            } else if !free && !missing_with(&inv, r, heat).is_empty() {
                 1
             } else {
                 0
@@ -233,7 +234,8 @@ pub(super) fn draw(
     // У верстака и печи видны и открытые рецепты, на которые не хватает материалов: их можно закрепить.
     order.retain(|&(rank, i)| {
         let r = &RECIPES[i];
-        seen.recipe(r) && (rank == 0 || crate::books::Discovered::always(r.out) || rank == 1 && r.at != Station::Hand)
+        // В креативе у станции открыто всё и материалы не нужны.
+        free && rank == 0 || seen.recipe(r) && (rank == 0 || crate::books::Discovered::always(r.out) || rank == 1 && r.at != Station::Hand)
     });
     order.sort();
     commands.entity(list).with_children(|l| {
@@ -246,7 +248,7 @@ pub(super) fn draw(
         }
         for (rank, i) in order {
             let r = &RECIPES[i];
-            let lacks = missing_with(&inv, r, heat);
+            let lacks = if free { Vec::new() } else { missing_with(&inv, r, heat) };
             let alpha = if rank == 0 { 1.0 } else { 0.55 };
             l.spawn((
                 Row(i),

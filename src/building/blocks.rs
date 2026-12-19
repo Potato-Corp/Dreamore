@@ -3,6 +3,7 @@
 use super::grid::box_ray;
 use super::shapes;
 use crate::hands::voxel::Vox;
+use crate::camp::ore::Mineral;
 use crate::inventory::Item;
 use crate::pixel_material::{Axis, MaterialDef, Pattern};
 use bevy::asset::RenderAssetUsages;
@@ -11,6 +12,7 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+#[allow(clippy::enum_variant_names)]
 pub enum Block {
     Stone,
     Bricks,
@@ -78,6 +80,43 @@ pub enum Block {
     /// Краситель из камыша (2026-12-16).
     PoufBrown,
     TumbaBrown,
+    /// Новые и декоративные блоки (Update 6.2, этап 3): `slopes`, `decor`, `display`, `GEMS`.
+    TileRoof,
+    TileOuter,
+    TileInner,
+    TileRidge,
+    ThatchOuter,
+    ThatchInner,
+    ThatchRidge,
+    StoneArch,
+    BrickArch,
+    BlackArch,
+    StoneColumn,
+    BlackColumn,
+    MapleColumn,
+    Bridge,
+    StoneBridge,
+    Pedestal,
+    Frame,
+    NoobStatue,
+    RubyBlock,
+    RubyTile,
+    EmeraldBlock,
+    EmeraldTile,
+    TanzaniteBlock,
+    TanzaniteTile,
+    BenitoiteBlock,
+    BenitoiteTile,
+    PainiteBlock,
+    PainiteTile,
+    LapisBlock,
+    LapisTile,
+    AmethystBlock,
+    AmethystTile,
+    AmberBlock,
+    AmberTile,
+    /// Меторий: в выживании его берёт только шест отладки (`breaking::breakable`).
+    Meteor,
 }
 
 /// Форма блока.
@@ -102,6 +141,15 @@ pub enum Form {
     Lamp,
     /// Соломенная крыша: скат в общем меше, занятость как у лестницы.
     Roof,
+    /// Углы, конёк крыши и арка (`slopes`).
+    RoofOuter,
+    RoofInner,
+    RoofRidge,
+    Arch,
+    /// Колонна, мост, рамка на стене: модели `decor`.
+    Column,
+    Bridge,
+    Frame,
 }
 
 /// Чем блок бьют (`breaking::affinity`).
@@ -116,7 +164,7 @@ pub enum Stuff {
 
 impl Block {
     /// Новые — в конец.
-    pub const ALL: [Block; 63] = [
+    pub const ALL: [Block; 98] = [
         Block::Stone,
         Block::Bricks,
         Block::PalmLog,
@@ -180,6 +228,41 @@ impl Block {
         Block::TumbaPink,
         Block::PoufBrown,
         Block::TumbaBrown,
+        Block::TileRoof,
+        Block::TileOuter,
+        Block::TileInner,
+        Block::TileRidge,
+        Block::ThatchOuter,
+        Block::ThatchInner,
+        Block::ThatchRidge,
+        Block::StoneArch,
+        Block::BrickArch,
+        Block::BlackArch,
+        Block::StoneColumn,
+        Block::BlackColumn,
+        Block::MapleColumn,
+        Block::Bridge,
+        Block::StoneBridge,
+        Block::Pedestal,
+        Block::Frame,
+        Block::NoobStatue,
+        Block::RubyBlock,
+        Block::RubyTile,
+        Block::EmeraldBlock,
+        Block::EmeraldTile,
+        Block::TanzaniteBlock,
+        Block::TanzaniteTile,
+        Block::BenitoiteBlock,
+        Block::BenitoiteTile,
+        Block::PainiteBlock,
+        Block::PainiteTile,
+        Block::LapisBlock,
+        Block::LapisTile,
+        Block::AmethystBlock,
+        Block::AmethystTile,
+        Block::AmberBlock,
+        Block::AmberTile,
+        Block::Meteor,
     ];
 
     /// (id, имя, из какого блока сделан, форма).
@@ -249,6 +332,41 @@ impl Block {
             Block::TumbaPink => ("roundstandpink", "Розовая тумба", Block::Stone, Furniture),
             Block::PoufBrown => ("poufbrown", "Коричневый пуфик", Block::Roof, Furniture),
             Block::TumbaBrown => ("roundstandbrown", "Коричневая тумба", Block::Stone, Furniture),
+            Block::TileRoof => ("tileroof", "Черепичная крыша", self, Form::Roof),
+            Block::TileOuter => ("tileroofouter", "Внешний угол черепичной крыши", Block::TileRoof, RoofOuter),
+            Block::TileInner => ("tileroofinner", "Внутренний угол черепичной крыши", Block::TileRoof, RoofInner),
+            Block::TileRidge => ("tileroofridge", "Конёк черепичной крыши", Block::TileRoof, RoofRidge),
+            Block::ThatchOuter => ("thatchouter", "Внешний угол соломенной крыши", Block::Roof, RoofOuter),
+            Block::ThatchInner => ("thatchinner", "Внутренний угол соломенной крыши", Block::Roof, RoofInner),
+            Block::ThatchRidge => ("thatchridge", "Конёк соломенной крыши", Block::Roof, RoofRidge),
+            Block::StoneArch => ("stonearch", "Каменная арка", Block::Stone, Arch),
+            Block::BrickArch => ("brickarch", "Кирпичная арка", Block::Bricks, Arch),
+            Block::BlackArch => ("blackstonearch", "Чернитовая арка", Block::Blackstone, Arch),
+            Block::StoneColumn => ("stonecolumn", "Каменная колонна", Block::Stone, Column),
+            Block::BlackColumn => ("blackstonecolumn", "Чернитовая колонна", Block::Blackstone, Column),
+            Block::MapleColumn => ("maplecolumn", "Кленовая колонна", Block::MaplePlanks, Column),
+            Block::Bridge => ("palmbridge", "Пальмовый мост", Block::Planks, Form::Bridge),
+            Block::StoneBridge => ("stonebridge", "Каменный мост", Block::Stone, Form::Bridge),
+            Block::Pedestal => ("pedestal", "Пьедестал", Block::Stone, Furniture),
+            Block::Frame => ("itemframe", "Рамка", Block::Planks, Form::Frame),
+            Block::NoobStatue => ("noobstatue", "Статуя нуба", Block::Stone, Furniture),
+            Block::RubyBlock => ("rubyblock", "Рубиновый блок", self, Full),
+            Block::RubyTile => ("rubytile", "Рубиновая плитка", Block::RubyBlock, Slab),
+            Block::EmeraldBlock => ("emeraldblock", "Изумрудный блок", self, Full),
+            Block::EmeraldTile => ("emeraldtile", "Изумрудная плитка", Block::EmeraldBlock, Slab),
+            Block::TanzaniteBlock => ("tanzaniteblock", "Танзанитовый блок", self, Full),
+            Block::TanzaniteTile => ("tanzanitetile", "Танзанитовая плитка", Block::TanzaniteBlock, Slab),
+            Block::BenitoiteBlock => ("benitoiteblock", "Бенитоитовый блок", self, Full),
+            Block::BenitoiteTile => ("benitoitetile", "Бенитоитовая плитка", Block::BenitoiteBlock, Slab),
+            Block::PainiteBlock => ("painiteblock", "Пейнитовый блок", self, Full),
+            Block::PainiteTile => ("painitetile", "Пейнитовая плитка", Block::PainiteBlock, Slab),
+            Block::LapisBlock => ("lapisblock", "Лазуритовый блок", self, Full),
+            Block::LapisTile => ("lapistile", "Лазуритовая плитка", Block::LapisBlock, Slab),
+            Block::AmethystBlock => ("amethystblock", "Аметистовый блок", self, Full),
+            Block::AmethystTile => ("amethysttile", "Аметистовая плитка", Block::AmethystBlock, Slab),
+            Block::AmberBlock => ("amberblock", "Янтарный блок", self, Full),
+            Block::AmberTile => ("ambertile", "Янтарная плитка", Block::AmberBlock, Slab),
+            Block::Meteor => ("metorium", "Меторий", self, Full),
         }
     }
 
@@ -284,7 +402,22 @@ impl Block {
 
     /// Стул, стол или лампа (`furniture`).
     pub fn furniture(self) -> bool {
-        matches!(self.form(), Form::Furniture | Form::Lamp)
+        matches!(self.form(), Form::Furniture | Form::Lamp | Form::Column | Form::Bridge | Form::Frame)
+    }
+
+    /// Скат, угол, конёк или арка: рисует `slopes`, соседние грани не прячет.
+    pub fn sloped(self) -> bool {
+        matches!(self.form(), Form::Roof | Form::RoofOuter | Form::RoofInner | Form::RoofRidge | Form::Arch)
+    }
+
+    /// Строительная деталь, хоть и отдельной моделью (в каталоге — с блоками, а не с мебелью).
+    pub fn structural(self) -> bool {
+        matches!(self.form(), Form::Column | Form::Bridge)
+    }
+
+    /// Блок из минерала: какого и плитка ли это.
+    pub fn gem(self) -> Option<(Mineral, bool)> {
+        GEMS.iter().find_map(|g| if g.1 == self { Some((g.0, false)) } else if g.2 == self { Some((g.0, true)) } else { None })
     }
 
     /// Рисуется отдельной моделью, а не общим мешем.
@@ -329,13 +462,19 @@ impl Block {
         };
         match self.form() {
             Form::Full | Form::Stairs | Form::Station => full,
-            Form::Slab | Form::Pillar | Form::Door | Form::Trapdoor | Form::Pane | Form::Curve | Form::Furniture | Form::Lamp | Form::Roof => full - 1.0,
+            Form::Slab | Form::Pillar | Form::Door | Form::Trapdoor | Form::Pane | Form::Curve | Form::Furniture | Form::Lamp | Form::Roof | Form::RoofOuter | Form::RoofInner | Form::RoofRidge | Form::Arch | Form::Column | Form::Bridge | Form::Frame => full - 1.0,
         }
     }
 
     /// Имя материала в `PixelMaterials` и ось узора.
     pub fn material(self, orient: u16) -> (&'static str, Axis) {
+        if let Some((m, tile)) = self.gem() {
+            let g = GEMS.iter().find(|g| g.0 == m).unwrap_or(&GEMS[0]);
+            return (if tile { g.4 } else { g.3 }, Axis::Y);
+        }
         match self.base() {
+            Block::Meteor => ("build_meteor", Axis::Y),
+            Block::TileRoof => ("build_shingle", Axis::Y),
             Block::Planks => ("build_planks", Axis::Y),
             Block::Glass => (super::glass::NAME, Axis::Y),
             Block::Roof => ("build_thatch", Axis::Y),
@@ -379,6 +518,20 @@ impl Block {
             Form::Station => (shapes::FULL, (quarter(facing) + turns) % 4),
             f @ (Form::Door | Form::Trapdoor) => (shapes::FULL, super::doors::orient(f, normal, at, (quarter(facing) + turns) % 4)),
             Form::Furniture | Form::Lamp => (shapes::FULL, (quarter(facing) + turns) % 4),
+            Form::Bridge => (shapes::FULL, (quarter(facing) + turns) % 4),
+            Form::Column => (shapes::FULL, 0),
+            // Спиной к стене, к которой прикладывают.
+            Form::Frame => (shapes::FULL, if n.x.max(n.z) > n.y { quarter(-normal) } else { quarter(facing) }),
+            // Конёк — поперёк взгляда, как скаты под ним; арка опирается на дальнюю сторону.
+            f @ (Form::RoofRidge | Form::Arch) => {
+                let rot = (quarter(facing) + turns) % 4;
+                (super::slopes::mask(f, rot as u8, false), rot)
+            }
+            f @ (Form::RoofOuter | Form::RoofInner) => {
+                let rot = (quarter(facing) + turns) % 4;
+                let flip = if n.y > 0.5 { normal.y < 0.0 } else { high };
+                (super::slopes::mask(f, rot as u8, flip), rot | u16::from(flip) << 2)
+            }
             // Крыша — как лестница.
             Form::Stairs | Form::Roof => {
                 // Высокая сторона — дальняя от игрока.
@@ -392,20 +545,20 @@ impl Block {
 
     /// Крутится ли клавишей V.
     pub fn turns(self) -> bool {
-        self.log() || matches!(self.form(), Form::Stairs | Form::Station | Form::Door | Form::Trapdoor | Form::Pane | Form::Curve | Form::Furniture | Form::Roof)
+        self.log() || matches!(self.form(), Form::Stairs | Form::Station | Form::Door | Form::Trapdoor | Form::Pane | Form::Curve | Form::Furniture | Form::Bridge) || self.sloped()
     }
 
     /// Коробки для иконки и модели в руке (клетка 0..1).
     fn boxes(self) -> Vec<(Vec3, Vec3)> {
         match self.form() {
-            Form::Full | Form::Station | Form::Door | Form::Trapdoor | Form::Furniture | Form::Lamp => shapes::boxes(shapes::FULL),
+            Form::Full | Form::Station | Form::Door | Form::Trapdoor | Form::Furniture | Form::Lamp | Form::Column | Form::Bridge | Form::Frame => shapes::boxes(shapes::FULL),
             Form::Pane => vec![(Vec3::new(0.0, 0.0, 0.4), Vec3::new(1.0, 1.0, 0.6))],
             // Г со скошенным углом.
             Form::Curve => [(0.0, 0.2, 0.4, 0.4), (0.4, 0.3, 0.6, 0.5), (0.5, 0.4, 0.7, 0.6), (0.6, 0.6, 0.8, 1.0)]
                 .map(|(x, z, a, b)| (Vec3::new(x, 0.0, z), Vec3::new(a, 1.0, b)))
                 .to_vec(),
             Form::Slab => vec![(Vec3::new(0.0, 0.2, 0.0), Vec3::new(1.0, 0.7, 1.0))],
-            Form::Stairs | Form::Roof => shapes::boxes(shapes::stairs(1, false)),
+            Form::Stairs | Form::Roof | Form::RoofOuter | Form::RoofInner | Form::RoofRidge | Form::Arch => shapes::boxes(shapes::stairs(1, false)),
             Form::Pillar => vec![(Vec3::new(0.3, 0.0, 0.3), Vec3::new(0.7, 1.0, 0.7))],
         }
     }
@@ -416,7 +569,15 @@ impl Block {
         if let Some(c) = super::furniture::tint(self) {
             return vec![c, super::furniture::shade(c, 0.8), super::furniture::shade(c, 1.12)];
         }
+        if let Some((m, _)) = self.gem() {
+            return gem_tones(m)[1..].to_vec();
+        }
+        if self == Block::NoobStatue {
+            return vec![[0.96, 0.80, 0.19], [0.02, 0.33, 0.75], [0.56, 0.57, 0.60]];
+        }
         match self.base() {
+            Block::Meteor => vec![[0.20, 0.20, 0.22], [0.32, 0.32, 0.35], [0.49, 0.42, 0.80]],
+            Block::TileRoof => vec![[0.75, 0.35, 0.23], [0.60, 0.25, 0.16], [0.86, 0.49, 0.33]],
             Block::Planks => vec![[0.80, 0.60, 0.36], [0.62, 0.43, 0.24], [0.47, 0.31, 0.17]],
             Block::StrippedLog => vec![[0.89, 0.73, 0.50], [0.81, 0.62, 0.40], [0.66, 0.48, 0.29]],
             Block::Glass => vec![[0.77, 0.90, 0.95], [0.62, 0.84, 0.93], [0.95, 1.0, 1.0]],
@@ -437,7 +598,19 @@ impl Block {
     /// Повторяет узор шейдера `pixel_surface.wesl`.
     pub fn texel(self, x: i32, y: i32, top: bool) -> [f32; 3] {
         let h = noise(x, y, self.base() as i32);
+        if let Some((m, tile)) = self.gem() {
+            let v = gem_variant(m);
+            if !tile && v > 0 && (2..14).contains(&x) && (2..14).contains(&y) {
+                return gem_tones(m)[gem_figure(v, x, y, h)];
+            }
+            return gem_texel(x, y, h, gem_tones(m), tile);
+        }
         match self.base() {
+            Block::Meteor => {
+                let w = noise(x / 3, y / 3, 83);
+                if h > 0.96 { [0.62, 0.54, 0.95] } else if noise((x + y) / 4, (x - y) / 5, 87) < 0.16 { [0.12, 0.12, 0.13] } else if w > 0.5 { [0.33, 0.33, 0.35] } else { [0.24, 0.24, 0.26] }
+            }
+            Block::TileRoof => shingle(x, y),
             Block::Planks => planks(x, y, h, PALM_PLANKS),
             Block::MaplePlanks => planks(x, y, h, MAPLE_PLANKS),
             Block::Glass => {
@@ -482,6 +655,89 @@ impl Block {
                 }
             }
         }
+    }
+}
+
+/// Минерал, блок, плитка и имена их материалов. Цвета — палитра самого кристалла (`camp::gems::palette`).
+pub const GEMS: [(Mineral, Block, Block, &str, &str); 8] = [
+    (Mineral::Ruby, Block::RubyBlock, Block::RubyTile, "build_gem_ruby", "build_tile_ruby"),
+    (Mineral::Emerald, Block::EmeraldBlock, Block::EmeraldTile, "build_gem_emerald", "build_tile_emerald"),
+    (Mineral::Tanzanite, Block::TanzaniteBlock, Block::TanzaniteTile, "build_gem_tanzanite", "build_tile_tanzanite"),
+    (Mineral::Benitoite, Block::BenitoiteBlock, Block::BenitoiteTile, "build_gem_benitoite", "build_tile_benitoite"),
+    (Mineral::Painite, Block::PainiteBlock, Block::PainiteTile, "build_gem_painite", "build_tile_painite"),
+    (Mineral::Lapis, Block::LapisBlock, Block::LapisTile, "build_gem_lapis", "build_tile_lapis"),
+    (Mineral::Amethyst, Block::AmethystBlock, Block::AmethystTile, "build_gem_amethyst", "build_tile_amethyst"),
+    (Mineral::Amber, Block::AmberBlock, Block::AmberTile, "build_gem_amber", "build_tile_amber"),
+];
+
+/// Узор на площадке блока: 0 — гладкая, 1 — ромбы, 2 — звезда, 3 — ёлочка, 4 — кольца, 5 — треугольник.
+fn gem_variant(m: Mineral) -> u32 {
+    match m {
+        Mineral::Emerald => 1,
+        Mineral::Lapis => 2,
+        Mineral::Amethyst => 3,
+        Mineral::Amber => 4,
+        Mineral::Benitoite => 5,
+        _ => 0,
+    }
+}
+
+/// Тон узора `v` в текселе 16×16 (y вниз); то же в `gem_figure` шейдера.
+fn gem_figure(v: u32, x: i32, y: i32, h: f32) -> usize {
+    let (px, py) = (if x < 8 { 7 - x } else { x - 8 }, if y < 8 { 7 - y } else { y - 8 });
+    let up = 15 - y;
+    match v {
+        1 => [3, 3, 2, 1, 1, 3, 0, 1, 1, 2, 2, 2, 2, 2, 2][(px + py) as usize],
+        2 if px == 0 && py < 6 || py == 0 && px < 6 || px == py && px < 4 => 3,
+        2 if px + py < 4 => 2,
+        2 => if h > 0.92 { 3 } else { 1 },
+        3 => [3, 2, 1, 0][(up + px).rem_euclid(4) as usize],
+        4 => {
+            let r = ((x as f32 - 6.5).powi(2) + (up as f32 - 8.5).powi(2)).sqrt();
+            if r < 1.6 { 3 } else { [2, 1, 1][r as usize % 3] }
+        }
+        _ => {
+            let (row, half) = (up - 3, (12 - up) / 2);
+            if row < 0 || up > 12 || px > half { 1 } else if px == half || row == 0 { 3 } else { 2 }
+        }
+    }
+}
+
+/// Глубокая тень, середина, свет, блик.
+fn gem_tones(m: Mineral) -> [Rgb; 4] {
+    crate::camp::gems::palette(m).map(|c| [c >> 16 & 255, c >> 8 & 255, c & 255].map(|v| v as f32 / 255.0))
+}
+
+/// Огранка: фаска по краю, четыре скошенные грани и плоская площадка с косым бликом (у плитки — четыре таких камня).
+fn gem_texel(x: i32, y: i32, h: f32, c: [Rgb; 4], tile: bool) -> Rgb {
+    let n = if tile { 8 } else { 16 };
+    let (x, y) = (x.rem_euclid(n), y.rem_euclid(n));
+    let (a, b) = (x.min(n - 1 - x), y.min(n - 1 - y));
+    let mix = |p: Rgb, q: Rgb, t: f32| [0, 1, 2].map(|k| p[k] + (q[k] - p[k]) * t);
+    if a == 0 || b == 0 {
+        return c[0];
+    }
+    if a.min(b) < n / 4 {
+        // Верхняя грань светлая, нижняя тёмная, бока средние.
+        return if b <= a && y < n / 2 { mix(c[2], c[3], 0.25) } else if b <= a { mix(c[0], c[1], 0.5) } else if x < n / 2 { c[2] } else { mix(c[0], c[1], 0.8) };
+    }
+    let d = (x + y - n) + n / 8;
+    if d == 0 || (!tile && d == 2) { mix(c[2], c[3], 0.7) } else if h > 0.85 { c[2] } else { c[1] }
+}
+
+/// Черепица: чешуйки по четыре в ряд, ряды со сдвигом, под каждой тень.
+fn shingle(x: i32, y: i32) -> Rgb {
+    let (row, fy) = (y / 4, y % 4);
+    let fx = (x + row % 2 * 2).rem_euclid(4);
+    let id = noise((x + row % 2 * 2) / 4, row, 71);
+    if fy == 3 && (fx == 0 || fx == 3) || fy == 0 && fx != 0 && fx != 3 {
+        [0.36, 0.13, 0.09]
+    } else if fy == 2 {
+        [0.86, 0.49, 0.33]
+    } else if id < 0.3 {
+        [0.60, 0.25, 0.16]
+    } else {
+        [0.75, 0.35, 0.23]
     }
 }
 
@@ -546,7 +802,7 @@ fn rings(x: i32, y: i32, c: [Rgb; 3]) -> Rgb {
 }
 
 /// Куда смотрит игрок: −Z, −X, +Z, +X.
-fn quarter(facing: Vec3) -> u16 {
+pub fn quarter(facing: Vec3) -> u16 {
     match (facing.x.abs() > facing.z.abs(), facing.x > 0.0, facing.z > 0.0) {
         (false, _, false) => 0,
         (true, false, _) => 1,
@@ -577,7 +833,7 @@ pub fn materials() -> Vec<(&'static str, MaterialDef)> {
         light: 1.2,
         variant: 0,
     };
-    vec![
+    let mut list = vec![
         // Кромка, тёмные пятна, основа, светлые крапинки.
         ("build_stone", def(Pattern::Slab, &["#66686f", "#7a7c84", "#8f919a", "#a8abb2"])),
         // Раствор, тёмный, основа, светлая фаска.
@@ -596,7 +852,18 @@ pub fn materials() -> Vec<(&'static str, MaterialDef)> {
         // Чернит: почти чёрный камень, светлые крапинки чуть синеватые.
         ("build_blackstone", def(Pattern::Slab, &["#1c1c22", "#26262e", "#33333c", "#4d4d59"])),
         ("build_black_bricks", def(Pattern::Brick, &["#0f0f13", "#1f1f26", "#2a2a33", "#3d3d48"])),
-    ]
+        // Трещины, тёмная порода, светлее, искры.
+        ("build_meteor", def(Pattern::Meteor, &["#1d1d20", "#3d3d42", "#54545a", "#a48cff"])),
+        // Тень под чешуйкой, тёмная, основа, светлый край.
+        ("build_shingle", def(Pattern::Shingle, &["#5c2117", "#994029", "#bf593b", "#db7d54"])),
+    ];
+    for (m, _, _, block, tile) in GEMS {
+        let tones = crate::camp::gems::palette(m).map(|c| format!("#{c:06x}"));
+        let tones = [0, 1, 2, 3].map(|k| tones[k].as_str());
+        list.push((block, MaterialDef { variant: gem_variant(m), ..def(Pattern::Gem, &tones) }));
+        list.push((tile, def(Pattern::GemTile, &tones)));
+    }
+    list
 }
 
 /// Модель в руке: уменьшенный блок.
@@ -608,7 +875,7 @@ pub fn vox(block: Block) -> Vox {
     if block == Block::Lamp {
         return super::furniture::model(block).shifted(IVec3::new(-8, -5, -8));
     }
-    if block.furniture() || block.form() == Form::Roof {
+    if block.furniture() || block.sloped() {
         return super::furniture::model(block).halved().shifted(IVec3::new(-4, -2, -4));
     }
     if block.hinged() {
@@ -660,7 +927,7 @@ pub fn icon(block: Block) -> Image {
         Form::Station => Some((super::stations::model(block), 1.32, Vec3::new(13.0, 8.98, 6.5))),
         Form::Door => Some((super::doors::model(block), 1.5, Vec3::new(8.0, 16.0, 1.5))),
         Form::Trapdoor => Some((super::doors::model(block), 1.0, Vec3::new(8.0, 1.5, 8.0))),
-        Form::Furniture | Form::Lamp | Form::Roof => Some((super::furniture::model(block), 0.95, Vec3::new(8.0, 8.0, 8.0))),
+        _ if block.furniture() || block.sloped() => Some((super::furniture::model(block), 0.95, Vec3::new(8.0, 8.0, 8.0))),
         _ => None,
     };
     let mut px = vec![[0.0f32; 4]; ICON * ICON];
@@ -738,6 +1005,31 @@ pub fn of(item: Item) -> Option<Block> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Лист новых иконок ×4 для осмотра: `cargo test block_icon_sheet -- --ignored` → `shots/block_icons.png`.
+    #[test]
+    #[ignore]
+    fn block_icon_sheet() {
+        let list = &Block::ALL[63..];
+        let (cols, k) = (9usize, 4usize);
+        let (w, h) = (cols * (ICON + 2) * k, list.len().div_ceil(cols) * (ICON + 2) * k);
+        let mut px = vec![70u8; w * h * 4];
+        for (n, b) in list.iter().enumerate() {
+            let data = icon(*b).data.unwrap();
+            for y in 0..ICON * k {
+                for x in 0..ICON * k {
+                    let s = (y / k * ICON + x / k) * 4;
+                    if data[s + 3] > 0 {
+                        let d = ((n / cols * (ICON + 2) * k + y) * w + n % cols * (ICON + 2) * k + x) * 4;
+                        px[d..d + 4].copy_from_slice(&data[s..s + 4]);
+                    }
+                }
+            }
+        }
+        px.chunks_mut(4).for_each(|p| p[3] = 255);
+        let img = Image::new(Extent3d { width: w as u32, height: h as u32, depth_or_array_layers: 1 }, TextureDimension::D2, px, TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::default());
+        img.try_into_dynamic().unwrap().save("shots/block_icons.png").unwrap();
+    }
 
     #[test]
     fn ids_are_unique_and_icons_visible() {

@@ -569,8 +569,9 @@ pub(super) fn skip_and_art(
     for (a, mut tf) in &mut arts {
         let ph = a.0 as f32 * 1.7;
         let off = Vec2::new((q * tau / 4.3 + ph).sin(), (q * tau / 3.1 + ph * 0.6).sin()) * ART_DRIFT;
-        tf.translation = Val2::px(off.x.round(), off.y.round());
-        tf.rotation = Rot2::degrees((q * tau / 5.2 + ph).sin() * ART_DEG);
+        // Титры не идут — картинки стоят: лишняя правка будила раскладку всего интерфейса (`ui_idle`).
+        let rotation = Rot2::degrees((q * tau / 5.2 + ph).sin() * ART_DEG);
+        tf.set_if_neq(UiTransform { translation: Val2::px(off.x.round(), off.y.round()), rotation, ..*tf });
     }
 }
 

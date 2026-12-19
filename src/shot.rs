@@ -70,7 +70,9 @@ impl Plugin for ShotPlugin {
         // DREAMORE_GPU=1: в лог время GPU по проходам рендера (что тормозит).
         if std::env::var_os("DREAMORE_GPU").is_some() {
             app.add_plugins(bevy::render::diagnostic::RenderDiagnosticsPlugin)
-                .add_systems(Update, gpu_report);
+                .init_resource::<Churn>()
+                .add_systems(Update, gpu_report)
+                .add_systems(Last, churn);
         }
         let time = std::env::var("DREAMORE_TIME")
             .ok()
@@ -98,7 +100,7 @@ impl Plugin for ShotPlugin {
 
 /// Каждый кадр держит камеру и время на месте, чтобы игрок не упал и солнце не ушло.
 fn hold_pose(
-    cfg: Res<ShotConfig>,
+    (cfg, time): (Res<ShotConfig>, Res<Time>),
     mut cycle: ResMut<DayCycle>,
     mut player: Query<(&mut Player, &mut Transform), Without<PlayerCamera>>,
     mut camera: Query<&mut Transform, With<PlayerCamera>>,
@@ -117,7 +119,10 @@ fn hold_pose(
         return;
     };
     p.velocity = Vec3::ZERO;
-    p.yaw = yaw.to_radians();
+    // DREAMORE_SPIN=<градусов в секунду>: замер FPS при повороте.
+    static SPIN: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
+    let spin = *SPIN.get_or_init(|| std::env::var("DREAMORE_SPIN").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0));
+    p.yaw = yaw.to_radians() + time.elapsed_secs() * spin.to_radians();
     p.pitch = pitch.to_radians();
     // Камера на высоте глаз над телом игрока.
     // DREAMORE_POSE_SECTOR: поза в осях технического сектора (пол сектора на y = 0).
@@ -198,6 +203,100 @@ fn take_shot(
         );
         exit.write(AppExit::Success);
     }
+}
+
+/// Что меняется каждый кадр и заставляет Bevy заново обходить мир (меши, материалы, узлы интерфейса, места).
+#[derive(Resource, Default)]
+struct Churn {
+    frames: u32,
+    /// Кадров, где менялся хоть один меш.
+    mesh_frames: u32,
+    count: std::collections::BTreeMap<String, u32>,
+}
+
+/// Кадры, за которые считается `Churn`.
+const CHURN_FRAMES: u32 = 100;
+
+fn churn(
+    world: &mut World,
+    mut meshes: Local<bevy::ecs::message::MessageCursor<AssetEvent<Mesh>>>,
+    mut q: Local<Option<(QueryState<(Entity, &'static Mesh3d)>, QueryState<Entity, Changed<Node>>, QueryState<Entity, Changed<Transform>>, QueryState<(), With<Node>>)>>,
+) {
+    let frame = world.resource::<ShotConfig>().frame;
+    let ids: Vec<(bool, AssetId<Mesh>)> = meshes
+        .read(world.resource::<Messages<AssetEvent<Mesh>>>())
+        .filter_map(|e| match e {
+            AssetEvent::Modified { id } => Some((true, *id)),
+            AssetEvent::Added { id } => Some((false, *id)),
+            _ => None,
+        })
+        .collect();
+    let from = shot_frame().saturating_sub(CHURN_FRAMES + 5);
+    if q.is_none() {
+        *q = Some((world.query(), world.query_filtered(), world.query_filtered(), world.query_filtered()));
+    }
+    let Some((with_mesh, nodes, places, all_nodes)) = q.as_mut() else { return };
+    let changed_nodes: Vec<Entity> = nodes.iter(world).collect();
+    let changed_places: Vec<Entity> = places.iter(world).collect();
+    if frame <= from || frame > from + CHURN_FRAMES {
+        return;
+    }
+    let mut seen: Vec<String> = Vec::new();
+    for (modified, id) in &ids {
+        let owner = with_mesh.iter(world).find(|(_, m)| m.0.id() == *id).map(|(e, _)| e);
+        seen.push(format!("{} {}", if *modified { "меш изменён" } else { "меш новый" }, owner.map_or("ничей".into(), |e| kind_of(world, e))));
+    }
+    seen.extend(changed_nodes.iter().map(|e| format!("узел {}", kind_of(world, *e))));
+    seen.extend(changed_places.iter().map(|e| format!("место {}", kind_of(world, *e))));
+    let total = all_nodes.iter(world).count();
+    let mut extra = world.query_filtered::<Entity, Changed<Mesh3d>>();
+    let list: Vec<Entity> = extra.iter(world).collect();
+    seen.extend(list.iter().map(|e| format!("ссылка на меш {}", kind_of(world, *e))));
+    let mut extra = world.query_filtered::<Entity, Changed<Visibility>>();
+    let list: Vec<Entity> = extra.iter(world).collect();
+    seen.extend(list.iter().map(|e| format!("видимость {}", kind_of(world, *e))));
+    // Что будит раскладку интерфейса (`ui_idle`).
+    macro_rules! ui {
+        ($($t:ty => $name:literal),*) => { $(
+            let mut extra = world.query_filtered::<Entity, (With<Node>, Changed<$t>)>();
+            let list: Vec<Entity> = extra.iter(world).collect();
+            seen.extend(list.iter().map(|e| format!("{} {}", $name, kind_of(world, *e))));
+        )* };
+    }
+    ui!(UiTransform => "поворот узла", ScrollPosition => "прокрутка", bevy::ui::ContentSize => "размер содержимого",
+        bevy::ui::ComputedUiRenderTargetInfo => "экран узла", bevy::text::EmSize => "em", Children => "дети узла", Outline => "обводка");
+    let mut extra = world.query_filtered::<(), (With<Mesh3d>, Without<bevy::camera::primitives::Aabb>)>();
+    let bare = extra.iter(world).count();
+    seen.extend((0..bare).map(|_| "меш без рамки".to_string()));
+    let mut extra = world.query_filtered::<Entity, Changed<bevy::camera::primitives::Aabb>>();
+    let list: Vec<Entity> = extra.iter(world).collect();
+    seen.extend(list.iter().map(|e| format!("рамка {}", kind_of(world, *e))));
+    let mut c = world.resource_mut::<Churn>();
+    c.frames += 1;
+    c.mesh_frames += u32::from(!ids.is_empty());
+    for s in seen {
+        *c.count.entry(s).or_default() += 1;
+    }
+    if c.frames == CHURN_FRAMES {
+        info!("CHURN кадров со сменой мешей {} из {}, узлов интерфейса {total}", c.mesh_frames, c.frames);
+        let mut rows: Vec<_> = c.count.iter().collect();
+        rows.sort_by(|a, b| b.1.cmp(a.1));
+        for (k, n) in rows.into_iter().take(45) {
+            info!("CHURN {:.2} за кадр: {k}", *n as f32 / CHURN_FRAMES as f32);
+        }
+    }
+}
+
+/// Свои компоненты объекта — по ним видно, чей он.
+fn kind_of(world: &World, e: Entity) -> String {
+    let Ok(list) = world.inspect_entity(e) else { return "нет".into() };
+    let names: Vec<String> = list
+        .map(|c| c.1.name().to_string())
+        .filter(|n| n.starts_with("dreamore::"))
+        .map(|n| n.trim_start_matches("dreamore::").to_string())
+        .take(3)
+        .collect();
+    if names.is_empty() { "без своих компонентов".into() } else { names.join(" + ") }
 }
 
 /// Пишет в лог время GPU и CPU каждого прохода рендера, самые долгие сверху.

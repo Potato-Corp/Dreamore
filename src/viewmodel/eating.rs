@@ -936,7 +936,7 @@ fn effects(
         {
             v.hunger = (v.hunger + food.hunger).min(v.max_hunger);
             v.thirst = (v.thirst + item.drink()).min(v.max_thirst);
-            if item == Item::WaterBottle {
+            if matches!(item, Item::WaterBottle | Item::HoneyBottle) {
                 bottles.write(crate::inventory::Gain { item: Item::Bottle, count: 1, at: eye.single().map_or(Vec3::ZERO, |t| t.translation()), wear: 0, mods: None });
             }
             let k = inv.selected;
@@ -1323,7 +1323,7 @@ mod tests {
     fn foods_have_kinds() {
         let map: Vec<_> = Item::all().into_iter().filter_map(|i| i.food().map(|f| (i, f.anim))).collect();
         assert_eq!(&map[..3], &[(Item::CookedFish, FoodAnimKind::Fish), (Item::Bread, FoodAnimKind::Bread), (Item::Kelp, FoodAnimKind::Kelp)]);
-        // Все блюда на месте: жареный улов и 10 прочих (с жёлудями, яблоком и редисом).
-        assert_eq!(map.len(), 3 + crate::fishing::species::Species::ALL.len() + 10);
+        // Все блюда на месте: жареный улов и 11 прочих (с жёлудями, яблоком, редисом и мёдом).
+        assert_eq!(map.len(), 3 + crate::fishing::species::Species::ALL.len() + 11);
     }
 }

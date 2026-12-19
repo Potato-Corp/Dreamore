@@ -2,6 +2,7 @@
 
 use super::blocks::{Block, Form};
 use super::{curved_glass, doors, glass, shapes};
+use crate::inventory::Stack;
 use bevy::platform::collections::{HashMap, HashSet};
 use bevy::prelude::*;
 use std::sync::RwLock;
@@ -16,6 +17,50 @@ pub const CHUNK: i32 = 16;
 pub const MAX_TERRAIN_FILL: f32 = 0.95;
 /// Точек замера на сторону клетки (4³ = 64, по 8 в октанте).
 const LATTICE: i32 = 4;
+/// Свободный блок (режим «без сетки») стоит с шагом 1/FREE клетки: целые числа — точное сохранение и сеть.
+pub const FREE: i32 = 64;
+/// Зазор, при котором свободные блоки ещё не задевают друг друга (вплотную можно), клеток.
+const TOUCH: f32 = 0.01;
+
+/// Блок не по сетке: угол в 1/`FREE` клетки и часть, как в клетке (`Part`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Free {
+    pub at: IVec3,
+    pub part: Part,
+}
+
+impl Free {
+    /// Угол в клетках.
+    pub fn corner(self) -> Vec3 {
+        self.at.as_vec3() / FREE as f32
+    }
+
+    /// Ближайший шаг к углу `corner`.
+    pub fn snap(corner: Vec3) -> IVec3 {
+        (corner * FREE as f32).round().as_ivec3()
+    }
+
+    /// Стоит ли ровно по сетке (тогда это обычная клетка).
+    pub fn on_grid(at: IVec3) -> bool {
+        at.rem_euclid(IVec3::splat(FREE)) == IVec3::ZERO
+    }
+
+    /// Чанк меша (по середине блока).
+    pub fn chunk(self) -> IVec3 {
+        chunk_of(cell_of(self.corner() + 0.5))
+    }
+
+    /// Середина в мире, м.
+    pub fn world_center(self) -> Vec3 {
+        (self.corner() + 0.5) * CELL
+    }
+
+    /// Коробки в клетках мира.
+    pub fn boxes(self) -> Vec<(Vec3, Vec3)> {
+        let c = self.corner();
+        self.part.boxes().into_iter().map(|(l, h)| (c + l, c + h)).collect()
+    }
+}
 
 /// Одна часть в клетке.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -64,7 +109,7 @@ impl Part {
             Form::Door | Form::Trapdoor => vec![doors::panel(self)],
             Form::Pane => glass::boxes(self.orient),
             Form::Curve => curved_glass::boxes(self.orient),
-            Form::Furniture | Form::Lamp => super::furniture::boxes(self),
+            Form::Furniture | Form::Lamp | Form::Column | Form::Bridge | Form::Frame => super::furniture::boxes(self),
             _ => shapes::boxes(self.mask),
         }
     }
@@ -114,6 +159,10 @@ pub struct Grid {
     pub revision: u32,
     /// Мультиплеер: журнал действий для других игроков (`net::world_sync`). `None` — не пишется.
     pub log: Option<Vec<Op>>,
+    /// Блоки не по сетке по чанкам (`Free::chunk`).
+    free: HashMap<IVec3, Vec<Free>>,
+    /// Что стоит на пьедесталах и висит в рамках (`display`), по клетке.
+    shows: HashMap<IVec3, Stack>,
 }
 
 /// Действие с сеткой: другие игроки повторяют его у себя.
@@ -122,6 +171,11 @@ pub enum Op {
     Add(IVec3, Part),
     Remove(IVec3, u8),
     Toggle(IVec3),
+    AddFree(Free),
+    /// Свободный блок по его углу (`Free::at`).
+    RemoveFree(IVec3),
+    /// Предмет на пьедестале или в рамке; `None` — забрали.
+    Show(IVec3, Option<Stack>),
 }
 
 pub fn chunk_of(cell: IVec3) -> IVec3 {
@@ -143,6 +197,8 @@ pub fn cell_of(p: Vec3) -> IVec3 {
     p.floor().as_ivec3()
 }
 
+/// Соседи по диагонали на той же высоте (торцы и углы мостов).
+const DIAGONALS: [IVec3; 4] = [IVec3::new(1, 0, 1), IVec3::new(1, 0, -1), IVec3::new(-1, 0, 1), IVec3::new(-1, 0, -1)];
 pub const DIRS: [IVec3; 6] = [IVec3::X, IVec3::NEG_X, IVec3::Y, IVec3::NEG_Y, IVec3::Z, IVec3::NEG_Z];
 
 impl Grid {
@@ -161,6 +217,82 @@ impl Grid {
 
     /// То же для части целиком: станции и двери нужны обе клетки пустые (и ставится она с главной).
     pub fn fits_part(&self, cell: IVec3, part: Part) -> bool {
+        self.fits_cells(cell, part) && !part.pieces(cell).into_iter().any(|(c, p)| p.boxes().into_iter().any(|(l, h)| self.free_hits(c.as_vec3() + l, c.as_vec3() + h)))
+    }
+
+    /// Свободные блоки рядом с областью (в клетках).
+    pub fn free_near(&self, lo: Vec3, hi: Vec3) -> impl Iterator<Item = Free> + '_ {
+        let (a, b) = (chunk_of(cell_of(lo - 1.0)), chunk_of(cell_of(hi + 1.0)));
+        let keys: Vec<IVec3> = if self.free.is_empty() {
+            Vec::new()
+        } else {
+            (a.z..=b.z).flat_map(|z| (a.y..=b.y).flat_map(move |y| (a.x..=b.x).map(move |x| IVec3::new(x, y, z)))).collect()
+        };
+        keys.into_iter().flat_map(|k| self.free.get(&k).into_iter().flatten().copied())
+    }
+
+    /// Свободные блоки чанка меша.
+    pub fn free_in(&self, key: IVec3) -> &[Free] {
+        self.free.get(&key).map_or(&[], Vec::as_slice)
+    }
+
+    /// Задевает ли коробка свободный блок (касание вплотную — нет).
+    pub fn free_hits(&self, lo: Vec3, hi: Vec3) -> bool {
+        let (lo, hi) = (lo + TOUCH, hi - TOUCH);
+        self.free_near(lo, hi).any(|f| f.boxes().iter().any(|b| b.0.cmplt(hi).all() && b.1.cmpgt(lo).all()))
+    }
+
+    /// Задевает ли коробка части в клетках.
+    pub fn cells_hit(&self, lo: Vec3, hi: Vec3) -> bool {
+        let (lo, hi) = (lo + TOUCH, hi - TOUCH);
+        super::colliders::cell_boxes(self, lo, hi, Part::boxes).iter().any(|b| b.0.cmplt(hi).all() && b.1.cmpgt(lo).all())
+    }
+
+    /// Можно ли поставить свободный блок: не внутрь другого блока.
+    pub fn fits_free(&self, f: Free) -> bool {
+        f.part.mask != 0 && !f.boxes().into_iter().any(|(l, h)| self.free_hits(l, h) || self.cells_hit(l, h))
+    }
+
+    pub fn add_free(&mut self, f: Free) -> bool {
+        if !self.fits_free(f) {
+            return false;
+        }
+        self.free.entry(f.chunk()).or_default().push(f);
+        self.touch_chunk(f.chunk());
+        if let Some(log) = &mut self.log {
+            log.push(Op::AddFree(f));
+        }
+        true
+    }
+
+    /// Снять свободный блок с углом `at`.
+    pub fn remove_free(&mut self, at: IVec3) -> Option<Free> {
+        let key = Free { at, part: Part { block: Block::Stone, mask: 0, orient: 0 } }.chunk();
+        let list = self.free.get_mut(&key)?;
+        let f = list.swap_remove(list.iter().position(|f| f.at == at)?);
+        if list.is_empty() {
+            self.free.remove(&key);
+        }
+        self.touch_chunk(key);
+        if let Some(log) = &mut self.log {
+            log.push(Op::RemoveFree(at));
+        }
+        Some(f)
+    }
+
+    fn touch_chunk(&mut self, key: IVec3) {
+        self.revision = self.revision.wrapping_add(1);
+        self.dirty.insert(key);
+    }
+
+    /// Все свободные блоки (сохранение).
+    pub fn all_free(&self) -> Vec<Free> {
+        let mut v: Vec<Free> = self.free.values().flatten().copied().collect();
+        v.sort_by_key(|f| (f.at.y, f.at.z, f.at.x));
+        v
+    }
+
+    fn fits_cells(&self, cell: IVec3, part: Part) -> bool {
         if part.block.form() == Form::Curve {
             return !part.second() && part.mask == shapes::FULL && part.cells(cell).all(|c| self.mask(c) == 0);
         }
@@ -173,7 +305,7 @@ impl Grid {
 
     /// Что в клетке закрывает соседние грани: отдельные модели и тонкое стекло — нет, стеклянный блок — только стекло (`glass`).
     pub fn cover(&self, cell: IVec3, glass: bool) -> u8 {
-        self.cell(cell).map_or(0, |s| s.parts.iter().filter(|p| !p.block.modeled() && !p.block.thin() && p.block.form() != Form::Roof && (glass || p.block != Block::Glass)).fold(0, |m, p| m | p.mask))
+        self.cell(cell).map_or(0, |s| s.parts.iter().filter(|p| !p.block.modeled() && !p.block.thin() && !p.block.sloped() && (glass || p.block != Block::Glass)).fold(0, |m, p| m | p.mask))
     }
 
     /// Части с отдельной моделью: главная клетка и часть.
@@ -190,7 +322,9 @@ impl Grid {
             self.relink(at);
         }
         if part.block.modeled() {
-            self.models.insert(cell, part);
+            // Связи с соседями уже посчитаны (`relink`).
+            let now = self.cell(cell).and_then(|s| s.parts.iter().copied().find(|p| p.block == part.block)).unwrap_or(part);
+            self.models.insert(cell, now);
         }
         if let Some(log) = &mut self.log {
             log.push(Op::Add(cell, part));
@@ -214,6 +348,7 @@ impl Grid {
         }
         if part.block.modeled() {
             self.models.remove(&part.master(cell));
+            self.shows.remove(&cell);
         }
         if let Some(log) = &mut self.log {
             log.push(Op::Remove(cell, octant));
@@ -221,8 +356,78 @@ impl Grid {
         Some(part)
     }
 
-    /// Та же часть со связями с соседями (у панели).
+    /// Что стоит на подставке в клетке.
+    pub fn shown(&self, cell: IVec3) -> Option<Stack> {
+        self.shows.get(&cell).copied()
+    }
+
+    /// Поставить предмет на подставку (только на пустую) или забрать (`None`): что там стояло.
+    pub fn show(&mut self, cell: IVec3, stack: Option<Stack>) -> Option<Stack> {
+        if !self.models.get(&cell).is_some_and(|p| super::display::holds(p.block)) {
+            return None;
+        }
+        let old = self.shown(cell);
+        match stack {
+            Some(s) if old.is_none() => {
+                self.shows.insert(cell, s);
+            }
+            None if old.is_some() => {
+                self.shows.remove(&cell);
+            }
+            _ => return old,
+        }
+        self.revision = self.revision.wrapping_add(1);
+        if let Some(log) = &mut self.log {
+            log.push(Op::Show(cell, stack));
+        }
+        old
+    }
+
+    /// Все предметы на подставках (сохранение).
+    pub fn all_shown(&self) -> Vec<(IVec3, Stack)> {
+        let mut v: Vec<_> = self.shows.iter().map(|(c, s)| (*c, *s)).collect();
+        v.sort_by_key(|(c, _)| (c.y, c.z, c.x));
+        v
+    }
+
+    /// Есть ли в клетке деталь такой формы.
+    pub fn has_form(&self, cell: IVec3, form: Form) -> bool {
+        self.cell(cell).is_some_and(|s| s.parts.iter().any(|p| p.block.form() == form))
+    }
+
+    /// Та же часть со связями с соседями (панель, колонна, мост).
     pub fn linked(&self, cell: IVec3, part: Part) -> Part {
+        use super::decor::{ABOVE, BELOW, CORNER, END, LINK, world_side};
+        match part.block.form() {
+            Form::Column => {
+                let bit = |d: IVec3, b: u16| if self.has_form(cell + d, Form::Column) { b } else { 0 };
+                return Part { orient: bit(IVec3::NEG_Y, BELOW) | bit(IVec3::Y, ABOVE), ..part };
+            }
+            Form::Bridge => {
+                let open = |d: IVec3| self.has_form(cell + d, Form::Bridge) || self.cover(cell + d, true) != 0;
+                let links = glass::SIDES.into_iter().enumerate().fold(0, |m, (k, d)| if open(d) { m | LINK << k } else { m });
+                let rot = part.orient & 3;
+                let side = |d: IVec3| world_side(d, rot);
+                let bridge = |d: IVec3| self.cell(cell + d).and_then(|s| s.parts.iter().find(|p| p.block.form() == Form::Bridge)).map(|p| p.orient & 1);
+                let mut more = 0;
+                for (k, e) in [IVec3::NEG_Z, IVec3::Z].map(side).into_iter().enumerate() {
+                    // Сбоку мост сворачивает или идёт дальше этого торца — торец закрыт.
+                    let shut = [IVec3::NEG_X, IVec3::X].map(side).into_iter().any(|s| bridge(s).is_some_and(|axis| axis != rot & 1 || bridge(s + e).is_some()));
+                    if shut && !open(e) {
+                        more |= END << k;
+                    }
+                }
+                for q in 0..4 {
+                    let a = side(if q & 1 == 1 { IVec3::X } else { IVec3::NEG_X });
+                    let b = side(if q & 2 == 2 { IVec3::Z } else { IVec3::NEG_Z });
+                    if bridge(a).is_some() && bridge(b).is_some() && !open(a + b) {
+                        more |= CORNER << q;
+                    }
+                }
+                return Part { orient: rot | links | more, ..part };
+            }
+            _ => {}
+        }
         if part.block.form() != Form::Pane {
             return part;
         }
@@ -236,10 +441,10 @@ impl Grid {
         Part { orient: part.orient & !15 | links, ..part }
     }
 
-    /// Пересчитать связи панелей в клетке и вокруг.
+    /// Пересчитать связи панелей, колонн и мостов в клетке и вокруг.
     fn relink(&mut self, cell: IVec3) {
-        for c in [IVec3::ZERO].into_iter().chain(glass::SIDES).map(|d| cell + d) {
-            let Some(old) = self.cell(c).and_then(|s| s.parts.iter().copied().find(|p| p.block.form() == Form::Pane)) else { continue };
+        for c in [IVec3::ZERO].into_iter().chain(DIRS).chain(DIAGONALS).map(|d| cell + d) {
+            let Some(old) = self.cell(c).and_then(|s| s.parts.iter().copied().find(|p| matches!(p.block.form(), Form::Pane | Form::Column | Form::Bridge))) else { continue };
             let new = self.linked(c, old);
             if new == old {
                 continue;
@@ -247,6 +452,9 @@ impl Grid {
             let state = self.chunks.get_mut(&chunk_of(c)).and_then(|ch| ch.get_mut(&c));
             for p in state.into_iter().flat_map(|s| &mut s.parts) {
                 *p = new;
+            }
+            if let Some(m) = self.models.get_mut(&c) {
+                *m = new;
             }
             self.touch(c);
         }
@@ -306,6 +514,15 @@ impl Grid {
             Op::Toggle(cell) => {
                 self.toggle(cell);
             }
+            Op::AddFree(f) => {
+                self.add_free(f);
+            }
+            Op::RemoveFree(at) => {
+                self.remove_free(at);
+            }
+            Op::Show(cell, stack) => {
+                self.show(cell, stack);
+            }
         }
         self.log = log;
     }
@@ -314,11 +531,13 @@ impl Grid {
         self.dirty.clear();
         self.chunks.clear();
         self.models.clear();
+        self.free.clear();
+        self.shows.clear();
         self.revision = self.revision.wrapping_add(1);
     }
 
     pub fn is_empty(&self) -> bool {
-        self.chunks.is_empty()
+        self.chunks.is_empty() && self.free.is_empty()
     }
 
     pub fn chunk(&self, key: IVec3) -> impl Iterator<Item = (&IVec3, &CellState)> {
@@ -326,13 +545,39 @@ impl Grid {
     }
 
     pub fn chunk_keys(&self) -> Vec<IVec3> {
-        let mut v: Vec<_> = self.chunks.keys().copied().collect();
+        // Чанки со свободными блоками тоже: по ним ищут постройки и пересобирают меши.
+        let mut v: Vec<_> = self.chunks.keys().chain(self.free.keys().filter(|k| !self.chunks.contains_key(*k))).copied().collect();
         v.sort_by_key(|c| (c.y, c.z, c.x));
         v
     }
 
-    /// Луч по частям: клетки подряд, без пропусков на стыках.
+    /// Луч по частям в клетках и по свободным блокам: ближайшее попадание.
     pub fn ray(&self, o: Vec3, dir: Vec3, reach: f32) -> Option<RayHit> {
+        let hit = self.ray_cells(o, dir, reach);
+        if self.free.is_empty() {
+            return hit;
+        }
+        let limit = hit.map_or(reach, |h| h.t);
+        let end = o + dir * limit;
+        let mut best: Option<(f32, Vec3, Free)> = None;
+        for f in self.free_near(o.min(end), o.max(end)) {
+            for (lo, hi) in f.boxes() {
+                if let Some((t, n)) = box_ray(o, dir, lo, hi)
+                    && t <= limit
+                    && best.is_none_or(|b| t < b.0)
+                {
+                    best = Some((t, n, f));
+                }
+            }
+        }
+        let Some((t, normal, f)) = best else { return hit };
+        let point = o + dir * t;
+        let inside = point - normal * 0.01;
+        Some(RayHit { cell: cell_of(inside), t, normal, part: f.part, point, octant: octant_at(inside - f.corner()), free: Some(f.at) })
+    }
+
+    /// Луч только по клеткам: подряд, без пропусков на стыках.
+    fn ray_cells(&self, o: Vec3, dir: Vec3, reach: f32) -> Option<RayHit> {
         let mut cell = cell_of(o);
         let next = |k: usize, c: IVec3| {
             if dir[k].abs() < 1e-8 { f32::INFINITY } else { ((c[k] + i32::from(dir[k] > 0.0)) as f32 - o[k]) / dir[k] }
@@ -353,7 +598,7 @@ impl Grid {
                 if let Some((t, normal, part)) = best {
                     let point = o + dir * t;
                     let octant = octant_at(point - normal * 0.01 - base);
-                    return (t <= reach).then_some(RayHit { cell, t, normal, part, point, octant });
+                    return (t <= reach).then_some(RayHit { cell, t, normal, part, point, octant, free: None });
                 }
             }
             let t = [next(0, cell), next(1, cell), next(2, cell)];
@@ -381,6 +626,18 @@ pub struct RayHit {
     pub point: Vec3,
     /// Октант под прицелом.
     pub octant: u8,
+    /// Попали в свободный блок: его угол (`Free::at`).
+    pub free: Option<IVec3>,
+}
+
+impl RayHit {
+    /// Середина блока под прицелом в мире, м.
+    pub fn world_center(&self) -> Vec3 {
+        match self.free {
+            Some(at) => Free { at, part: self.part }.world_center(),
+            None => world_center(self.cell),
+        }
+    }
 }
 
 /// Октант точки внутри клетки (0..1).
@@ -412,6 +669,11 @@ pub fn box_ray(o: Vec3, d: Vec3, lo: Vec3, hi: Vec3) -> Option<(f32, Vec3)> {
 
 /// Доля объёма маски, занятая твёрдым (`solid` — точка мира).
 pub fn fill(cell: IVec3, mask: u8, solid: impl Fn(Vec3) -> bool) -> f32 {
+    fill_at(cell.as_vec3(), mask, solid)
+}
+
+/// То же от любого угла (свободный блок).
+pub fn fill_at(corner: Vec3, mask: u8, solid: impl Fn(Vec3) -> bool) -> f32 {
     let (mut full, mut all) = (0u32, 0u32);
     for i in 0..LATTICE.pow(3) {
         let q = IVec3::new(i % LATTICE, i / LATTICE % LATTICE, i / LATTICE / LATTICE);
@@ -420,7 +682,7 @@ pub fn fill(cell: IVec3, mask: u8, solid: impl Fn(Vec3) -> bool) -> f32 {
             continue;
         }
         all += 1;
-        full += u32::from(solid(cell.as_vec3() + local));
+        full += u32::from(solid(corner + local));
     }
     full as f32 / all.max(1) as f32
 }
@@ -492,7 +754,7 @@ pub fn solid(p: Vec3) -> bool {
                 true => p.body().iter().any(|b| b.0.cmple(at).all() && b.1.cmpgt(at).all()),
                 false => p.mask & (1 << octant_at(at)) != 0,
             })
-        })
+        }) || g.free_near(p, p).any(|f| f.boxes().iter().any(|b| b.0.cmple(p).all() && b.1.cmpgt(p).all()))
     })
     .unwrap_or(false)
 }

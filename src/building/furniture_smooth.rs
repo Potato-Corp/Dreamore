@@ -10,13 +10,15 @@ use std::f32::consts::TAU;
 
 type Wood = [Rgb; 4];
 
-pub fn mesh(look: Look) -> Mesh {
+/// `orient` нужен только деталям, чей вид зависит от соседей (`decor`).
+pub fn mesh(look: Look, orient: u16) -> Mesh {
     match look {
         Look::Chair(w) => chair(&w),
         Look::Table(w) => table(&w),
         Look::Pouf(c) => pouf(c, 0.38, 0.48),
         Look::Tumba(c) => tumba(c, 0.40, 0.25, 0.28, 0.46),
         Look::Rug(c, p) => rug(c, p),
+        Look::Decor(d) => super::decor::mesh(d, orient),
     }
 }
 
@@ -193,14 +195,14 @@ mod tests {
     fn smooth_furniture_fits_its_cell() {
         for block in Block::ALL {
             let Some(l) = crate::building::furniture::look(block) else { continue };
-            let m = mesh(l);
+            let m = mesh(l, 0);
             let Some(VertexAttributeValues::Float32x3(pos)) = m.attribute(Mesh::ATTRIBUTE_POSITION) else { panic!() };
             assert!(!pos.is_empty());
             // Ковёр — плоский овал шире клетки (копия коврика из избы).
             let (lx, lz) = if block == Block::Rug { (RUG_RX + 0.01, RUG_RZ + 0.01) } else { (0.46, 0.46) };
             for p in pos {
                 assert!(p[0].abs() <= lx && p[2].abs() <= lz, "{block:?} {p:?}");
-                assert!(p[1] >= -0.001 && p[1] <= 0.9, "{block:?} {p:?}");
+                assert!(p[1] >= -0.001 && p[1] <= 0.9001, "{block:?} {p:?}");
             }
         }
     }

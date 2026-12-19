@@ -1,6 +1,6 @@
 //! Миникарта в правом верхнем углу, под ней шкалы: картинка, рамка, стрелка игрока, метки, координаты, кнопки + и −.
 
-use super::compose::{View, clamp_to_frame, compose_view, world_to_screen};
+use super::compose::{View, clamp_to_frame, compose_smooth, world_to_screen};
 use super::data::{Layer, MapData, biome_at, biome_name};
 use super::waypoints::{ICON, Icons, Waypoints};
 use super::{Arrow, MapStats, MapUi, arrow_frame, map_image};
@@ -15,6 +15,8 @@ use bevy::window::{CursorOptions, PrimaryWindow};
 /// Сторона карты и рамка вокруг неё, пикселей рисунка.
 pub const SIZE: u32 = 128;
 const FRAME: u32 = 4;
+/// Картинка карты во столько раз мельче пикселей рамки, цвета соседних блоков смешаны (`compose_smooth`).
+const RES: u32 = 2;
 /// Отступы от краёв экрана, точки.
 const RIGHT: f32 = 16.0;
 const TOP: f32 = 16.0;
@@ -58,7 +60,7 @@ pub fn night_k(time: f32) -> f32 {
 
 /// Тёплое пятно света на карте: `at` — точка рисунка, `r` — радиус в пикселях, `a` — сила.
 fn glow(buf: &mut [u8], at: Vec2, r: f32, a: f32) {
-    let n = SIZE as i32;
+    let n = ((buf.len() / 4) as f32).sqrt().round() as i32;
     let (x0, x1) = (((at.x - r).floor() as i32).max(0), ((at.x + r).ceil() as i32).min(n - 1));
     let (y0, y1) = (((at.y - r).floor() as i32).max(0), ((at.y + r).ceil() as i32).min(n - 1));
     for y in y0..=y1 {
@@ -131,7 +133,7 @@ fn button_image(plus: bool) -> Image {
 
 pub fn spawn(mut commands: Commands, mut images: ResMut<Assets<Image>>, mut view: ResMut<MiniView>, fonts: Res<Fonts>) {
     view.frames = [images.add(frame_image(false)), images.add(frame_image(true))];
-    let blank = images.add(map_image(UVec2::splat(SIZE), vec![0; (SIZE * SIZE * 4) as usize]));
+    let blank = images.add(map_image(UVec2::splat(SIZE * RES), vec![0; (SIZE * SIZE * RES * RES * 4) as usize]));
     let abs = || Node { position_type: PositionType::Absolute, ..default() };
     commands.spawn((MiniRoot, abs(), GlobalZIndex(4), Pickable::IGNORE, Visibility::Hidden)).with_children(|r| {
         r.spawn((MiniMap, abs(), ImageNode::new(blank), Pickable::IGNORE));
@@ -329,8 +331,9 @@ pub fn draw(
     let same = view.drawn.is_some_and(|(d, rev, epoch)| d == v && epoch == map.epoch() && !v.touched(&map, rev));
     if !same {
         let mut buf = std::mem::take(&mut view.buf);
-        compose_view(&map, &v, &mut buf);
-        stats.pixels += (SIZE * SIZE) as u64;
+        let hi = View { size: UVec2::splat(SIZE * RES), px_per_block: v.px_per_block * RES as f32, ..v };
+        compose_smooth(&map, &hi, &mut buf);
+        stats.pixels += (SIZE * SIZE * RES * RES) as u64;
         view.buf = buf;
     }
     // Ночью (на поверхности) карта темнеет, а свет — фонари, факелы, костры, свет в руке —
@@ -351,8 +354,8 @@ pub fn draw(
                 if !on || Layer::at(p) != layer || p.xz().distance(pos.xz()) > SIZE as f32 / v.px_per_block {
                     continue;
                 }
-                let r = (3.5 * v.px_per_block).clamp(2.5, 9.0);
-                glow(&mut out, world_to_screen(&v, p.xz()), r, 0.85 * night);
+                let r = (3.5 * v.px_per_block).clamp(2.5, 9.0) * RES as f32;
+                glow(&mut out, world_to_screen(&v, p.xz()) * RES as f32, r, 0.85 * night);
             }
         }
         if let Ok(pic) = pic.single()

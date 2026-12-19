@@ -83,6 +83,10 @@ pub enum Item {
     Noob,
     /// Картина в рамке из главного корпуса Velora (артефакт).
     Picture,
+    /// Мёд из улья (`critters::bees`): бутылочкой, ПКМ.
+    HoneyBottle,
+    /// Шест отладки: ломает меторий в выживании. Только в каталоге, вкладка оператора.
+    DebugStick,
     // Еда и питьё (этап 11).
     Carrot,
     Potato,
@@ -228,6 +232,8 @@ impl Item {
             Item::RoastedAcorn,
             Item::Bottle,
             Item::WaterBottle,
+            Item::HoneyBottle,
+            Item::DebugStick,
             Item::Bucket,
             Item::WaterBucket,
             Item::HamsterBucket,
@@ -320,6 +326,8 @@ impl Item {
             Item::RoastedAcorn => "Жареные жёлуди",
             Item::Bottle => "Бутылочка",
             Item::WaterBottle => "Бутылочка с водой",
+            Item::HoneyBottle => "Бутылочка мёда",
+            Item::DebugStick => "Шест отладки",
             Item::Bucket => "Ведро",
             Item::WaterBucket => "Ведро с водой",
             Item::HamsterBucket => "Ведро с хомячком",
@@ -409,6 +417,8 @@ impl Item {
             Item::RoastedAcorn => "roastedacorn",
             Item::Bottle => "bottle",
             Item::WaterBottle => "waterbottle",
+            Item::HoneyBottle => "honeybottle",
+            Item::DebugStick => "debugstick",
             Item::Bucket => "bucket",
             Item::WaterBucket => "water_bucket",
             Item::HamsterBucket => "hamster_bucket",
@@ -534,6 +544,7 @@ impl Item {
             Item::Acorn => food(3.0, K::Pop),
             Item::RoastedAcorn => food(30.0, K::Pop),
             Item::WaterBottle => food(0.0, K::Drink),
+            Item::HoneyBottle => food(24.0, K::Drink),
             _ => None,
         }
     }
@@ -542,6 +553,7 @@ impl Item {
     pub fn drink(self) -> f32 {
         match self {
             Item::WaterBottle => 45.0,
+            Item::HoneyBottle => 10.0,
             // Сочная еда чуть утоляет жажду (просьба пользователя 2026-12-04).
             Item::Berries => 8.0,
             Item::BerryPie => 6.0,
@@ -616,9 +628,11 @@ impl Item {
             _ if self.station() => ("Постройка", [0.45, 0.92, 1.0]),
             Item::Block(b) if b.station() => ("Постройка", [0.45, 0.92, 1.0]),
             Item::Barrel | Item::Tent | Item::Minecart | Item::ChestCart | Item::Bed => ("Постройка", [0.45, 0.92, 1.0]),
+            Item::Block(Block::Meteor) => ("Оператор", [0.72, 0.60, 1.0]),
             Item::Block(_) => ("Блок", [0.45, 0.92, 1.0]),
             _ if self.artifact() => ("Артефакт", [1.0, 0.86, 0.30]),
             Item::WaterBottle => ("Питьё", [0.45, 0.80, 1.0]),
+            Item::DebugStick => ("Оператор", [0.72, 0.60, 1.0]),
             _ if self.food().is_some() => ("Еда", [1.0, 0.62, 0.40]),
             Item::Ore(m) => ("Минерал", m.glow()),
             Item::Element(n) => ("Элемент таблицы", crate::larbador::color(n)),
@@ -704,8 +718,8 @@ impl Item {
             Item::Anvil => "Поставь (ПКМ) и открой на E: имя, улучшение удочек и инструментов. Забрать — ударить киркой.".into(),
             Item::IronHook | Item::GoldHook => "Ставится на удочку на наковальне: чаще клюёт, шире зелёная зона.".into(),
             Item::Wheat => "Колосья с грядки или из стога сена. Из пшеницы в печи пекут хлеб.".into(),
-            Item::PalmSapling => "Падает со срубленной пальмы. ПКМ по траве или песку — посадить. Вырастет сама; пока молодая, её можно выкопать на E.".into(),
-            Item::MapleSapling => "Падает со срубленного клёна. ПКМ по траве — посадить. Растёт дольше пальмы; пока молодой, его можно выкопать на E.".into(),
+            Item::PalmSapling => "Падает со срубленной пальмы. ПКМ по земле — посадить почти где угодно. Вырастет сама; пока молодая, её можно выкопать на E с любым предметом в руке.".into(),
+            Item::MapleSapling => "Падает со срубленного клёна. ПКМ по земле — посадить почти где угодно. Растёт дольше пальмы; пока молодой, его можно выкопать на E с любым предметом в руке.".into(),
             Item::Compost => "ПКМ по посеву или молодому дереву — оно сразу подрастёт. Делается из травы или остатков еды с землёй.".into(),
             Item::WheatSeeds => "Попадаются в скошенной траве. ПКМ по грядке — посадить. Пшеница растёт и без воды, но медленно, а свет нужен и ей.".into(),
             Item::RadishSeeds => "Попадаются в скошенной траве. ПКМ по грядке — посадить. Редис растёт быстрее всех, но только на влажной земле и при свете.".into(),
@@ -724,7 +738,10 @@ impl Item {
             Item::BerryPie => "Пирог с ягодами из печи. ПКМ — съесть: очень сытный.".into(),
             Item::Acorn => "Падает с клёнов Янтарного Леса. Сырой горчит и почти не насыщает: пожарь в печи или на костре.".into(),
             Item::RoastedAcorn => "Горсть жареных жёлудей. ПКМ — съесть: хорошо утоляет голод.".into(),
-            Item::Bottle => "Стеклянная бутылочка. ПКМ по воде — набрать.".into(),
+            Item::Bottle => "Стеклянная бутылочка. ПКМ по воде — набрать, по улью — собрать мёд.".into(),
+            Item::HoneyBottle => "Густой мёд из улья. ПКМ — съесть: утоляет голод и немного жажду. Улей наполняется снова через 10 минут.".into(),
+            Item::DebugStick => "Админский шест. Только он ломает меторий в выживании, с одного удара.".into(),
+            Item::Block(Block::Meteor) => "Порода, которую не берёт ни один инструмент. В выживании её ломает только шест отладки, в креативе — один удар.".into(),
             Item::WaterBottle => "Вода с собой. ПКМ — выпить: утоляет жажду. ПКМ по грядке — полить её и соседние.".into(),
             Item::Bucket => "Железное ведро. ПКМ по воде, хомячку или серному пару в шахте — набрать.".into(),
             Item::WaterBucket => "ПКМ по грядке — полить сразу 5×5, в другое место — вылить.".into(),
@@ -750,6 +767,12 @@ impl Item {
             Item::Block(Block::Trapdoor | Block::MapleTrapdoor) => "Люк в одну клетку, внизу или вверху. ПКМ — поставить, V — повернуть, E — открыть.".into(),
             Item::Block(Block::Pane) => "Тонкое стекло для окон: само соединяется с соседями. ПКМ — поставить, V — повернуть.".into(),
             Item::Block(Block::Curved) => "Стеклянный угол со скруглением. ПКМ — первая точка, ещё раз ПКМ — вторая (до 4 блоков в каждую сторону). V — другой угол, ЛКМ — отмена.".into(),
+            Item::Block(Block::Pedestal) => "Каменная подставка. ПКМ — поставить, V — повернуть. E с предметом в руке — поставить его сверху, ещё раз E — забрать.".into(),
+            Item::Block(Block::Frame) => "Рамка на стену для любого предмета. ПКМ по стене — повесить. E с предметом в руке — вставить, ещё раз E — забрать.".into(),
+            Item::Block(Block::Bridge | Block::StoneBridge) => "Настил с перилами. Поставь первый у края, потом целься в сам мост: новая часть встаёт впереди, а если целиться в край или перила — сбоку, и мост становится шире. R — повернуть, чтобы сделать ветку.".into(),
+            Item::Block(Block::StoneColumn | Block::BlackColumn | Block::MapleColumn) => "Ставь одну на другую: база появится внизу, капитель — вверху. ПКМ — поставить.".into(),
+            Item::Block(Block::StoneArch | Block::BrickArch | Block::BlackArch) => "Половина свода. Две арки навстречу друг другу — целый проём. ПКМ — поставить, V — повернуть.".into(),
+            Item::Block(Block::NoobStatue) => "Памятник нубу. ПКМ — поставить, V — повернуть.".into(),
             Item::Block(b) => match b.turns() {
                 true => "Строительный блок. ПКМ — поставить, V — повернуть.".into(),
                 false => "Строительный блок. ПКМ — поставить.".into(),

@@ -1404,13 +1404,14 @@ fn hit_station(
     mut gain: MessageWriter<Gain>,
     mut notice: ResMut<Notice>,
     tables: Query<&crate::records::Turntable>,
-    (mut debris, mut materials, mut kick, lib, mut landed, time): (
+    (mut debris, mut materials, mut kick, lib, mut landed, time, rules): (
         ResMut<crate::mining::debris::DebrisAssets>,
         ResMut<Assets<StandardMaterial>>,
         ResMut<crate::player::ViewKick>,
         Res<crate::viewmodel::AnimLibrary>,
         MessageWriter<crate::viewmodel::bridge::StrikeLanded>,
         Res<Time>,
+        Res<crate::rules::Rules>,
     ),
 ) {
     let Ok(cam) = camera.single() else {
@@ -1446,7 +1447,7 @@ fn hit_station(
         let Ok((_, p, tf, furnace, store, _, fire, chamber)) = placed.get(e) else {
             continue;
         };
-        let right = matches!(
+        let right = rules.creative() || matches!(
             (p.item, s.tool),
             (Item::Workbench | Item::Chest | Item::Support | Item::RecordPlayer, Tool::Axe) | (Item::Furnace | Item::Anvil | Item::Irradiator | Item::TradingMachine, Tool::Pickaxe | Tool::Hammer)
                 | (Item::Campfire, Tool::Axe | Tool::Pickaxe | Tool::Hammer)
@@ -1564,13 +1565,14 @@ fn do_craft(
     camera: Query<&GlobalTransform, With<PlayerCamera>>,
     mut furnaces: Query<&mut Furnace>,
     mut gain: MessageWriter<Gain>,
-    seen: Res<crate::books::Discovered>,
+    (seen, rules): (Res<crate::books::Discovered>, Res<crate::rules::Rules>),
 ) {
+    let free = rules.creative();
     for CraftRequest(i) in reqs.read() {
         let Some(r) = RECIPES.get(*i) else {
             continue;
         };
-        if !seen.recipe(r) {
+        if !free && !seen.recipe(r) {
             notice.0 = Some("Этот рецепт ещё закрыт".into());
             continue;
         }
@@ -1582,9 +1584,10 @@ fn do_craft(
             continue;
         }
         let out = output(&inv, r);
-        let mut oven = if r.at == Station::Furnace { near.furnace.and_then(|e| furnaces.get_mut(e).ok()) } else { None };
+        // Креатив: без материалов и без ожидания у печи.
+        let mut oven = if r.at == Station::Furnace && !free { near.furnace.and_then(|e| furnaces.get_mut(e).ok()) } else { None };
         let mut heat = oven.as_ref().map_or(0, |f| f.heat);
-        if !take(&mut inv, r, &mut heat) {
+        if !free && !take(&mut inv, r, &mut heat) {
             notice.0 = Some("Не хватает материалов".into());
             continue;
         }

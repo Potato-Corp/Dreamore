@@ -196,6 +196,15 @@ impl UiMaterial for TitleMaterial {
     }
 }
 
+/// Три цвета живого градиента тона (sRGB), слева направо. Им же красится разлёт удалённого мира (`menu_vanish`).
+pub fn tone_edge(tone: Tone) -> [[f32; 3]; 3] {
+    match tone {
+        Tone::Sunset => [[1.0, 0.66, 0.27], [0.95, 0.36, 0.40], [0.50, 0.20, 0.72]],
+        Tone::Gold => [[1.0, 0.82, 0.30], [0.95, 0.60, 0.15], [0.80, 0.38, 0.08]],
+        Tone::Red => [[1.0, 0.50, 0.45], [0.85, 0.18, 0.18], [0.60, 0.06, 0.10]],
+    }
+}
+
 fn rgba(r: f32, g: f32, b: f32, a: f32) -> Vec4 {
     Color::srgba(r, g, b, a).to_linear().to_vec4()
 }
@@ -326,10 +335,9 @@ impl FxButton {
     fn material(&self, radius: f32, motion: bool) -> ButtonMaterial {
         let calm = (rgba(0.27, 0.36, 0.80, 0.93), rgba(0.19, 0.20, 0.58, 0.93), rgba(0.20, 0.11, 0.42, 0.93));
         // У живого градиента эти цвета видны только на торце.
-        let edge = |tone: Tone| match tone {
-            Tone::Sunset => (rgba(1.0, 0.66, 0.27, 0.97), rgba(0.95, 0.36, 0.40, 0.97), rgba(0.50, 0.20, 0.72, 0.97)),
-            Tone::Gold => (rgba(1.0, 0.82, 0.30, 0.97), rgba(0.95, 0.60, 0.15, 0.97), rgba(0.80, 0.38, 0.08, 0.97)),
-            Tone::Red => (rgba(1.0, 0.50, 0.45, 0.97), rgba(0.85, 0.18, 0.18, 0.97), rgba(0.60, 0.06, 0.10, 0.97)),
+        let edge = |tone: Tone| {
+            let [a, b, c] = tone_edge(tone).map(|[r, g, b]| rgba(r, g, b, 0.97));
+            (a, b, c)
         };
         let ((a, b, c), glow, power, spot) = match self.look {
             Look::Calm => (calm, rgba(0.45, 0.80, 1.0, 1.0), 0.42, 95.0),

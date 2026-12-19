@@ -1,6 +1,7 @@
 //! Подсказка под прицелом, пока в руке блок: какие кнопки сейчас работают.
 //! «V — повернуть» у того, что крутится; у гнутого стекла — точки и отмена.
 //! Двери и люки подсказывают «[E] открыть» сами, через `Interact`.
+//! Последняя строка — режим постановки (`placement::Mode`, клавиша G).
 
 use bevy::prelude::*;
 
@@ -20,10 +21,21 @@ pub fn text(aim: &Aim, curve_started: bool) -> &'static str {
         "V — другой угол · ЛКМ — отмена"
     } else if aim.mark {
         "ПКМ — первая точка"
+    } else if t.part.block.form() == super::blocks::Form::Bridge {
+        "R — повернуть"
     } else if t.part.block.turns() {
         "V — повернуть"
     } else {
         ""
+    }
+}
+
+/// Режим постановки для блока в руке; пусто — блока нет.
+pub fn mode_text(aim: &Aim) -> &'static str {
+    match aim.mode {
+        None => "",
+        Some((_, false)) => "Этот блок — только по сетке 1×1",
+        Some((m, true)) => m.label(),
     }
 }
 
@@ -37,17 +49,16 @@ fn show(
 ) {
     // С блоком в руке у двери или люка: ПКМ их откроет, ставить — с Shift.
     let door = aim.target.is_some() && cam.single().is_ok_and(super::doors::aimed);
-    let want = if door { "Shift + ПКМ — поставить блок" } else { text(&aim, tool.started()) };
+    let hint = if door { "Shift + ПКМ — поставить блок" } else { text(&aim, tool.started()) };
+    let want = match (hint, mode_text(&aim)) {
+        ("", m) => m.to_string(),
+        (h, "") => h.to_string(),
+        (h, m) => format!("{h}\n{m}"),
+    };
     let Ok((mut t, mut vis)) = q.single_mut() else {
         // Шрифты грузятся на старте, узел создаём, когда они есть.
         let Some(fonts) = fonts else { return };
         commands.spawn((
-            BuildHint,
-            Text::new(want),
-            fonts.text(18.0),
-            TextColor(Color::WHITE),
-            TextShadow { offset: Vec2::splat(2.0), color: Color::srgba(0.0, 0.05, 0.15, 0.95) },
-            TextLayout::justify(Justify::Center),
             Node {
                 position_type: PositionType::Absolute,
                 // Ниже подсказки «[E] …» (56 %), чтобы не налезали.
@@ -56,14 +67,25 @@ fn show(
                 justify_content: JustifyContent::Center,
                 ..default()
             },
-            if want.is_empty() { Visibility::Hidden } else { Visibility::Inherited },
             GlobalZIndex(5),
+            // Тёмная подложка: на голубом призраке белые буквы терялись.
+            children![(
+                BuildHint,
+                Text::new(want.clone()),
+                fonts.text(18.0),
+                TextColor(Color::WHITE),
+                TextShadow { offset: Vec2::splat(2.0), color: Color::srgba(0.0, 0.05, 0.15, 0.95) },
+                TextLayout::justify(Justify::Center),
+                Node { padding: UiRect::axes(Val::Px(10.0), Val::Px(3.0)), ..default() },
+                BackgroundColor(Color::srgba(0.0, 0.05, 0.12, 0.6)),
+                if want.is_empty() { Visibility::Hidden } else { Visibility::Inherited },
+            )],
         ));
         return;
     };
     vis.set_if_neq(if want.is_empty() { Visibility::Hidden } else { Visibility::Inherited });
     if !want.is_empty() && t.0 != want {
-        t.0 = want.to_string();
+        t.0 = want;
     }
 }
 
@@ -75,7 +97,7 @@ mod tests {
     fn aim(block: Block, mark: bool) -> Aim {
         let part = Part { block, mask: shapes::FULL, orient: 1 };
         let mut a = Aim::default();
-        a.target = Some(Target { cell: IVec3::ZERO, part, verdict: Ok(()), fill: 0.0 });
+        a.target = Some(Target::single(IVec3::ZERO, part, Ok(()), 0.0));
         a.mark = mark;
         a
     }

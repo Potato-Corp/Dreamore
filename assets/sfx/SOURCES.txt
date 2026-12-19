@@ -16,6 +16,8 @@ chest_open_1.ogg	Open Chest	leongameryt	https://freesound.org/people/leongameryt
 craft_1.ogg	Hitting nails with Hammer.wav	aidansamuel	https://freesound.org/people/aidansamuel/sounds/540139/	CC0
 craft_2.ogg	wood hammer, gavel, knock, pound, jury, court.mp3	JohnsonBrandEditing	https://freesound.org/people/JohnsonBrandEditing/sounds/173941/	CC0
 craft_3.ogg	Wood Pat 05	chaosportal	https://freesound.org/people/chaosportal/sounds/137086/	CC0
+creative_break_1.ogg	Soft Balloon Pop.flac	qubodup	https://freesound.org/people/qubodup/sounds/182856/	CC0
+creative_break_2.ogg	pop out, bubble, soft bursting	chaferwitt	https://freesound.org/people/chaferwitt/sounds/776443/	CC0
 crystal_heavy_1.ogg	★ твой выбор, ниже: Glass Hit	Ryanz-Official	https://freesound.org/people/Ryanz-Official/sounds/639745/	CC0
 crystal_heavy_2.ogg	★ твой выбор, ниже: Glass Bottle Clink	twohoursago	https://freesound.org/people/twohoursago/sounds/135039/	CC0
 crystal_heavy_3.ogg	★ твой выбор как есть: Glass Hit	Ryanz-Official	https://freesound.org/people/Ryanz-Official/sounds/639745/	CC0
@@ -49,6 +51,12 @@ fish_reel_3.ogg	Fishing reel winding	1bob	https://freesound.org/people/1bob/soun
 gasp_1.ogg	Bubbles_Single2.wav	BMacZero	https://freesound.org/people/BMacZero/sounds/96125/	CC0
 gasp_2.ogg	bubbles.deep.loop.ogg	xUMR	https://freesound.org/people/xUMR/sounds/478653/	CC0
 gasp_3.ogg	26.07.26- Underwater Bubble	Valerie-Vivegnis	https://freesound.org/people/Valerie-Vivegnis/sounds/865358/	CC0
+gem_break_1.ogg	Glass Break	unfa	https://freesound.org/people/unfa/sounds/221528/	CC0
+gem_break_2.ogg	Glass Breaking	AlterKartoffelsack	https://freesound.org/people/AlterKartoffelsack/sounds/465946/	CC0
+gem_break_3.ogg	Small flourescent light shattering	LukaCafuka	https://freesound.org/people/LukaCafuka/sounds/757363/	CC0
+gem_place_1.ogg	Mein bottle pling	skylarjulian	https://freesound.org/people/skylarjulian/sounds/521332/	CC0
+gem_place_2.ogg	small wine glass.wav	Tairblenn	https://freesound.org/people/Tairblenn/sounds/549899/	CC0
+gem_place_3.ogg	Crystal1	NoisyRedFox	https://freesound.org/people/NoisyRedFox/sounds/734238/	CC0
 grass_1.ogg	Rustling Grass 2.wav	morganpurkis	https://freesound.org/people/morganpurkis/sounds/396013/	CC0
 grass_2.ogg	tree shake.wav	zepurple	https://freesound.org/people/zepurple/sounds/540278/	CC0
 grass_3.ogg	bushhit.wav	j1987	https://freesound.org/people/j1987/sounds/106113/	CC0
@@ -80,8 +88,13 @@ leaves_2.ogg	leafpilehit.wav	j1987	https://freesound.org/people/j1987/sounds/106
 leaves_3.ogg	bushhit.wav	j1987	https://freesound.org/people/j1987/sounds/106113/	CC0
 ledge_fall_1.ogg	Falling Rock.wav	spookymodem	https://freesound.org/people/spookymodem/sounds/202098/	CC0
 ledge_fall_2.ogg	stone falls and breaks low pitch.aiff	SoundCollectah	https://freesound.org/people/SoundCollectah/sounds/109360/	CC0
+level_ten_1.ogg	свой синтез (tools/sfx_gen.py)	Pixel Potato	-	своё
 lift_1.ogg	old telephone with winch.wav	aerror	https://freesound.org/people/aerror/sounds/328760/	CC0
 lift_stop_1.ogg	Mechanical2.wav	BMacZero	https://freesound.org/people/BMacZero/sounds/94121/	CC0
+meteor_step_1.ogg	concrete footstep 1	Yoyodaman234	https://freesound.org/people/Yoyodaman234/sounds/166509/	CC0
+meteor_step_2.ogg	concrete footstep 4	Yoyodaman234	https://freesound.org/people/Yoyodaman234/sounds/166506/	CC0
+meteor_step_3.ogg	concrete footstep 3	Yoyodaman234	https://freesound.org/people/Yoyodaman234/sounds/166507/	CC0
+meteor_step_4.ogg	concrete footstep 2	Yoyodaman234	https://freesound.org/people/Yoyodaman234/sounds/166508/	CC0
 pda_text_1.ogg	beepH.mp3	Hydranos	https://freesound.org/people/Hydranos/sounds/237716/	CC0
 pda_text_2.ogg	beepC#.mp3	Hydranos	https://freesound.org/people/Hydranos/sounds/237707/	CC0
 pda_text_3.ogg	beepD.mp3	Hydranos	https://freesound.org/people/Hydranos/sounds/237712/	CC0
@@ -124,4 +137,3 @@ trapdoor_2.ogg	Wooden Chest Lid Close.wav	The_Frisbee_of_Peace	https://freesound
 underwater_1.ogg	Underwater Ambience	Fission9	https://freesound.org/people/Fission9/sounds/504641/	CC0
 waves_1.ogg	Gentle Waves - Quiet Beach 2	amholma	https://freesound.org/people/amholma/sounds/376796/	CC0
 waves_2.ogg	Gentle Sea Birds Dawn.wav	jordir	https://freesound.org/people/jordir/sounds/360562/	CC0
-level_ten_1.ogg	свой синтез (tools/sfx_gen.py)	Pixel Potato	-	своё

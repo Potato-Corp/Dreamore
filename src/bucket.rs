@@ -21,6 +21,8 @@ use crate::world::terrain;
 use bevy::light::{NotShadowCaster, NotShadowReceiver};
 use bevy::mesh::VertexAttributeValues;
 use bevy::prelude::*;
+use bevy::render::render_resource::AsBindGroup;
+use bevy::shader::ShaderRef;
 use std::f32::consts::{PI, TAU};
 
 /// Докуда достаёт ведро, м.
@@ -40,8 +42,12 @@ impl Cloud {
     /// Радиус сейчас, м: быстро раздувается, под конец тает.
     pub fn radius(&self) -> f32 {
         let grow = (self.t / 0.7).clamp(0.0, 1.0);
-        let fade = ((CLOUD_SECS - self.t) / CLOUD_FADE).clamp(0.0, 1.0);
-        CLOUD_R * (1.0 - (1.0 - grow) * (1.0 - grow)) * fade
+        CLOUD_R * (1.0 - (1.0 - grow) * (1.0 - grow)) * self.fade()
+    }
+
+    /// Сколько газа осталось (1 — полное облако).
+    fn fade(&self) -> f32 {
+        ((CLOUD_SECS - self.t) / CLOUD_FADE).clamp(0.0, 1.0)
     }
 }
 
@@ -59,8 +65,59 @@ struct Spot;
 
 #[derive(Resource)]
 struct CloudAssets {
-    shells: Vec<Handle<Mesh>>,
-    gas: Handle<sulfur::VaporMaterial>,
+    puff: Handle<Mesh>,
+}
+
+/// Клуб облака: место в облаке радиусом 1, размер, свой сдвиг по времени.
+#[derive(Component)]
+struct Puff {
+    home: Vec3,
+    size: f32,
+    phase: f32,
+}
+
+/// Клубов в облаке.
+const PUFFS: usize = 34;
+
+/// Клубящийся газ (`sulfur_cloud.wesl`): рваные края, светлый верх, тёмный низ.
+#[derive(Asset, AsBindGroup, TypePath, Clone, Debug)]
+pub struct CloudMaterial {
+    /// x — сколько газа осталось (0..1), y — свой сдвиг узора.
+    #[uniform(0)]
+    look: Vec4,
+}
+
+impl Material for CloudMaterial {
+    fn fragment_shader() -> ShaderRef {
+        "shaders/sulfur_cloud.wesl".into()
+    }
+    /// Газ полупрозрачный: клубы просвечивают друг сквозь друга.
+    fn alpha_mode(&self) -> AlphaMode {
+        AlphaMode::Blend
+    }
+    fn enable_prepass() -> bool {
+        false
+    }
+    fn enable_shadows() -> bool {
+        false
+    }
+}
+
+/// Место и размер клуба: внизу широкие, к верху меньше; спиралью, без одинаковых рядов.
+fn puff(k: usize) -> Puff {
+    let t = (k as f32 + 0.5) / PUFFS as f32;
+    let a = k as f32 * 2.4;
+    let r = (1.0 - t * t).sqrt() * (0.22 + 0.56 * ((k * 5 % 7) as f32 / 6.0));
+    Puff { home: Vec3::new(a.cos() * r, -0.60 + 1.15 * t * t, a.sin() * r), size: 0.48 - 0.20 * t + 0.10 * ((k * 3 % 5) as f32 / 4.0), phase: k as f32 * 1.7 }
+}
+
+/// Клубы ворочаются: каждый ходит по своему кругу, дышит, а под конец всплывает.
+fn billow(p: &Puff, t: f32, fade: f32) -> Transform {
+    let w = t * 0.55 + p.phase;
+    let off = Vec3::new(w.sin(), 0.6 * (w * 0.8 + 1.0).sin(), (w * 1.1).cos()) * 0.09 + Vec3::Y * (1.0 - fade) * 0.5;
+    let turn = Quat::from_rotation_y(t * 0.16) * p.home;
+    let s = p.size * (1.0 + 0.10 * (t * 1.3 + p.phase * 2.0).sin());
+    Transform::from_translation(turn + off).with_scale(Vec3::new(s, s * 0.86, s)).with_rotation(Quat::from_rotation_y(p.phase + t * 0.2))
 }
 
 pub struct BucketPlugin;
@@ -68,24 +125,18 @@ pub struct BucketPlugin;
 impl Plugin for BucketPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Outbox>()
+            .add_plugins(MaterialPlugin::<CloudMaterial>::default())
             .add_message::<PutCloud>()
             .add_systems(Startup, setup)
             .add_systems(Update, (aim.in_set(Aiming), (click.run_if(crate::menu::playing), command, clouds).chain().after(Aiming)));
     }
 }
 
-fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut vapor: ResMut<Assets<sulfur::VaporMaterial>>) {
+fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>) {
     commands.spawn((Spot, Transform::default(), Visibility::Hidden));
-    let shells = (0..sulfur::SHELLS)
-        .map(|k| {
-            let mut m = Sphere::new(0.45 + 0.55 * k as f32 / (sulfur::SHELLS - 1) as f32).mesh().uv(20, 12);
-            // Как у серного озера в шейдере: x — доля радиуса, y — номер оболочки.
-            let n = m.count_vertices();
-            m.insert_attribute(Mesh::ATTRIBUTE_UV_0, vec![[-1.3f32, k as f32 * 2.0 + 0.5]; n]);
-            meshes.add(m)
-        })
-        .collect();
-    commands.insert_resource(CloudAssets { shells, gas: vapor.add(sulfur::VaporMaterial::gas()) });
+    let mut g = Geo::default();
+    g.blob(Vec3::ZERO, Vec3::ONE, [1.0; 3], 0.07, 3);
+    commands.insert_resource(CloudAssets { puff: meshes.add(g.build()) });
 }
 
 /// Что зачерпнёт пустое ведро под взглядом.
@@ -256,27 +307,38 @@ fn command(mut cmds: MessageReader<crate::chat::ChatCommand>, cam: Query<&Global
 }
 
 /// Новые облака, их размер и конец; хомячки рядом прячутся.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn clouds(
     mut commands: Commands,
     time: Res<Time>,
     assets: Res<CloudAssets>,
     (net, screen): (Res<crate::net::Net>, Res<crate::menu::Screen>),
     mut new: MessageReader<PutCloud>,
-    mut q: Query<(Entity, &mut Cloud, &mut Transform)>,
-    mut hams: Query<(&mut crate::critters::hamster::Hamster, &Transform), Without<Cloud>>,
+    mut q: Query<(Entity, &mut Cloud, &mut Transform, &MeshMaterial3d<CloudMaterial>)>,
+    mut puffs: Query<(&Puff, &ChildOf, &mut Transform), Without<Cloud>>,
+    mut mats: ResMut<Assets<CloudMaterial>>,
+    mut hams: Query<(&mut crate::critters::hamster::Hamster, &Transform), (Without<Cloud>, Without<Puff>)>,
 ) {
     for PutCloud(at) in new.read() {
         play_at(SfxId::Gust, *at);
+        // Свой материал у каждого облака: оно тает само по себе.
+        let mat = mats.add(CloudMaterial { look: Vec4::new(1.0, at.x * 3.7 + at.z * 1.9, 0.0, 0.0) });
         commands
-            .spawn((Cloud { t: 0.0 }, Transform::from_translation(*at).with_scale(Vec3::splat(0.01)), Visibility::default()))
+            .spawn((Cloud { t: 0.0 }, MeshMaterial3d(mat.clone()), Transform::from_translation(*at).with_scale(Vec3::splat(0.01)), Visibility::default()))
             .with_children(|c| {
-                for m in &assets.shells {
-                    c.spawn((Mesh3d(m.clone()), MeshMaterial3d(assets.gas.clone()), NotShadowCaster, NotShadowReceiver));
+                for p in (0..PUFFS).map(puff) {
+                    let tf = billow(&p, 0.0, 1.0);
+                    c.spawn((p, Mesh3d(assets.puff.clone()), MeshMaterial3d(mat.clone()), tf, NotShadowCaster, NotShadowReceiver));
                 }
-                c.spawn((PointLight { color: Color::srgb(0.70, 1.0, 0.30), intensity: 40_000.0, range: 6.0, shadow_maps_enabled: false, ..default() }, Transform::default()));
+                c.spawn((PointLight { color: Color::srgb(0.80, 1.0, 0.35), intensity: 26_000.0, range: 6.0, shadow_maps_enabled: false, ..default() }, Transform::default()));
             });
     }
-    for (e, mut c, mut tf) in &mut q {
+    for (p, parent, mut tf) in &mut puffs {
+        if let Ok((_, c, ..)) = q.get(parent.parent()) {
+            *tf = billow(p, c.t, c.fade());
+        }
+    }
+    for (e, mut c, mut tf, mat) in &mut q {
         c.t += time.delta_secs();
         let left = matches!(*screen, crate::menu::Screen::Main | crate::menu::Screen::Worlds | crate::menu::Screen::Create);
         if left || c.t >= CLOUD_SECS {
@@ -285,6 +347,12 @@ fn clouds(
         }
         let r = c.radius();
         tf.scale = Vec3::new(r, r * 0.8, r).max(Vec3::splat(0.01));
+        let fade = c.fade();
+        if mats.get(&mat.0).is_some_and(|m| m.look.x != fade)
+            && let Some(mut m) = mats.get_mut(&mat.0)
+        {
+            m.look.x = fade;
+        }
         if !net.is_guest() {
             for (mut h, at) in &mut hams {
                 if at.translation.distance(tf.translation) < r + 0.8 {
@@ -387,6 +455,16 @@ pub fn mesh(item: Item, parts: [u8; 3]) -> Option<Mesh> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Клубы не вылетают далеко за облако, которое жжёт, и заполняют его середину.
+    #[test]
+    fn puffs_fill_the_cloud() {
+        for t in [0.0, 3.0, 9.0] {
+            let list: Vec<Transform> = (0..PUFFS).map(|k| billow(&puff(k), t, 1.0)).collect();
+            assert!(list.iter().all(|p| p.translation.length() + p.scale.x < 1.6));
+            assert!(list.iter().any(|p| p.translation.length() < p.scale.x));
+        }
+    }
 
     #[test]
     fn cloud_grows_holds_and_fades() {

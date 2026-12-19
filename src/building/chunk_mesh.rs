@@ -55,8 +55,8 @@ fn build(g: &Grid, key: IVec3, ground: impl Fn(Vec3) -> bool) -> HashMap<Key, Qu
                 glass::build(q, base, *p);
                 continue;
             }
-            if p.block.form() == blocks::Form::Roof {
-                super::furniture::roof(q, base, *p);
+            if p.block.sloped() {
+                super::slopes::build(q, base, *p);
                 continue;
             }
             let see = p.block == Block::Glass;
@@ -76,6 +76,25 @@ fn build(g: &Grid, key: IVec3, ground: impl Fn(Vec3) -> bool) -> HashMap<Key, Qu
                 continue;
             }
             skirt(q, g, *cell, base, p.mask, &ground);
+        }
+    }
+    // Свободные блоки — все свои грани, соседей не прячут.
+    for f in g.free_in(key) {
+        let (p, base) = (f.part, f.corner() - origin.as_vec3());
+        let q = out.entry(p.block.material(p.orient)).or_default();
+        if p.block.sloped() {
+            super::slopes::build(q, base, p);
+            continue;
+        }
+        let start = q.uv.len();
+        for face in shapes::faces(p.mask, p.mask, true, |_| 0) {
+            q.quad(base + face.at, face.u, face.v, face.n.as_vec3());
+        }
+        // Стекло — с рамой по всем краям (window.wesl, режим 3).
+        if p.block == Block::Glass && p.mask == shapes::FULL {
+            for uv in &mut q.uv[start..] {
+                uv[0] += 20.0;
+            }
         }
     }
     out

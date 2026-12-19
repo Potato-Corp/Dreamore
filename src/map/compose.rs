@@ -102,6 +102,57 @@ pub fn compose_view(map: &MapData, v: &View, out: &mut Vec<u8>) {
     }
 }
 
+/// Как `compose_view`, но цвет между центрами соседних столбцов смешивается (миникарта, правка 2026-12-18:
+/// «менее пиксельная»). Рядом с неоткрытым краем — без смешивания, чтобы край оставался чётким.
+pub fn compose_smooth(map: &MapData, v: &View, out: &mut Vec<u8>) {
+    out.resize((v.size.x * v.size.y * 4) as usize, 0);
+    let mut cached: Option<(IVec2, Option<&MapChunk>)> = None;
+    let mut at = |col: IVec2| -> Option<[u8; 4]> {
+        let (c, i) = split(col);
+        let chunk = match cached {
+            Some((k, m)) if k == c => m,
+            _ => {
+                let m = map.chunk(v.layer, c);
+                cached = Some((c, m));
+                m
+            }
+        };
+        chunk.map(|m| m.colors[i]).filter(|q| q[3] != 0)
+    };
+    let origin = screen_to_world(v, Vec2::splat(0.5));
+    let dx = screen_to_world(v, Vec2::new(1.5, 0.5)) - origin;
+    let dy = screen_to_world(v, Vec2::new(0.5, 1.5)) - origin;
+    let mut px = out.as_chunks_mut::<4>().0.iter_mut();
+    for y in 0..v.size.y {
+        for x in 0..v.size.x {
+            let Some(p) = px.next() else {
+                return;
+            };
+            if v.round && !in_round(x, y, v.size) {
+                *p = [0; 4];
+                continue;
+            }
+            let q = origin + dx * x as f32 + dy * y as f32 - Vec2::splat(0.5);
+            let base = q.floor();
+            let f = q - base;
+            let b = base.as_ivec2();
+            let corners = [at(b), at(b + IVec2::X), at(b + IVec2::Y), at(b + IVec2::ONE)];
+            *p = match corners {
+                [Some(a), Some(bx), Some(by), Some(bxy)] => {
+                    let mut c = [0u8; 4];
+                    for k in 0..4 {
+                        let top = a[k] as f32 + (bx[k] as f32 - a[k] as f32) * f.x;
+                        let bottom = by[k] as f32 + (bxy[k] as f32 - by[k] as f32) * f.x;
+                        c[k] = (top + (bottom - top) * f.y).round() as u8;
+                    }
+                    c
+                }
+                _ => at(column(q + Vec2::splat(0.5))).unwrap_or(v.void),
+            };
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::data::tests::{Fake, open};

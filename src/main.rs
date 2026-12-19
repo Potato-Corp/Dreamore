@@ -75,6 +75,7 @@ mod style;
 mod survival;
 mod term_fx;
 mod ui_flicker;
+mod ui_idle;
 mod ui_fade;
 mod ui_fx;
 mod ui_skin;
@@ -213,7 +214,7 @@ fn main() {
         .add_plugins((drops::DropsPlugin, item_physics::ItemPhysicsPlugin, fishing::FishingPlugin, save::SavePlugin, menu::MenuPlugin))
         .add_plugins((music::MusicPlugin, sound::SoundPlugin, subtitles::SubtitlesPlugin, damage_fx::DamageFxPlugin, motes::MotesPlugin))
         .add_plugins((survival::SurvivalPlugin, death_system::DeathPlugin))
-        .add_plugins((camp::CampPlugin, picture::PicturePlugin))
+        .add_plugins((camp::CampPlugin, picture::PicturePlugin, ui_idle::UiIdlePlugin))
         .add_plugins((viewmodel::ViewmodelAnimPlugin, icon_atlas::IconAtlasPlugin, ui_skin::UiSkinPlugin, hud::HudPlugin, effects::EffectsPlugin, anvil::AnvilPlugin, books::BooksPlugin, records::RecordsPlugin))
         .add_plugins((pixel_material::PixelMaterialPlugin, crystal::CrystalPlugin))
         .add_plugins((rules::RulesPlugin, pick::PickPlugin, qol::QolPlugin))

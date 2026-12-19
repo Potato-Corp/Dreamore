@@ -63,6 +63,14 @@ pub enum Pattern {
     Stripped,
     /// Солома крыши: ряды по четыре на клетку с тенью снизу, стебли.
     Thatch,
+    /// Черепица: чешуйки рядами со сдвигом (тень, тёмная, основа, светлый край).
+    Shingle,
+    /// Полированный минерал: одна огранённая площадка на клетку; блик бежит, когда двигаешься.
+    Gem,
+    /// Плитка из того же минерала: четыре маленьких камня на клетку.
+    GemTile,
+    /// Меторий: тёмная порода с трещинами и редкими светлыми искрами (4 тона).
+    Meteor,
 }
 
 /// Ось волокон дерева.
@@ -251,10 +259,14 @@ impl PixelMaterials {
             Pattern::Planks => 9.0,
             Pattern::Stripped => 10.0,
             Pattern::Thatch => 11.0,
+            Pattern::Shingle => 12.0,
+            Pattern::Gem => 13.0,
+            Pattern::GemTile => 14.0,
+            Pattern::Meteor => 15.0,
         };
         // У руды на месте оси — вариант узора.
         let axis = match (def.pattern, axis) {
-            (Pattern::Ore, _) => def.variant as f32,
+            (Pattern::Ore | Pattern::Gem, _) => def.variant as f32,
             (_, Axis::X) => 0.0,
             (_, Axis::Y) => 1.0,
             (_, Axis::Z) => 2.0,

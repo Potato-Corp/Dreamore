@@ -1500,6 +1500,9 @@ fn star_mesh() -> Mesh {
 
 /// Цикл искры: вспышка (рост и спад), мерцание, подъём на 6 см, потом пауза.
 /// Лицом к камере в мировых осях, хотя искра — дочерняя повёрнутого узла.
+/// Дальше этого искр на кристаллах нет, м.
+const TWINKLE_FAR: f32 = 40.0;
+
 fn twinkles(
     time: Res<Time>,
     camera: Query<&GlobalTransform, With<PlayerCamera>>,
@@ -1518,6 +1521,14 @@ fn twinkles(
         let Ok(pg) = parents.get(parent.parent()) else {
             continue;
         };
+        // Искры шахты с поверхности не видны, а далёкие — меньше пикселя: гаснут и не двигаются.
+        let at = pg.translation();
+        if at.distance_squared(cam.translation()) > TWINKLE_FAR * TWINKLE_FAR || (at.y < mine::MINE_TOP) != (cam.translation().y < mine::MINE_TOP) {
+            if tf.scale != Vec3::ZERO {
+                tf.scale = Vec3::ZERO;
+            }
+            continue;
+        }
         let (pscale, prot, _) = pg.to_scale_rotation_translation();
         let life = 0.9;
         let t = (now + s.phase).rem_euclid(s.period);
@@ -1551,7 +1562,14 @@ fn miner_lamp(
     let u = dark_blend(tf.translation());
     match lamp.single_mut() {
         // Глубже фонарь слабее.
-        Ok(mut l) => l.intensity = 60_000.0 * u * (1.0 - 0.2 * depth(tf.translation().y)),
+        Ok(mut l) => {
+            l.intensity = 60_000.0 * u * (1.0 - 0.2 * depth(tf.translation().y));
+            // На поверхности фонарь не горит, а его тени всё равно стоили шести проходов по миру за кадр.
+            let shadows = u > 0.0;
+            if l.shadow_maps_enabled != shadows {
+                l.shadow_maps_enabled = shadows;
+            }
+        }
         Err(_) => {
             commands.entity(cam).with_children(|c| {
                 c.spawn((

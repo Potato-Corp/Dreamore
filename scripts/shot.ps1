@@ -8,7 +8,8 @@ param(
     [string]$Pose = "0,20,0,0,-15",
     [string]$Splash = "",
     [string]$Chat = "",
-    [string]$Frame = "300"
+    [string]$Frame = "300",
+    [switch]$Release
 )
 $root = Split-Path -Parent $PSScriptRoot
 $shots = Join-Path $root "shots"
@@ -22,6 +23,6 @@ if ($Splash) { $env:DREAMORE_SPLASH = $Splash } else { Remove-Item Env:DREAMORE_
 if ($Chat) { $env:DREAMORE_CHAT = $Chat } else { Remove-Item Env:DREAMORE_CHAT -ErrorAction SilentlyContinue }
 Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue
 $log = Join-Path $env:TEMP "dreamore_shot_$Name.txt"
-. "$PSScriptRoot\quiet.ps1"; $q = Start-Quiet (Join-Path $root "target\debug\dreamore.exe") $log; $q | Where-Object { $_ -is [string] }
+. "$PSScriptRoot\quiet.ps1"; $q = Start-Quiet (Join-Path $root ("target\" + $(if ($Release) { "release" } else { "debug" }) + "\dreamore.exe")) $log; $q | Where-Object { $_ -is [string] }
 Get-Content $log | Select-String -Pattern "ERROR|panic|SHOT FPS|GPU |SLOW" | Select-Object -First 20 | ForEach-Object { $_.Line.Substring(0, [Math]::Min(600, $_.Line.Length)) }
 if (Test-Path $env:DREAMORE_SHOT) { "saved $env:DREAMORE_SHOT" } else { "NO SHOT" }

@@ -884,6 +884,8 @@ pub struct Settings {
     pub light: crate::light_fx::Quality,
     /// Предел кадров в секунду (`frame_cap`), 0 — без предела.
     pub fps_limit: u32,
+    /// FPS Reducer (`frame_cap`): меньше кадров, когда игрок отошёл или свернул окно.
+    pub fps_reducer: bool,
 }
 
 impl Default for Settings {
@@ -916,6 +918,7 @@ impl Default for Settings {
             ui_motion: true,
             light: crate::light_fx::Quality::High,
             fps_limit: 0,
+            fps_reducer: false,
         }
     }
 }
@@ -970,6 +973,7 @@ impl Settings {
                     // До 0.9.6 начальное значение бралось из «Эффектов анимации» Windows и записывалось как
                     // выбор игрока. Выключено при выключенных эффектах — это не выбор, а то самое значение.
                     "ui_motion" => s.ui_motion = v != "0" || !effects,
+                    "fps_reducer" => s.fps_reducer = v == "1",
                     "fps_limit" => s.fps_limit = crate::frame_cap::nearest(v.parse().unwrap_or(0u32)),
                     "light" => s.light = crate::light_fx::Quality::from_word(v).unwrap_or(s.light),
                     "lang" => s.lang = crate::lang::Lang::from_word(v).unwrap_or(s.lang),
@@ -988,7 +992,7 @@ impl Settings {
 
     fn to_text(self) -> String {
         format!(
-            "sensitivity {}\nautosave {}\npixel {}\narm {}\ndeath_esc {}\nminimap {}\nminimap_round {}\nminimap_rotate {}\nminimap_zoom {}\nminimap_scale {}\nauto_replace {}\nkey_swap {}\nkey_offuse {}\ncamera_shake {}\nwindow {}\ndiscord {}\nsound {}\nmaster {}\nmusic {}\nvsync {}\ninvert_y {}\nsubtitles {}\nprompt_screen {}\nlang {}\nlive_ui {}\nlight {}\nfps_limit {}\n",
+            "sensitivity {}\nautosave {}\npixel {}\narm {}\ndeath_esc {}\nminimap {}\nminimap_round {}\nminimap_rotate {}\nminimap_zoom {}\nminimap_scale {}\nauto_replace {}\nkey_swap {}\nkey_offuse {}\ncamera_shake {}\nwindow {}\ndiscord {}\nsound {}\nmaster {}\nmusic {}\nvsync {}\ninvert_y {}\nsubtitles {}\nprompt_screen {}\nlang {}\nlive_ui {}\nlight {}\nfps_limit {}\nfps_reducer {}\n",
             self.sensitivity,
             u8::from(self.autosave),
             self.pixel,
@@ -1015,7 +1019,8 @@ impl Settings {
             self.lang.word(),
             u8::from(self.ui_motion),
             self.light.word(),
-            self.fps_limit
+            self.fps_limit,
+            u8::from(self.fps_reducer)
         )
     }
 }

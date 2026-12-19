@@ -153,10 +153,10 @@ fn store_text(name: &str, text: &str) {
     let _ = if text.is_empty() { std::fs::remove_file(path) } else { std::fs::write(path, text) };
 }
 
-/// Мир, который ждёт второго нажатия (корзина стала галочкой; двойной клик тоже удаляет); удалённый
-/// мир, чья строка ещё рассыпается.
+/// Мир, который ждёт второго нажатия (корзина стала галочкой; двойной клик тоже удаляет); удалённые
+/// миры, чьи строки ещё рассыпаются (их может быть несколько сразу).
 #[derive(Resource, Default)]
-struct Confirm(Option<String>, Option<Gone>);
+struct Confirm(Option<String>, Vec<Gone>);
 
 #[derive(Resource)]
 struct MenuAssets {
@@ -199,6 +199,7 @@ pub enum Act {
     /// Размер пикселя −/+.
     Pixel(i32),
     Vsync,
+    FpsReducer,
     FpsLimit(i32),
     InvertY,
     /// Субтитры звуков.
@@ -283,7 +284,7 @@ impl Plugin for MenuPlugin {
             .add_systems(Startup, setup)
             .add_systems(
                 Update,
-                (focus_pause, rebind_key, esc_key, pause_closes_windows, typing, clicks, lan_search, swallow_resume_click, vanish::vanish, rebuild, (note::note, flash, progress::run_intro, progress::hover_cells).chain(), fit_panel, settings_wheel, menu_camera, free_cursor, apply_pixel).chain(),
+                (focus_pause, rebind_key, esc_key, pause_closes_windows, typing, clicks, lan_search, swallow_resume_click, (vanish::vanish, vanish::bins).chain(), rebuild, (note::note, flash, progress::run_intro, progress::hover_cells).chain(), fit_panel, settings_wheel, menu_camera, free_cursor, apply_pixel).chain(),
             )
             .add_systems(PreUpdate, swallow_resume_click.after(bevy::input::InputSystems));
     }
@@ -549,7 +550,9 @@ fn fire(
                 match &confirm.0 {
                     Some(old) if old == id => {
                         cmd.0 = Some(Command::Delete(id.clone()));
-                        confirm.1 = settings.ui_motion.then(|| Gone::new(id.clone()));
+                        if settings.ui_motion {
+                            confirm.1.push(Gone::new(id.clone()));
+                        }
                         confirm.0 = None;
                     }
                     _ => {
@@ -609,6 +612,11 @@ fn fire(
                 if let Ok(mut w) = window.single_mut() {
                     w.present_mode = if settings.vsync { bevy::window::PresentMode::AutoVsync } else { bevy::window::PresentMode::AutoNoVsync };
                 }
+                settings.store();
+                dirty.0 = true;
+            }
+            Act::FpsReducer => {
+                settings.fps_reducer = !settings.fps_reducer;
                 settings.store();
                 dirty.0 = true;
             }
@@ -1160,7 +1168,7 @@ fn rebuild(
         return;
     };
     // Удалённый мир ещё рассыпается: окно перестроится, когда место под ним схлопнется.
-    if confirm.1.is_some() && *screen == Screen::Worlds && *last == Some(Screen::Worlds) {
+    if !confirm.1.is_empty() && *screen == Screen::Worlds && *last == Some(Screen::Worlds) {
         return;
     }
     // Сетевые окна перестраиваются, когда меняется сеть.
@@ -1598,7 +1606,7 @@ fn main_screen(commands: &mut Commands, assets: &MenuAssets, net: &crate::net::S
             ));
             // Версия в углу.
             root.spawn((
-                Text::new(concat!("Dreamore v", env!("CARGO_PKG_VERSION"))),
+                Text::new(concat!("Dreamore v", "0.9.6.2-beta.1")),
                 tfont(f, 16.0),
                 TextColor(Color::srgba(1.0, 1.0, 1.0, 0.75)),
                 shadow(),
@@ -1657,7 +1665,7 @@ fn worlds_screen(commands: &mut Commands, f: &Fonts, confirm: Option<&str>, rena
             ))
             .with_children(|row| {
                 row.spawn(Node { flex_direction: FlexDirection::Column, ..default() }).with_children(|c| {
-                    text(c, f, "Мир патча", 22.0, Color::WHITE);
+                    text(c, f, "Test World", 22.0, Color::WHITE);
                     text(c, f, "Всё, что исправил Prerelease Patch · куски мира с ключом 1", 14.0, Color::srgb(0.8, 0.9, 1.0));
                 });
                 row.spawn(Node { column_gap: Val::Px(10.0), ..default() }).with_children(|b| {
@@ -2093,6 +2101,8 @@ fn settings_screen(commands: &mut Commands, f: &Fonts, s: &Settings, scroll: f32
                             note(l, "Убирает разрывы картинки. Выключи, если игра кажется медленной на отклик.");
                             plus_minus(l, if s.fps_limit == 0 { "Предел FPS: нет".to_string() } else { format!("Предел FPS: {}", s.fps_limit) }, Act::FpsLimit(-1), Act::FpsLimit(1));
                             note(l, "При включённой синхронизации кадров всё равно не больше, чем показывает монитор.");
+                            toggle(l, "FPS Reducer", s.fps_reducer, Act::FpsReducer);
+                            note(l, "Свернул окно или минуту ничего не трогаешь — игра рисует 15 кадров. Вернулся — сразу полная скорость.");
                             toggle(l, "Живой интерфейс", s.ui_motion, Act::Motion);
                             note(l, "Кнопки наклоняются за мышью, градиенты движутся. Выключи, если движение мешает.");
                             plus_minus(l, format!("Тряска камеры: {} %", s.camera_shake), Act::Shake(-1), Act::Shake(1));
@@ -2582,7 +2592,7 @@ mod sheet {
         show(&mut app, |c, a| worlds_screen(c, &a.fonts, None, None, 0.0));
         run(&mut app, "x", 0.6, &[]);
         let id = app.world_mut().query::<&WorldRow>().iter(app.world()).next().expect("нужен мир в DREAMORE_DATA").0.clone();
-        app.world_mut().resource_mut::<Confirm>().1 = Some(Gone::new(id));
+        app.world_mut().resource_mut::<Confirm>().1.push(Gone::new(id));
         run(&mut app, "vanish", 2.0, &[0, 200, 400, 600, 800, 1000]);
         app.init_resource::<MenuMsg>().add_systems(Update, (note::note, flash));
         *app.world_mut().resource_mut::<Screen>() = Screen::Pause;
@@ -2592,7 +2602,59 @@ mod sheet {
         run(&mut app, "note", 3.4, &[150, 380, 520, 1200, 2280, 2600]);
         show(&mut app, |c, a| create_screen(c, a, &Form { world: NewWorld { water: 1, start: 1, rules: crate::rules::Rules { mode: crate::rules::Mode::Hardcore, ..default() }, ..default() }, flash: Some(std::time::Instant::now()), ..default() }));
         run(&mut app, "flash", 1.0, &[0, 150, 300, 700]);
-        assert!(app.world().resource::<Confirm>().1.is_none() && app.world().resource::<MenuDirty>().0, "после анимации окно перестраивается");
+        assert!(app.world().resource::<Confirm>().1.is_empty() && app.world().resource::<MenuDirty>().0, "после анимации окно перестраивается");
+    }
+
+    /// Два мира удалены друг за другом, второй — пока рассыпается первый: `shots/motion_two_<мс>.png`.
+    /// Нужны хотя бы два мира в `DREAMORE_DATA` (только копия!).
+    #[test]
+    #[ignore]
+    fn menu_two_deletes() {
+        let (mut app, target) = sheet_app();
+        app.init_resource::<Confirm>().init_resource::<MenuDirty>().add_systems(Update, (vanish::vanish, vanish::bins).chain());
+        app.world_mut().resource_mut::<Mouse>().0 = Vec2::new(5.0, 5.0);
+        *app.world_mut().resource_mut::<Screen>() = Screen::Worlds;
+        app.world_mut().resource_scope(|world, a: Mut<MenuAssets>| {
+            worlds_screen(&mut world.commands(), &a.fonts, None, None, 0.0);
+            world.flush();
+        });
+        for _ in 0..40 {
+            app.update();
+            std::thread::sleep(std::time::Duration::from_millis(8));
+        }
+        let ids: Vec<String> = app.world_mut().query::<&WorldRow>().iter(app.world()).map(|r| r.0.clone()).collect();
+        assert!(ids.len() >= 2, "нужны два мира");
+        app.world_mut().resource_mut::<Confirm>().1.push(Gone::new(ids[0].clone()));
+        let start = std::time::Instant::now();
+        let mut shots = [100u32, 500, 900, 1300, 1700, 2300].iter().peekable();
+        let (mut asked, mut second, mut worst) = (false, false, 0.0f32);
+        while start.elapsed().as_secs_f32() < 3.2 {
+            let ms = start.elapsed().as_millis() as u32;
+            if !asked && ms > 400 {
+                asked = true;
+                app.world_mut().resource_mut::<Confirm>().0 = Some(ids[1].clone());
+            }
+            if !second && ms > 700 {
+                second = true;
+                let mut c = app.world_mut().resource_mut::<Confirm>();
+                c.0 = None;
+                c.1.push(Gone::new(ids[1].clone()));
+            }
+            if shots.peek().is_some_and(|s| ms >= **s) {
+                let at = shots.next().unwrap();
+                app.world_mut().spawn(Screenshot::image(target.clone())).observe(save_to_disk(format!("shots/motion_two_{at:04}.png")));
+            }
+            let t = std::time::Instant::now();
+            app.update();
+            let took = t.elapsed().as_secs_f32() * 1000.0;
+            if took > 25.0 {
+                println!("{ms} мс: кадр {took:.0} мс");
+            }
+            worst = worst.max(took);
+            std::thread::sleep(std::time::Duration::from_millis(8));
+        }
+        println!("самый долгий кадр {worst:.0} мс");
+        assert!(app.world().resource::<Confirm>().1.is_empty() && app.world().resource::<MenuDirty>().0);
     }
 
     #[test]

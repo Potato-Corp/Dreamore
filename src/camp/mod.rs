@@ -779,6 +779,11 @@ fn lift_cmd(
     }
 }
 
+/// Смотрит ли камера на стог вблизи.
+pub fn hay_hit(cam: &GlobalTransform, tf: &Transform) -> bool {
+    ray_hit(cam, tf.translation + Vec3::Y * tf.scale.y, 1.3 * tf.scale.x).is_some()
+}
+
 /// Коса по стогу: пшеница в инвентарь, соломенная труха, стог проседает; последний удар — стога нет.
 #[allow(clippy::too_many_arguments)]
 fn mow_hay(
@@ -790,7 +795,7 @@ fn mow_hay(
     mut obstacles: ResMut<Obstacles>,
     mut gain: MessageWriter<crate::inventory::Gain>,
     mut debris: ResMut<crate::mining::debris::DebrisAssets>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
+    (mut materials, rules): (ResMut<Assets<StandardMaterial>>, Res<crate::rules::Rules>),
 ) {
     let Ok(cam) = camera.single() else {
         strikes.clear();
@@ -811,7 +816,7 @@ fn mow_hay(
         let Ok((_, mut h, mut tf)) = stacks.get_mut(e) else {
             continue;
         };
-        h.hp = h.hp.saturating_sub(1);
+        h.hp = if rules.creative() { 0 } else { h.hp.saturating_sub(1) };
         crate::sound::play_at(crate::sound::SfxId::HayBreak, c);
         gain.write(crate::inventory::Gain { item: Item::Wheat, count: 1, at: c, wear: 0, mods: None });
         let straw = vec![[0.92, 0.78, 0.40], [0.78, 0.60, 0.28]];

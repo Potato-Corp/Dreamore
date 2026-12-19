@@ -2,6 +2,7 @@
 //! `shape` — рецепт с рисунком (где угодно в сетке, можно зеркально), пустой — без порядка.
 
 use super::blocks::Block;
+use crate::camp::ore::Mineral;
 use crate::inventory::{Inventory, Item, Stack};
 use crate::nature::flowers::Species as Bloom;
 
@@ -39,6 +40,17 @@ const TABLE: &[&str] = &["000", "0 0", "0 0"];
 const POUF: &[&str] = &["00", "11"];
 const TUMBA: &[&str] = &["000", " 0 "];
 const ANY: &[&str] = &[];
+/// Углы крыши (внешний — как лесенка, внутренний — вверх ногами) и конёк.
+const HIP: &[&str] = &["0 ", "00"];
+const VALLEY: &[&str] = &["00", "0 "];
+const ARCH: &[&str] = &["000", "0 0"];
+const COLUMN: &[&str] = &["0", "0", "0"];
+const BRIDGE: &[&str] = &["0 0", "000"];
+const PEDESTAL: &[&str] = &["000", " 0 ", "000"];
+const FRAME: &[&str] = &["000", "010", "000"];
+const ON_TOP: &[&str] = &["0", "1"];
+/// Из одного минерала и каменного блока.
+pub const GEM_YIELD: u32 = 4;
 pub const STAIRS_YIELD: u32 = 4;
 pub const SLAB_YIELD: u32 = 6;
 pub const PILLAR_YIELD: u32 = 8;
@@ -71,6 +83,18 @@ const BLACK_ROCK: &[Ing] = &[one(Item::Blackstone)];
 const BLACK: &[Ing] = &[one(Item::Block(Block::Blackstone))];
 const BLACK_BRICKS: &[Ing] = &[one(Item::Block(Block::BlackBricks))];
 
+const ROOF: &[Ing] = &[one(Item::Block(Block::Roof))];
+const TILES: &[Ing] = &[one(Item::Block(Block::TileRoof))];
+const CLAY: &[Ing] = &[one(Item::Brick)];
+const FRAMED: &[Ing] = &[one(Item::Wood), one(Item::Fiber)];
+const STATUE: &[Ing] = &[one(Item::Noob), one(Item::Block(Block::StoneSlab))];
+
+/// Минерал и каменный блок.
+macro_rules! gem {
+    ($m:ident) => {
+        &[one(Item::Ore(Mineral::$m)), one(Item::Block(Block::Stone))]
+    };
+}
 const HAY: &[Ing] = &[one(Item::Wheat)];
 const POUF_NEEDS: &[Ing] = &[one(Item::Wheat), one(Item::Block(Block::Planks))];
 
@@ -180,6 +204,41 @@ pub const RECIPES: &[Recipe] = &[
     lock(Block::TumbaBrown, 1, ANY, dye!(Block::Tumba, Item::BrownDye)),
     lock(Block::Pouf, 1, ANY, dye!(Block::PoufBrown, Item::Dye(Bloom::Daisy))),
     lock(Block::Tumba, 1, ANY, dye!(Block::TumbaBrown, Item::Dye(Bloom::Daisy))),
+    // Update 6.2, этап 3: крыши, арки, колонны, мосты, декор, блоки из минералов.
+    lock(Block::TileRoof, ROOF_YIELD, SLAB, CLAY),
+    lock(Block::TileOuter, 3, HIP, TILES),
+    lock(Block::TileInner, 3, VALLEY, TILES),
+    lock(Block::TileRidge, 3, SLAB, TILES),
+    lock(Block::ThatchOuter, 3, HIP, ROOF),
+    lock(Block::ThatchInner, 3, VALLEY, ROOF),
+    lock(Block::ThatchRidge, 3, SLAB, ROOF),
+    lock(Block::StoneArch, 5, ARCH, STONE),
+    lock(Block::BrickArch, 5, ARCH, BRICKS),
+    lock(Block::BlackArch, 5, ARCH, BLACK),
+    lock(Block::StoneColumn, 6, COLUMN, STONE),
+    lock(Block::BlackColumn, 6, COLUMN, BLACK),
+    lock(Block::MapleColumn, 6, COLUMN, MAPLE),
+    lock(Block::Bridge, 5, BRIDGE, PLANKS),
+    lock(Block::StoneBridge, 5, BRIDGE, STONE),
+    lock(Block::Pedestal, 2, PEDESTAL, STONE),
+    lock(Block::Frame, 2, FRAME, FRAMED),
+    lock(Block::NoobStatue, 1, ON_TOP, STATUE),
+    lock(Block::RubyBlock, GEM_YIELD, ANY, gem!(Ruby)),
+    lock(Block::RubyTile, SLAB_YIELD, SLAB, &[one(Item::Block(Block::RubyBlock))]),
+    lock(Block::EmeraldBlock, GEM_YIELD, ANY, gem!(Emerald)),
+    lock(Block::EmeraldTile, SLAB_YIELD, SLAB, &[one(Item::Block(Block::EmeraldBlock))]),
+    lock(Block::TanzaniteBlock, GEM_YIELD, ANY, gem!(Tanzanite)),
+    lock(Block::TanzaniteTile, SLAB_YIELD, SLAB, &[one(Item::Block(Block::TanzaniteBlock))]),
+    lock(Block::BenitoiteBlock, GEM_YIELD, ANY, gem!(Benitoite)),
+    lock(Block::BenitoiteTile, SLAB_YIELD, SLAB, &[one(Item::Block(Block::BenitoiteBlock))]),
+    lock(Block::PainiteBlock, GEM_YIELD, ANY, gem!(Painite)),
+    lock(Block::PainiteTile, SLAB_YIELD, SLAB, &[one(Item::Block(Block::PainiteBlock))]),
+    lock(Block::LapisBlock, GEM_YIELD, ANY, gem!(Lapis)),
+    lock(Block::LapisTile, SLAB_YIELD, SLAB, &[one(Item::Block(Block::LapisBlock))]),
+    lock(Block::AmethystBlock, GEM_YIELD, ANY, gem!(Amethyst)),
+    lock(Block::AmethystTile, SLAB_YIELD, SLAB, &[one(Item::Block(Block::AmethystBlock))]),
+    lock(Block::AmberBlock, GEM_YIELD, ANY, gem!(Amber)),
+    lock(Block::AmberTile, SLAB_YIELD, SLAB, &[one(Item::Block(Block::AmberBlock))]),
 ];
 
 /// Клетки рисунка со сдвигом в угол: чего ждёт каждая из девяти. `None` — не влезло.

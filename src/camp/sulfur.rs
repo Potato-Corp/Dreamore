@@ -44,6 +44,8 @@ const FLOW: f32 = 0.9;
 /// Пузырьков и клубов пара на реку.
 const BUBBLES: usize = 26;
 const STEAM: usize = 12;
+/// Дальше этого пузырьки и пар не двигаются, м.
+const PUFF_FAR: f32 = 45.0;
 
 /// Река: точки русла и длина до каждой. `fall[i]` — отрезок от точки i к следующей в воздухе
 /// (исток из стены или падение с обрыва).
@@ -605,9 +607,18 @@ fn build_streams(
 }
 
 /// Пузырьки всплывают и лопаются, пар поднимается, раздувается и тает.
-fn puffs(time: Res<Time>, streams: Res<Streams>, mut q: Query<(&mut Puff, &mut Transform)>) {
+fn puffs(time: Res<Time>, streams: Res<Streams>, camera: Query<&GlobalTransform, With<crate::player::PlayerCamera>>, mut q: Query<(&mut Puff, &mut Transform)>) {
+    // Сотни клубов двигались каждый кадр, даже когда игрок на поверхности: каждое движение стоит
+    // пересчёта места и отправки на видеокарту (замер 2026-12-19). Вдали от реки они спят.
+    let Ok(eye) = camera.single().map(|c| c.translation()) else { return };
+    if eye.y > mine::MINE_TOP {
+        return;
+    }
     let dt = time.delta_secs().min(0.1);
     for (mut p, mut tf) in &mut q {
+        if p.from.distance_squared(eye) > PUFF_FAR * PUFF_FAR {
+            continue;
+        }
         let Some(s) = streams.list.get(p.stream) else {
             continue;
         };

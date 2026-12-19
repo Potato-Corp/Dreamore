@@ -10,6 +10,8 @@ const HYSTERESIS: f32 = 1.5;
 const FADE_SECS: f32 = 0.3;
 /// Тень даёт только ближайшая чужая лампа не дальше этого, м (шесть проходов геометрии на лампу).
 const SHADOW_DIST: f32 = 12.0;
+/// Светлее этого на улице лампа теней не даёт (0 — ночь, 1 — день).
+const SHADOW_DAY: f32 = 0.7;
 /// Ближе к огню тени не считаются: иначе корпус лампы закрыл бы собой весь свет.
 const SHADOW_NEAR: f32 = 0.45;
 
@@ -82,6 +84,7 @@ fn manage(
     mut list: Local<Vec<Candidate>>,
     mut shown: Local<usize>,
     settings: Option<Res<crate::save::Settings>>,
+    sky: Option<Res<crate::sky::SkyState>>,
 ) {
     let Ok(cam) = camera.single() else { return };
     let o = cam.translation();
@@ -94,7 +97,9 @@ fn manage(
     }));
     choose(&mut list, MAX_REAL_LIGHTS);
     // Под землёй тени уже даёт налобный фонарь.
-    let shadows = crate::light_fx::quality(settings.as_deref()) == crate::light_fx::Quality::High && o.y > 0.0;
+    let shadows = crate::light_fx::quality(settings.as_deref()) == crate::light_fx::Quality::High && o.y > 0.0
+        // Днём тень лампы на солнце не видна, а стоит шесть лишних проходов по миру.
+        && sky.is_none_or(|s| s.day < SHADOW_DAY);
     let caster = list.iter().find(|c| shadows && !c.own && c.dist < SHADOW_DIST).map(|c| c.key);
     let (t, step) = (time.elapsed_secs_wrapped(), time.delta_secs() / FADE_SECS);
     for (e, mut s, mut l, mut vis, _) in &mut q {

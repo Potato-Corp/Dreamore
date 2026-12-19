@@ -561,8 +561,12 @@ fn draw(
     };
     let center = Vec2::new(at.0, at.1) * screen;
     let min = (center - size * 0.5).clamp(Vec2::splat(10.0), (screen - size - 10.0).max(Vec2::splat(10.0)));
-    card_node.left = Val::Px(min.x);
-    card_node.top = Val::Px(min.y);
+    // Узел трогать только при перемене: любая правка пересчитывает раскладку всего интерфейса (~1 мс).
+    let (left, top) = (Val::Px(min.x), Val::Px(min.y));
+    if tour.on() && (card_node.left != left || card_node.top != top) {
+        card_node.left = left;
+        card_node.top = top;
+    }
     let card_rect = Rect2 { min, size };
 
     // Затемнение: светлый круг (у вытянутой цели — овал), в который цель вписана целиком.
