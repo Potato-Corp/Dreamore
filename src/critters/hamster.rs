@@ -698,6 +698,43 @@ fn net_spawn(mut commands: Commands, mut msgs: MessageReader<NetSpawn>, assets: 
     }
 }
 
+/// Через сколько секунд спокойный хомячок может пискнуть сам, и с какого расстояния его слышно, м.
+const CHAT_GAP: (f32, f32) = (9.0, 26.0);
+const CHAT_RANGE: f32 = 9.0;
+
+/// Писк: испугался и побежал — сразу, спокойный рядом — изредка. По состоянию, поэтому и у гостя в сети.
+/// Прошлое состояние и время следующего писка — у каждого свои.
+#[allow(clippy::type_complexity)]
+fn squeak(
+    time: Res<Time>,
+    player: Query<&Transform, With<Player>>,
+    q: Query<(Entity, &Hamster, &Transform), Without<Player>>,
+    mut known: Local<std::collections::HashMap<Entity, (State, f32)>>,
+    mut rng: Local<Option<Rng>>,
+    mut last: Local<f32>,
+) {
+    let now = time.elapsed_secs();
+    let rng = rng.get_or_insert_with(|| Rng::new(0x5175));
+    let Ok(me) = player.single() else { return };
+    known.retain(|e, _| q.contains(*e));
+    for (e, h, tf) in &q {
+        let (was, next) = known.entry(e).or_insert_with(|| (h.state, now + rng.range(1.0, CHAT_GAP.1)));
+        let near = tf.translation.distance(me.translation);
+        // Разбуженный или вспугнутый; новый испуг на бегу — не новый писк.
+        let scared = h.state != *was && matches!(h.state, State::Flee);
+        let chat = now >= *next && !h.state.asleep() && h.state != State::Hide && near < CHAT_RANGE;
+        *was = h.state;
+        // Стайка пугается разом: писк не чаще раза в 0,15 с, иначе визг.
+        if (scared || chat) && now - *last > 0.15 {
+            *last = now;
+            crate::sound::play_at(crate::sound::SfxId::Hamster, tf.translation);
+        }
+        if scared || now >= *next {
+            *next = now + rng.range(CHAT_GAP.0, CHAT_GAP.1);
+        }
+    }
+}
+
 fn animate(roots: Query<(&Hamster, &Walker)>, mut parts: Query<(&Part, &ChildOf, &mut Transform)>) {
     for (part, parent, mut tf) in &mut parts {
         let Ok((h, w)) = roots.get(parent.parent()) else { continue };
@@ -873,7 +910,7 @@ impl Plugin for HamsterPlugin {
                 hit,
                 net_spawn,
                 pose_command,
-                (behave.run_if(super::simulate), puppet, animate).chain().run_if(crate::sky::ticking),
+                (behave.run_if(super::simulate), puppet, animate, squeak).chain().run_if(crate::sky::ticking),
             ),
         );
     }

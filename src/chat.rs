@@ -722,9 +722,12 @@ const DEBUG_HELP: &[&str] = &[
     "/death at <cut|fade|pause|terminal|hold|flash|flashfade> [строка] [доля], /death speed <k>, /death beacon x y z, /death tp, /death clear",
     "/inspect sword|axe|hammer [клип] — осмотр (H) с этим предметом в руке",
     "/anvil name|rod|tool|close — открыть ближайшую наковальню (до этого /place anvil), /ring — соседний сундук в открытой ленте",
+    "/anvil held <предмет> <лезвие 0-9> [рукоять 0-10] — кованый инструмент в руку",
     "/gallery workbench|furnace|chest — открыть окно станции с примером (снимки)",
     "/book fish|ore|recipes|craft|close|all — книги инвентаря (all — открыть всё)",
     "/pda open|all|reset|test|strange — КПК (all — открыть все записи, test — уведомление, strange — странное сообщение сейчас)",
+    "/holo — включить ближайшую капсулу с голограммой",
+    "/read 109 — открыть записку или знаки по номеру",
     "/tour — показать тур по кнопкам инвентаря заново",
     "/larbador open|all|reset|<номер> — таблица Ларбадора (all — открыть все клетки, номер — одну)",
     "/xp <N> — добавить опыта",
@@ -763,7 +766,7 @@ struct Bag<'a> {
 pub struct ChatCommand(pub String);
 
 /// Команды, которые обрабатывают другие модули.
-const FORWARDED: &[&str] = &["tree", "anvil", "ring", "turn", "pitch", "pit", "place", "craft", "near", "fish", "fishes", "drop", "carry", "charge", "newworld", "pixel", "drag", "campkit", "mine", "pixelfx", "lift", "nuggets", "chest", "rod", "anim", "hud", "gallery", "inspect", "death", "hurt", "vein", "rockfall", "arrow", "book", "map", "uw", "stack", "torch", "hold", "fire", "off", "stackin", "stackout", "birds", "seabed", "pin", "outcrops", "build", "dunes", "kevin", "effect", "locate", "summon", "fx", "pda", "larbador", "irradiator", "shop", "xp", "farm", "bucket", "lookin", "sector", "tour", "record", "event", "critter", "bees", "lan", "join", "leave", "net", "picview", "sky"];
+const FORWARDED: &[&str] = &["tree", "anvil", "ring", "turn", "pitch", "pit", "place", "craft", "near", "fish", "fishes", "drop", "carry", "charge", "newworld", "pixel", "drag", "campkit", "mine", "pixelfx", "lift", "nuggets", "chest", "rod", "anim", "hud", "gallery", "inspect", "death", "hurt", "kill", "vein", "rockfall", "arrow", "book", "map", "uw", "stack", "torch", "hold", "fire", "off", "stackin", "stackout", "birds", "seabed", "pin", "outcrops", "build", "dunes", "kevin", "effect", "locate", "summon", "fx", "pda", "larbador", "irradiator", "shop", "xp", "farm", "bucket", "lookin", "sector", "tour", "record", "event", "critter", "bees", "lan", "join", "leave", "net", "picview", "sky", "holo", "read"];
 
 fn parse(args: &[&str]) -> Option<Vec<f32>> {
     args.iter()

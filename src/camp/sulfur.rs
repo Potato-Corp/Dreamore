@@ -485,6 +485,10 @@ pub struct Streams {
     stood: f32,
 }
 
+/// Зелёный пар реки: в его шейдере нет тумана, он виден и в черноте (см. `mine_far`).
+#[derive(Component)]
+pub(super) struct Vapor;
+
 /// Пузырёк или клуб пара: живёт `life` секунд с места `from`, потом всплывает заново в другом месте.
 #[derive(Component)]
 struct Puff {
@@ -575,7 +579,7 @@ fn build_streams(
             continue;
         };
         let root = state.root_at(first.y);
-        let e = commands.spawn((Mesh3d(meshes.add(vapor_mesh(s))), MeshMaterial3d(gas.clone()), NotShadowCaster, NotShadowReceiver, Transform::IDENTITY, ChildOf(root))).id();
+        let e = commands.spawn((Vapor, Mesh3d(meshes.add(vapor_mesh(s))), MeshMaterial3d(gas.clone()), NotShadowCaster, NotShadowReceiver, Transform::IDENTITY, ChildOf(root))).id();
         streams.pieces.push(e);
         // Ядовито-зелёный отсвет на стенах: у истока и над каждой лужей.
         let glow = std::iter::once((*first, 1.0)).chain(s.pools.iter().map(|(c, r)| (*c, *r)));
@@ -607,7 +611,7 @@ fn build_streams(
 }
 
 /// Пузырьки всплывают и лопаются, пар поднимается, раздувается и тает.
-fn puffs(time: Res<Time>, streams: Res<Streams>, camera: Query<&GlobalTransform, With<crate::player::PlayerCamera>>, mut q: Query<(&mut Puff, &mut Transform)>) {
+fn puffs(time: Res<Time>, streams: Res<Streams>, camera: Query<&GlobalTransform, With<crate::player::PlayerCamera>>, mut q: Query<(&mut Puff, &ViewVisibility, &mut Transform)>) {
     // Сотни клубов двигались каждый кадр, даже когда игрок на поверхности: каждое движение стоит
     // пересчёта места и отправки на видеокарту (замер 2026-12-19). Вдали от реки они спят.
     let Ok(eye) = camera.single().map(|c| c.translation()) else { return };
@@ -615,7 +619,7 @@ fn puffs(time: Res<Time>, streams: Res<Streams>, camera: Query<&GlobalTransform,
         return;
     }
     let dt = time.delta_secs().min(0.1);
-    for (mut p, mut tf) in &mut q {
+    for (mut p, seen, mut tf) in &mut q {
         if p.from.distance_squared(eye) > PUFF_FAR * PUFF_FAR {
             continue;
         }
@@ -625,6 +629,10 @@ fn puffs(time: Res<Time>, streams: Res<Streams>, camera: Query<&GlobalTransform,
         p.t += dt;
         if p.t >= p.life {
             p.respawn(s);
+        }
+        // Не в кадре: время идёт, а место и отправка на видеокарту не нужны.
+        if !seen.get() {
+            continue;
         }
         let u = (p.t / p.life).clamp(0.0, 1.0);
         let ph = p.seed * 2.3 + p.t;

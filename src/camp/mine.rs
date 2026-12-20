@@ -487,6 +487,9 @@ pub fn terrain_ground(p: Vec3) -> f32 {
         }
         return y;
     }
+    if let Some(y) = crate::structures::fort::ground(p) {
+        return y;
+    }
     if let Some(y) = crate::seacave::ground(p) {
         return y;
     }

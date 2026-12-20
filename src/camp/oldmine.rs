@@ -407,6 +407,16 @@ pub fn darkness(p: Vec3) -> f32 {
     best
 }
 
+/// Плоскость начала ходов ближайшей шахты: (направление вглубь x, z, сдвиг). `dot(xz, dir) - сдвиг` —
+/// сколько метров от портала вглубь (меньше нуля — улица).
+pub fn portal(p: Vec3) -> Vec3 {
+    let Some(site) = mines().into_iter().min_by(|a, b| a.pos.distance_squared(p.xz()).total_cmp(&b.pos.distance_squared(p.xz()))) else {
+        return Vec3::ZERO;
+    };
+    let dir = (site.rot() * Vec3::Z).xz();
+    Vec3::new(dir.x, dir.y, dir.dot(site.pos) + TRENCH_LEN - 0.5)
+}
+
 /// Держится ли выступ (точка на стене, `up` — наружу из камня) за камень.
 pub fn attached(p: Vec3, up: Vec3) -> bool {
     let Some(m) = at(p).or_else(|| at(p - up * 0.3)) else { return true };

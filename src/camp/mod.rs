@@ -9,6 +9,7 @@ pub mod layout;
 pub mod lift_panel;
 pub mod mine;
 pub mod mine_gen;
+pub mod mine_far;
 pub mod mine_fx;
 pub mod models;
 pub mod oldlift;
@@ -600,6 +601,11 @@ pub fn remote_lift(world: &mut World, stop: usize) {
     }
 }
 
+/// Хост: лифт уже едет, значит просьба гостя опоздала. Остановка хоста — её и вернуть гостю.
+pub fn lift_busy(world: &World) -> Option<usize> {
+    world.get_resource::<Ride>().filter(|r| r.active).map(|r| r.stop)
+}
+
 fn in_cage(p: Vec3, cage: Vec3) -> bool {
     let d = (p - cage).abs();
     d.x < 1.05 && d.z < 1.05 && (p.y - cage.y).abs() < 0.9
@@ -628,7 +634,9 @@ fn lift_aim(
                 true if panel.want == ride.stop => "[E] Закрыть",
                 true => "[E] Ехать сразу",
             };
-            interact.offer(e, 0.6, text.into());
+            // Стена или блок вплотную к лицу не отменяют панель: игрок уже внутри.
+            let d = interact.wall.map_or(0.6, |w| w.min(0.6));
+            interact.offer(e, d, text.into());
             continue;
         }
         if let Some(d) = ray_hit(cam, here + Vec3::Y * 1.1, 1.2) {
@@ -636,10 +644,22 @@ fn lift_aim(
             continue;
         }
         // Клетка на другой остановке: её можно вызвать.
-        if call_stop(c, me).is_some_and(|s| s != ride.stop) {
-            interact.offer(e, 1.0, "[E] Вызвать лифт".into());
+        // Только глядя на ствол: раньше вызов перебивал E у всего, что стоит рядом с лифтом.
+        if let Some(s) = call_stop(c, me).filter(|s| *s != ride.stop) {
+            let at = c.top.with_y(c.stop_y(s) + 1.2);
+            if let Some(d) = ray_hit_far(cam, at, 1.5, 5.5) {
+                interact.offer_at(e, d, "[E] Вызвать лифт".into(), at);
+            }
         }
     }
+}
+
+/// Как `ray_hit`, но со своей дальностью: до шара `r` в точке `at` вдоль взгляда.
+fn ray_hit_far(cam: &GlobalTransform, at: Vec3, r: f32, reach: f32) -> Option<f32> {
+    let to = at - cam.translation();
+    let along = to.dot(cam.forward().as_vec3());
+    let off = (to.length_squared() - along * along).max(0.0).sqrt();
+    (along > 0.0 && along < reach && off < r).then_some((along - r).max(0.1))
 }
 
 /// Остановка, у которой стоит игрок.
@@ -681,13 +701,14 @@ fn ease(t: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// Клетка едет по стволу (с игроком внутри или пустая по вызову), трясётся на ходу.
+/// Клетка едет по стволу (с игроком внутри или пустая по вызову).
 fn ride(
     time: Res<Time>,
     mut ride: ResMut<Ride>,
     mut kick: ResMut<ViewKick>,
     mut cages: Query<&mut Transform, (With<Cage>, Without<Player>)>,
     mut player: Query<&mut Transform, With<Player>>,
+    mut items: Query<&mut Transform, (With<crate::drops::Dropped>, Without<Cage>, Without<Player>)>,
 ) {
     if !ride.active {
         if let Ok(tf) = cages.single() {
@@ -708,6 +729,21 @@ fn ride(
     let was = ctf.translation.y;
     ctf.translation.y = y;
     mine::set_cage_y(y);
+    // Стоит на полу клетки, хотя поехала она «пустой» (вызвал друг, запрыгнул на ходу): едет вместе с ней,
+    // иначе пол уходил из-под ног и игрок падал и подскакивал всю дорогу.
+    if !ride.carry
+        && let Ok(ptf) = player.single()
+    {
+        let off = (ptf.translation.xz() - ctf.translation.xz()).abs().max_element();
+        ride.carry = off < 1.05 && ptf.translation.y > was - 0.1 && ptf.translation.y < was + 0.4;
+    }
+    // Вещи на полу клетки едут с ней.
+    for mut itf in &mut items {
+        let d = itf.translation - ctf.translation.with_y(was);
+        if d.x.abs() < 1.2 && d.z.abs() < 1.2 && d.y > -0.15 && d.y < 0.8 {
+            itf.translation.y += y - was;
+        }
+    }
     if ride.carry {
         // По клетке игрок ходит сам (`player::movement`), мы меняем только высоту.
         match player.single_mut() {
@@ -718,12 +754,8 @@ fn ride(
             _ => ride.carry = false,
         }
     }
+    // Тряски в пути нет: камера дрожала каждый кадр (правки 2026-12-19), остался толчок на остановке.
     mine::set_riding(ride.carry);
-    if ride.carry {
-        // Старый лифт потряхивает.
-        let shake = (t * std::f32::consts::PI).sin();
-        kick.power = kick.power.max(0.06 * shake * (time.elapsed_secs() * 31.0).sin().abs());
-    }
     if ride.t >= 1.0 {
         ride.active = false;
         mine::set_riding(false);

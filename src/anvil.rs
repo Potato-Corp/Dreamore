@@ -855,6 +855,18 @@ fn commands_in(
     mut wait: Local<Option<(String, u32)>>,
 ) {
     for ChatCommand(c) in cmds.read() {
+        // `/anvil held <предмет> <лезвие> [рукоять]` — кованый инструмент сразу в руку (снимки материалов).
+        if let ["anvil", "held", id, parts @ ..] = c.split_whitespace().collect::<Vec<_>>().as_slice() {
+            if let Some(item) = Item::from_id(id) {
+                let mut st = Stack::new(item, 1);
+                for (p, v) in st.mods.parts.iter_mut().zip(parts) {
+                    *p = v.parse().unwrap_or(0);
+                }
+                let i = inv.selected;
+                inv.slots[i] = Some(st);
+            }
+            continue;
+        }
         if let Some(arg) = c.strip_prefix("anvil") {
             *wait = Some((arg.trim().to_string(), 30));
         }

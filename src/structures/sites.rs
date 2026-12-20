@@ -23,10 +23,29 @@ pub enum Kind {
     Outpost,
     /// Главный корпус Velora: один на мир, далеко, с люком в технический сектор.
     Hq,
+    /// Подводные руины (6.2): на глубоком дне у архипелага (`sunken.rs`).
+    Ruins,
+    /// Брошенная торговая лодка (6.2): одна на мир, на мели у берега (`boat.rs`).
+    Boat,
+    /// Подземная крепость (6.2): одна на мир, снаружи только ворота (`fort.rs`).
+    Fort,
+    /// Царь-Древо (6.2): одно на мир, святилище (`king.rs`).
+    King,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 9] = [Kind::Well, Kind::Mine, Kind::Camp, Kind::Tower, Kind::Cabin, Kind::Bridge, Kind::Storage, Kind::Outpost, Kind::Hq];
+    pub const ALL: [Kind; 13] =
+        [Kind::Well, Kind::Mine, Kind::Camp, Kind::Tower, Kind::Cabin, Kind::Bridge, Kind::Storage, Kind::Outpost, Kind::Hq, Kind::Ruins, Kind::Boat, Kind::Fort, Kind::King];
+
+    /// Стоит в море: площадка ниже воды, место ищется отдельно (`sea_sites`).
+    pub fn at_sea(self) -> bool {
+        matches!(self, Kind::Ruins | Kind::Boat)
+    }
+
+    /// Появилась в 6.2: место ищется после остальных, номер с `SEA_ID`, прежнего не сдвигает.
+    pub fn late(self) -> bool {
+        self.at_sea() || matches!(self, Kind::Fort | Kind::King)
+    }
 
     /// Имя для /locate.
     pub fn id(self) -> &'static str {
@@ -40,6 +59,10 @@ impl Kind {
             Kind::Storage => "mining_storage",
             Kind::Outpost => "velora_center",
             Kind::Hq => "velora_hq",
+            Kind::Ruins => "sunken_ruins",
+            Kind::Boat => "trading_boat",
+            Kind::Fort => "underground_fortress",
+            Kind::King => "king_tree",
         }
     }
 
@@ -54,6 +77,10 @@ impl Kind {
             Kind::Storage => "Склад шахтёров",
             Kind::Outpost => "Velora Center",
             Kind::Hq => "Главный корпус Velora",
+            Kind::Ruins => "Подводные руины",
+            Kind::Boat => "Брошенная торговая лодка",
+            Kind::Fort => "Подземная крепость",
+            Kind::King => "Царь-Древо",
         }
     }
 
@@ -75,6 +102,11 @@ impl Kind {
             Kind::Storage => (Vec2::ZERO, Vec2::new(7.0, 5.5)),
             Kind::Outpost => (Vec2::new(0.0, -3.3), Vec2::new(11.5, 7.2)),
             Kind::Hq => (Vec2::new(0.0, 3.0), Vec2::new(22.0, 19.0)),
+            Kind::Ruins => (Vec2::ZERO, Vec2::splat(8.0)),
+            Kind::Boat => (Vec2::new(0.0, 0.5), Vec2::new(3.6, 7.0)),
+            // От мощёной площадки у ворот до земли над началом хода.
+            Kind::Fort => (Vec2::new(0.0, 3.5), Vec2::new(5.5, 12.5)),
+            Kind::King => (Vec2::ZERO, Vec2::splat(10.0)),
         }
     }
 
@@ -93,7 +125,7 @@ impl Kind {
     pub fn variants(self) -> u8 {
         match self {
             Kind::Mine | Kind::Bridge => 2,
-            Kind::Hq => 1,
+            Kind::Hq | Kind::Boat | Kind::Fort | Kind::King => 1,
             _ => 3,
         }
     }
@@ -110,6 +142,10 @@ impl Kind {
             Kind::Outpost => 2.2,
             Kind::Hq => 5.0,
             Kind::Bridge => 9.0,
+            Kind::Ruins => 3.4,
+            Kind::Boat => 3.0,
+            Kind::Fort => 3.4,
+            Kind::King => 4.0,
         }
     }
 
@@ -125,6 +161,10 @@ impl Kind {
             Kind::Storage => 11.0,
             Kind::Outpost => 14.0,
             Kind::Hq => 32.0,
+            Kind::Ruins => 14.0,
+            Kind::Boat => 12.0,
+            Kind::Fort => 16.0,
+            Kind::King => 32.0,
         }
     }
 }
@@ -335,6 +375,15 @@ impl Site {
             pts.push(lo - Vec2::splat(4.0));
             pts.push(hi + Vec2::splat(4.0));
         }
+        if self.kind == Kind::Fort {
+            let (lo, hi) = super::fort::rect();
+            pts.push(lo - Vec2::splat(5.0));
+            pts.push(hi + Vec2::splat(5.0));
+        }
+        if self.kind == Kind::King {
+            pts.push(Vec2::splat(-super::king::GARDEN - 1.0));
+            pts.push(Vec2::splat(super::king::GARDEN + 1.0));
+        }
         let (mut lo, mut hi) = (Vec2::splat(f32::MAX), Vec2::splat(f32::MIN));
         for p in pts {
             let w = self.to_world(p);
@@ -367,6 +416,26 @@ pub struct Sites {
 
 static DATA: RwLock<Option<Sites>> = RwLock::new(None);
 
+/// Номера построек в море начинаются отсюда, а не по порядку: номера прочих (и поставленных
+/// командой) в старых мирах не сдвигаются — по ним записано, какие сундуки уже выданы.
+pub const SEA_ID: u32 = 1000;
+
+thread_local! {
+    /// Пока ищутся места в море: рельеф с площадками только сухопутных построек.
+    static LAND: std::cell::RefCell<Option<Sites>> = const { std::cell::RefCell::new(None) };
+    /// Рельеф без площадок в море (`without_sea`).
+    static DRY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Считает `f` по рельефу без руин и лодки: подводные туннели выбирают места по нему и поэтому
+/// в старых мирах остаются там же.
+pub fn without_sea<R>(f: impl FnOnce() -> R) -> R {
+    let was = DRY.with(|d| d.replace(true));
+    let out = f();
+    DRY.with(|d| d.set(was));
+    out
+}
+
 /// Постройки, поставленные командой /place: (зерно мира, место). Добавляются в конец списка,
 /// поэтому номера природных построек не сдвигаются. Сохраняются строками `placedsite`.
 static PLACED: RwLock<Vec<(u32, Site)>> = RwLock::new(Vec::new());
@@ -396,7 +465,12 @@ pub fn place(kind: Kind, variant: Option<u8>, pos: Vec2, turn: u8) -> Site {
     let n = PLACED.read().map(|l| l.len()).unwrap_or(0) as u64;
     let v = variant.unwrap_or(1 + (n % kind.variants() as u64) as u8).clamp(1, kind.variants());
     let pos = pos.round();
-    let level = terrain::raw_height(pos.x as i32, pos.y as i32).max(crate::water::WATER_Y + 0.4);
+    let low = match kind {
+        Kind::Ruins => f32::MIN,
+        Kind::Boat => crate::water::WATER_Y - BOAT_SINK,
+        _ => crate::water::WATER_Y + 0.4,
+    };
+    let level = terrain::raw_height(pos.x as i32, pos.y as i32).max(low);
     let site = Site { id: 0, kind, pos, turn: turn % 4, level, span: if kind == Kind::Bridge { 8.0 } else { 0.0 }, seed: ((v as u64 - 1) << 33) | (0xA11 + n) };
     if let Ok(mut l) = PLACED.write() {
         l.push((seed, site));
@@ -438,6 +512,9 @@ pub fn load_placed(seed: u32, lines: &[String]) {
 
 /// Вызывает `f` с постройками этого мира (строятся один раз на зерно).
 pub fn with<R>(f: impl Fn(&Sites) -> R) -> R {
+    if let Some(r) = LAND.with(|l| l.borrow().as_ref().map(&f)) {
+        return r;
+    }
     let seed = terrain::world_seed();
     if let Ok(g) = DATA.read()
         && let Some(s) = g.as_ref().filter(|s| s.seed == seed)
@@ -454,6 +531,11 @@ pub fn with<R>(f: impl Fn(&Sites) -> R) -> R {
 
 pub fn all() -> Vec<Site> {
     with(|s| s.list.clone())
+}
+
+/// Постройка по номеру (у морских номер — не место в списке).
+pub fn by_id(list: &[Site], id: u32) -> Option<&Site> {
+    list.get(id as usize).filter(|s| s.id == id).or_else(|| list.iter().find(|s| s.id == id))
 }
 
 impl Sites {
@@ -619,10 +701,10 @@ fn build_sites(seed: u32) -> Sites {
     let mut list: Vec<Site> = Vec::new();
     if seed == crate::testworld::TEST_SEED {
         list = crate::testworld::sites();
-        return index(seed, list);
+        return index(seed, list, Vec::new());
     }
     if crate::patchworld::active() {
-        return index(seed, crate::patchworld::sites());
+        return index(seed, crate::patchworld::sites(), Vec::new());
     }
     bridges(seed, &mut list);
     let mut rng = crate::nature::models::Rng::new(seed as u64 ^ 0x0571_70C7_00E5_u64);
@@ -670,7 +752,188 @@ fn build_sites(seed: u32) -> Sites {
     }
     // Главный корпус — последним и своим потоком случая: прежние постройки не сдвигаются.
     headquarters(seed, &mut list);
-    index(seed, list)
+    // Море — самым последним, своим потоком случая и со своими номерами.
+    LAND.with(|l| *l.borrow_mut() = Some(index(seed, list.clone(), Vec::new())));
+    let sea = sea_sites(seed, &list);
+    LAND.with(|l| *l.borrow_mut() = None);
+    // Маски моря у лодки могли посчитаться ещё без неё.
+    let chunks: Vec<IVec2> = sea.iter().map(|s| (s.pos / crate::world::CHUNK as f32).floor().as_ivec2()).collect();
+    crate::water::forget_sea(&chunks);
+    index(seed, list, sea)
+}
+
+/// Лодка на мели: площадка под ней настолько ниже воды, м.
+pub const BOAT_SINK: f32 = 0.9;
+/// Руины: дно глубже этого, м (их верх не выше 7 м над площадкой).
+const RUINS_DEPTH: f32 = 8.2;
+/// Сколько руин в мире: от и до.
+const RUINS_COUNT: (u32, u32) = (2, 4);
+
+/// Руины на глубоком дне и одна лодка на мели.
+fn sea_sites(seed: u32, land: &[Site]) -> Vec<Site> {
+    use crate::water::WATER_Y;
+    let mut rng = crate::nature::models::Rng::new(seed as u64 ^ 0x05EA_2012_u64);
+    let mut out: Vec<Site> = Vec::new();
+    let caves = crate::seacave::plan::sites(seed);
+    let raw = |p: Vec2| terrain::raw_height(p.x.round() as i32, p.y.round() as i32);
+    let sea = |p: Vec2| terrain::coarse_height(p.x.round() as i32, p.y.round() as i32) < WATER_Y + 0.5;
+    let free = |p: Vec2, kind: Kind, out: &[Site]| {
+        p.length() > CAMP_KEEP + kind.radius() + 20.0
+            && !crate::camp::layout::near_pier(p.x, p.y, kind.radius() + 8.0)
+            && caves.iter().all(|c| c.as_vec2().distance(p) > crate::seacave::plan::HALF as f32 * 1.42 + kind.radius() + 8.0)
+            && land.iter().all(|o| o.pos.distance(p) > kind.radius() + o.kind.radius() + 25.0)
+            && out.iter().all(|o| o.pos.distance(p) > if o.kind == kind { 140.0 } else { 60.0 })
+    };
+    let want = RUINS_COUNT.0 + (rng.next() * (RUINS_COUNT.1 - RUINS_COUNT.0 + 1) as f32) as u32;
+    let first = (rng.next() * 3.0) as u64 % 3;
+    for k in 0..want.min(RUINS_COUNT.1) {
+        for _ in 0..2500 {
+            let pos = (Vec2::from_angle(rng.next() * std::f32::consts::TAU) * (130.0 + 820.0 * rng.next())).round();
+            let turn = (rng.next() * 4.0) as u8 % 4;
+            let salt = (rng.next() * 1e7) as u64;
+            if raw(pos) > WATER_Y - RUINS_DEPTH || !sea(pos) || !free(pos, Kind::Ruins, &out) {
+                continue;
+            }
+            // Виды руин идут по кругу: в одном мире они разные.
+            let mut s = Site { id: 0, kind: Kind::Ruins, pos, turn, level: 0.0, span: 0.0, seed: (((first + k as u64) % 3) << 33) | salt };
+            let (c, h) = Kind::Ruins.pad();
+            let Some((lo, hi, mean)) = probe(&s, c, h) else { continue };
+            if hi - lo > Kind::Ruins.slope() || mean > WATER_Y - RUINS_DEPTH {
+                continue;
+            }
+            s.level = mean;
+            out.push(s);
+            break;
+        }
+    }
+    for _ in 0..12000 {
+        let pos = (Vec2::from_angle(rng.next() * std::f32::consts::TAU) * (90.0 + 760.0 * rng.next())).round();
+        let salt = (rng.next() * 1e7) as u64;
+        let y = raw(pos);
+        if !(WATER_Y - 1.7..=WATER_Y - 0.4).contains(&y) || !sea(pos) || !free(pos, Kind::Boat, &out) {
+            continue;
+        }
+        // Нос (−z) на берегу, за кормой открытая вода.
+        let Some(turn) = (0..4u8).find(|t| {
+            let ahead = (Quat::from_rotation_y(*t as f32 * FRAC_PI_2) * Vec3::NEG_Z).xz();
+            (9..=13).step_by(2).any(|d| raw(pos + ahead * d as f32) > WATER_Y + 0.25) && raw(pos - ahead * 14.0) < WATER_Y - 1.6 && raw(pos - ahead * 22.0) < WATER_Y - 1.6
+        }) else {
+            continue;
+        };
+        let s = Site { id: 0, kind: Kind::Boat, pos, turn, level: WATER_Y - BOAT_SINK, span: 0.0, seed: salt };
+        let (c, h) = Kind::Boat.pad();
+        let Some((lo, hi, _)) = probe(&s, c, h) else { continue };
+        if hi - lo > Kind::Boat.slope() || hi > WATER_Y + 0.9 {
+            continue;
+        }
+        out.push(s);
+        break;
+    }
+    out.extend(fortress(seed, land, &out, &caves));
+    king_trees(seed, land, &mut out, &caves);
+    out
+}
+
+/// Царь-Древа: сухая и не слишком крутая земля вдали от лагеря и всего остального. Последними, своим потоком случая.
+/// Первое встаёт туда же, где стояло, когда было одно; второе ищется дальше тем же потоком, далеко от первого.
+fn king_trees(seed: u32, land: &[Site], late: &mut Vec<Site>, caves: &[IVec2]) {
+    use super::king::ROOM as GARDEN;
+    use crate::water::WATER_Y;
+    let mut rng = crate::nature::models::Rng::new(seed as u64 ^ 0x4B16_73EE_u64);
+    let mut from = 0;
+    let raw = |p: Vec2| terrain::raw_height(p.x.round() as i32, p.y.round() as i32);
+    for n in 0..60000 {
+        let i = n - from;
+        if i >= 30000 {
+            return;
+        }
+        let pos = (Vec2::from_angle(rng.next() * std::f32::consts::TAU) * (280.0 + 900.0 * rng.next())).round();
+        let turn = (rng.next() * 4.0) as u8 % 4;
+        let salt = (rng.next() * 1e7) as u64;
+        // Выше пляжа, на траве; не нашлось — где угодно на суше.
+        let high = if i < 15000 { 5.2 } else { 2.5 };
+        if raw(pos) < WATER_Y + high || terrain::dune_weight(pos.x, pos.y) > 0.0 {
+            continue;
+        }
+        let far = |o: &Site| {
+            let d = o.pos.distance(pos);
+            match o.kind {
+                Kind::Mine => d > GARDEN + 62.0,
+                // Залы крепости тянутся от ворот почти на сотню метров.
+                Kind::Fort => d > GARDEN + 18.0 && o.to_world(Vec2::new(0.0, 48.0)).distance(pos) > GARDEN + 52.0,
+                // Второе Древо — в другом конце мира, а если негде, то хотя бы не в виду первого.
+                Kind::King => d > if i < 15000 { 700.0 } else { 320.0 },
+                k => d > GARDEN + k.radius() + 6.0,
+            }
+        };
+        if !land.iter().chain(late.iter()).all(far) || !caves.iter().all(|c| c.as_vec2().distance(pos) > crate::seacave::plan::HALF as f32 * 1.42 + GARDEN) {
+            continue;
+        }
+        let mut s = Site { id: 0, kind: Kind::King, pos, turn, level: 0.0, span: 0.0, seed: salt };
+        let (c, h) = Kind::King.pad();
+        let Some((lo, hi, mean)) = probe(&s, c, h) else { continue };
+        let soft = if i < 15000 { 1.0 } else { 1.8 };
+        if hi - lo > Kind::King.slope() * soft || lo < WATER_Y + 1.4 || mean < WATER_Y + 2.0 {
+            continue;
+        }
+        // Вокруг — тоже земля, без обрывов и моря в саду.
+        let around = (0..16).all(|k| {
+            let y = raw(pos + Vec2::from_angle(k as f32 / 16.0 * std::f32::consts::TAU) * 24.0);
+            y > WATER_Y + high - 1.5 && (y - mean).abs() < 5.0 * soft
+        });
+        if !around {
+            continue;
+        }
+        s.level = mean;
+        // Второе нашлось — готово.
+        if late.iter().any(|o| o.kind == Kind::King) {
+            late.push(s);
+            return;
+        }
+        late.push(s);
+        from = n + 1;
+    }
+}
+
+/// Подземная крепость: ровная площадка для ворот и земля над всеми сводами. Чем дальше попытка, тем
+/// мягче требования к уклону у ворот (площадка всё равно выравнивается).
+fn fortress(seed: u32, land: &[Site], sea: &[Site], caves: &[IVec2]) -> Option<Site> {
+    use crate::water::WATER_Y;
+    use super::fort;
+    let mut rng = crate::nature::models::Rng::new(seed as u64 ^ 0xF027_2012_u64);
+    let probes = fort::roof_probes();
+    let raw = |p: Vec2| terrain::raw_height(p.x.round() as i32, p.y.round() as i32);
+    for i in 0..30000 {
+        let pos = (Vec2::from_angle(rng.next() * std::f32::consts::TAU) * (170.0 + 1080.0 * rng.next())).round();
+        let turn = (rng.next() * 4.0) as u8 % 4;
+        let salt = (rng.next() * 1e7) as u64;
+        if raw(pos) < WATER_Y + 2.0 || terrain::biome_at(pos.x, pos.y) == terrain::Biome::Dunes {
+            continue;
+        }
+        let mut s = Site { id: 0, kind: Kind::Fort, pos, turn, level: 0.0, span: 0.0, seed: salt };
+        // Расстояния — от ворот и от середины залов.
+        let mid = s.to_world(Vec2::new(0.0, 48.0));
+        let far = |p: Vec2, r: f32| p.distance(pos) > 18.0 + r && p.distance(mid) > 52.0 + r;
+        let clear = mid.length() > 130.0
+            && land.iter().all(|o| far(o.pos, if o.kind == Kind::Mine { 60.0 } else { o.kind.radius() + 6.0 }))
+            && sea.iter().all(|o| far(o.pos, o.kind.radius() + 6.0))
+            && caves.iter().all(|c| far(c.as_vec2(), crate::seacave::plan::HALF as f32 * 1.42 + 4.0));
+        if !clear {
+            continue;
+        }
+        let (c, h) = Kind::Fort.pad();
+        let Some((lo, hi, mean)) = probe(&s, c, h) else { continue };
+        let slope = Kind::Fort.slope() * if i < 15000 { 1.0 } else { 1.6 };
+        if hi - lo > slope || lo < WATER_Y + 1.2 || mean < WATER_Y + 2.0 {
+            continue;
+        }
+        if probes.iter().any(|(l, roof)| raw(s.to_world(*l)) < mean + roof + fort::COVER) {
+            continue;
+        }
+        s.level = mean;
+        return Some(s);
+    }
+    None
 }
 
 /// Главный корпус Velora: один, в глубине Дюн (просьба 2026-12-08: путь к нему длинный и опасный,
@@ -715,13 +978,14 @@ const HQ_DEPTH: (f32, f32) = (terrain::DUNES_FROM + 150.0, terrain::DUNES_FROM +
 const HQ_WALL: f32 = 70.0;
 
 /// Номера и сетка поиска (поставленные командой — в конце).
-fn index(seed: u32, mut list: Vec<Site>) -> Sites {
+fn index(seed: u32, mut list: Vec<Site>, sea: Vec<Site>) -> Sites {
     if let Ok(l) = PLACED.read() {
         list.extend(l.iter().filter(|(s, _)| *s == seed).map(|(_, p)| *p));
     }
     for (i, s) in list.iter_mut().enumerate() {
         s.id = i as u32;
     }
+    list.extend(sea.into_iter().enumerate().map(|(i, s)| Site { id: SEA_ID + i as u32, ..s }));
     let mut cells: HashMap<IVec2, Vec<u16>> = HashMap::new();
     for (i, s) in list.iter().enumerate() {
         let (lo, hi) = s.reach();
@@ -742,6 +1006,9 @@ pub fn flatten(x: f32, z: f32, h: f32) -> f32 {
         // Если площадки рядом, верх у ближней (иначе соседка подмывает край чужой).
         let mut best: Option<(f32, f32)> = None;
         for site in s.near(p) {
+            if site.kind.late() && DRY.with(|d| d.get()) {
+                continue;
+            }
             let l = site.to_local(p);
             for (c, half, level) in site.pads() {
                 let d = outside(l, c, half);
@@ -771,7 +1038,8 @@ pub fn keep_clear(x: f32, z: f32) -> bool {
             let pad = site.pads().iter().any(|(c, h, _)| outside(l, *c, *h) < 2.0);
             let trench = site.kind == Kind::Mine && inside(l, Vec2::new(-TRENCH_HALF - 2.0, -1.0), Vec2::new(TRENCH_HALF + 2.0, TRENCH_LEN + 2.0));
             let bridge = site.kind == Kind::Bridge && inside(l, Vec2::new(-site.span * 0.5 - 3.0, -2.5), Vec2::new(site.span * 0.5 + 3.0, 2.5));
-            pad || trench || bridge
+            let crown = site.kind == Kind::King && l.length() < super::king::CLEAR;
+            pad || trench || bridge || crown
         })
     })
 }
@@ -785,12 +1053,17 @@ pub fn no_grass(x: f32, z: f32) -> bool {
             let r = |lo: Vec2, hi: Vec2| inside(l, lo, hi);
             match site.kind {
                 Kind::Mine => r(Vec2::new(-TRENCH_HALF - 0.6, -0.4), Vec2::new(TRENCH_HALF + 0.6, TRENCH_LEN + 0.6)),
-                Kind::Cabin => r(Vec2::new(-3.6, -3.8), Vec2::new(3.6, 2.9)),
+                // По наружным стенам с трубой и крыльцом: старые размеры оставляли траву в избе у стен.
+                Kind::Cabin => r(Vec2::new(-5.4, -4.6), Vec2::new(5.4, 3.6)),
                 Kind::Storage => r(Vec2::new(-4.4, -2.0), Vec2::new(4.4, 3.0)),
                 Kind::Outpost => r(Vec2::new(-11.5, -10.3), Vec2::new(11.5, 3.7)),
                 Kind::Hq => r(Vec2::new(-11.6, -9.6), Vec2::new(11.6, 16.6)),
                 Kind::Tower => r(Vec2::new(-2.6, -2.6), Vec2::new(2.6, 2.6)),
                 Kind::Well => l.length() < 1.75,
+                Kind::Boat => r(Vec2::new(-3.0, -7.6), Vec2::new(3.0, 7.6)),
+                Kind::Ruins => l.length() < 6.6,
+                Kind::King => l.length() < 10.0,
+                Kind::Fort => r(Vec2::new(-2.8, -0.4), Vec2::new(2.8, super::fort::TRENCH + 0.9)) || l.distance(Vec2::new(0.0, -4.3)) < 4.7,
                 _ => false,
             }
         })
@@ -805,6 +1078,10 @@ pub fn hole_cell(x: i32, z: i32) -> bool {
             Kind::Mine => {
                 let l = site.to_local(p);
                 l.x.abs() < TRENCH_HALF && l.y > 0.0 && l.y < TRENCH_LEN
+            }
+            Kind::Fort => {
+                let l = site.to_local(p);
+                l.x.abs() < 2.0 && l.y > 0.0 && l.y < super::fort::TRENCH
             }
             // Под стволом колодца земли нет: виден тёмный ствол и вода.
             Kind::Well => p.distance(site.pos) < 0.8,
@@ -822,7 +1099,9 @@ pub fn no_dig(x: f32, z: f32) -> bool {
             let pad = site.pads().iter().any(|(c, h, _)| outside(l, *c, *h) < 1.0);
             let (tlo, thi) = old_tunnels_rect();
             let mine = site.kind == Kind::Mine && (inside(l, Vec2::new(-TRENCH_HALF - 1.0, -1.0), Vec2::new(TRENCH_HALF + 1.0, TRENCH_LEN + 1.0)) || inside(l, tlo - Vec2::splat(3.0), thi + Vec2::splat(3.0)));
-            pad || mine
+            let fort = site.kind == Kind::Fort && super::fort::roofed(l);
+            let king = site.kind == Kind::King && l.length() < super::king::GARDEN + 0.5;
+            pad || mine || fort || king
         })
     })
 }
@@ -865,6 +1144,11 @@ pub fn mine_walkable(site: &Site, l: Vec2, r: f32) -> bool {
         let w = site.to_world(l + *d * r);
         !crate::camp::oldmine::solid(Vec3::new(w.x, y, w.y))
     })
+}
+
+/// Постройка вида `kind`, чья рамка накрывает точку: быстрый поиск по ячейкам.
+pub fn nearest_near(kind: Kind, p: Vec2) -> Option<Site> {
+    with(|s| s.near(p).find(|x| x.kind == kind).copied())
 }
 
 /// Ближайшая постройка вида `kind`.

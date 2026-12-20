@@ -26,7 +26,7 @@ pub struct MineRoot;
 
 /// Корень одного этажа (дочерний `MineRoot`): дальние этажи не рисуются.
 #[derive(Component)]
-struct FloorRoot {
+pub(super) struct FloorRoot {
     floor: usize,
     /// Виден, если камера не дальше стольких метров от границы этажа.
     margin: f32,
@@ -85,7 +85,7 @@ pub struct TorchLight {
 
 /// Факел шахты на стене: `into` — в стену. Стену выкопали — факел падает предметом (`wall_torches`).
 #[derive(Component)]
-struct WallTorch {
+pub(super) struct WallTorch {
     into: Vec3,
     /// Опору уже видели в этой игре. Нет — стену выкопали раньше (копание из сохранения): факел
     /// просто не появляется, без предмета, иначе каждая загрузка давала бы новый факел.
@@ -392,6 +392,12 @@ fn gem_layers(
 
 pub struct UndergroundPlugin;
 
+/// Системы, которые ставят руду: номер записан сразу, а сам камень появляется, только когда применятся команды.
+/// Кто снимает `snapshot` (сеть, сохранение), идёт после них: иначе только что поставленная руда считалась
+/// выбитой и пропадала у других игроков (найдено 2026-12-20).
+#[derive(SystemSet, Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct OreSpawn;
+
 impl Plugin for UndergroundPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(super::mine_fx::MineFxPlugin)
@@ -402,11 +408,11 @@ impl Plugin for UndergroundPlugin {
             .add_systems(
                 Update,
                 (
-                    (apply_pending, apply_digs, spawn_veins, fall_ores, auto_support, collapse, remesh).chain(),
-                    stream_surface_ores.after(crate::world::stream::stream_chunks),
-                    stream_sea_ores,
+                    (apply_pending, apply_digs, spawn_veins, fall_ores, auto_support, collapse, remesh).chain().in_set(OreSpawn),
+                    stream_surface_ores.after(crate::world::stream::stream_chunks).in_set(OreSpawn),
+                    stream_sea_ores.in_set(OreSpawn),
                     drop_loose_sea_ores.before(ore_drops),
-                    stream_old_ores,
+                    stream_old_ores.in_set(OreSpawn),
                     drop_loose_old_ores.before(ore_drops),
                     summon_cmd,
                     ore_drops,
@@ -419,11 +425,12 @@ impl Plugin for UndergroundPlugin {
                     pickup_nuggets.after(Aiming).run_if(crate::menu::playing),
                     (torches, mine_flames, wall_torches.run_if(crate::menu::playing)),
                     light_budget,
-                    show_root,
+                    (show_root, super::mine_far::cull).chain(),
                     mine_cmd,
                     (rockfall_start, rockfall_drop).chain().run_if(crate::menu::playing),
                 ),
             )
+            .add_systems(PreUpdate, super::mine_far::spawn_shell)
             .add_systems(PostUpdate, ambience);
     }
 }
@@ -1507,7 +1514,7 @@ fn twinkles(
     time: Res<Time>,
     camera: Query<&GlobalTransform, With<PlayerCamera>>,
     parents: Query<&GlobalTransform, Without<Twinkle>>,
-    mut q: Query<(&Twinkle, &ChildOf, &InheritedVisibility, &mut Transform)>,
+    mut q: Query<(&Twinkle, &ChildOf, &ViewVisibility, &mut Transform)>,
 ) {
     let Ok(cam) = camera.single() else {
         return;
@@ -2680,7 +2687,18 @@ fn depth_blend(cam: Vec3) -> f32 {
 
 /// Темнота вокруг камеры: шахта лагеря или ходы заброшенных шахт построек.
 fn dark_blend(cam: Vec3) -> f32 {
-    depth_blend(cam).max(super::oldmine::darkness(cam))
+    depth_blend(cam).max(super::oldmine::darkness(cam)).max(crate::structures::fort::darkness(cam))
+}
+
+/// Туман шахты на высоте `y`: где начинается и где полностью чёрный, м. Видно тем дальше, чем выше этаж.
+pub(super) fn fog_range(y: f32) -> (f32, f32) {
+    let light = floor_light(y);
+    (2.5 + 1.5 * light, 10.0 + 7.0 * light)
+}
+
+/// Камера в шахте лагеря, где туман уже полный и чёрный (не ствол, не крепость, не технический сектор).
+pub(super) fn dark_full(cam: Vec3) -> bool {
+    cam.y < MINE_TOP && depth_blend(cam) >= 1.0 && !super::layout::in_shaft(cam.x, cam.z) && crate::structures::fort::darkness(cam) <= 0.0
 }
 
 /// Камера в шахте или в стволе (или лифт едет): шахта видна.
@@ -2745,19 +2763,25 @@ fn ambience(
     if u <= 0.0 {
         return;
     }
-    let dark = Color::BLACK;
+    // В крепости залы большие и свой холодный свет: туман дальше, не чёрный.
+    let fort = crate::structures::fort::darkness(cam.translation()) > 0.0;
+    let dark = if fort { Color::srgb(0.012, 0.03, 0.034) } else { Color::BLACK };
     clear.0 = lerp_color(clear.0, dark, u);
     for mut f in &mut fog {
-        f.color = lerp_color(f.color, Color::BLACK, u);
-        if u >= 1.0 {
-            // Видно тем дальше, чем выше этаж: плавно от первого к седьмому.
-            let light = floor_light(cam.translation().y);
-            f.falloff = FogFalloff::Linear { start: 2.5 + 1.5 * light, end: 10.0 + 7.0 * light };
+        f.color = lerp_color(f.color, dark, u);
+        if fort {
+            if u >= 1.0 {
+                f.falloff = FogFalloff::Linear { start: 10.0, end: 46.0 };
+            }
+        } else if u >= 1.0 {
+            let (start, end) = fog_range(cam.translation().y);
+            f.falloff = FogFalloff::Linear { start, end };
         }
     }
     let light = floor_light(cam.translation().y);
-    ambient.brightness += (TOP_AMBIENT * light - ambient.brightness) * u;
-    ambient.color = lerp_color(ambient.color, Color::srgb(1.0, 0.85, 0.7), u);
+    let glow = if fort { 175.0 } else { TOP_AMBIENT * light };
+    ambient.brightness += (glow - ambient.brightness) * u;
+    ambient.color = lerp_color(ambient.color, if fort { Color::srgb(0.66, 0.92, 0.95) } else { Color::srgb(1.0, 0.85, 0.7) }, u);
     for mut l in &mut sun {
         l.illuminance *= 1.0 - u;
     }

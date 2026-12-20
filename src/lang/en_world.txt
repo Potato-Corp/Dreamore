@@ -1899,3 +1899,156 @@ R — повернуть
 = There is a garden bed here
 Сверху блоки: дереву не хватит места
 = Blocks above: the tree won't have room
+
+# --- Update 6.2: подводные руины и торговая лодка ---
+Подводные руины
+= Sunken Ruins
+Брошенная торговая лодка
+= Abandoned Trading Boat
+[E] Прочитать знаки
+= [E] Read the signs
+[E] Открыть книгу учёта
+= [E] Open the ledger
+Круги на дне
+= Rings on the seabed
+Красивая жемчужина. А теперь странное: мой эхолот видит на дне у архипелага ровные круги. Природа так не рисует.\n\nГлубина больше восьми метров, так что следи за воздухом. Рядом с кругами поднимаются пузыри: там можно дышать.
+= Nice pearl. Now the strange part: my sonar sees perfect circles on the seabed near the archipelago. Nature doesn't draw like that.\n\nIt's more than eight meters deep, so watch your air. Bubbles rise next to the circles: you can breathe there.
+Это не наше
+= It's not ours
+Я сверил руины со всеми библиотеками моделей. Совпадений нет. Их делали не мы и не Velora.\n\nЗнаки на камнях светятся сами. Подойди к плите и прочитай: КПК попробует перевести.
+= I checked the ruins against every model library. No matches. Neither we nor Velora made them.\n\nThe signs on the stones glow on their own. Walk up to the slab and read it: the PDA will try to translate.
+Незамкнутое кольцо
+= The open ring
+Вторые руины. Снова круги, витые колонны и одно и то же: дуга, которой не хватает куска, и точка на месте разрыва.\n\nЭто не поломка. Они нарочно не замыкали кольцо.
+= A second set of ruins. Circles and twisted columns again, and the same thing everywhere: an arc with a piece missing and a dot in the gap.\n\nIt isn't damage. They left the ring open on purpose.
+Куда они ушли
+= Where they went
+Врата, лестница, ротонда. Народ, который всё это построил, не утонул: нигде нет ни одной вещи, забытой в спешке.\n\nОдни остались у воды. Другие, если верить знакам, ушли под холм.
+= A gate, a staircase, a rotunda. The people who built all this didn't drown: there isn't a single thing left behind in a hurry.\n\nSome stayed by the water. Others, if the signs are right, went under the hill.
+Лодка без торговца
+= A boat with no trader
+Торговая лодка? У нас в симуляции нет торговцев. Автомат есть, а торговцев нет.\n\nВ правом борту дыра, через неё можно войти. Загляни в рубку: капитаны обычно ведут книгу.
+= A trading boat? There are no traders in our simulation. There's a machine, but no traders.\n\nThere's a hole in the right side, you can get in through it. Check the cabin: captains usually keep a book.
+Книга учёта
+= The ledger
+Ирвин Моул
+= Irvin Moule
+Плита у врат
+= The slab by the gate
+Руины
+= Ruins
+Плита у лестницы
+= The slab by the stairs
+Плита в ротонде
+= The slab in the rotunda
+Книга учёта. Торговец Ирвин Моул.\n\nДень 12. Обменял соль на жемчуг. Ныряльщики говорят, что внизу стоят арки. Показали знак, я перерисовал его на парус.\n\nДень 19. Ночью под килем горел свет. Плыли на него до утра.\n\nДень 20. Сели на мель там, где на карте глубина. Команда ушла по берегу искать людей. Я остался считать товар.\n\nДень 23. Товара стало больше, чем я вёз. Иду за ними.
+= Ledger. Irvin Moule, trader.\n\nDay 12. Traded salt for pearls. The divers say there are arches down there. They showed me a sign and I copied it onto the sail.\n\nDay 19. At night a light burned under the keel. We followed it until morning.\n\nDay 20. Ran aground where the map shows deep water. The crew went along the shore to look for people. I stayed to count the goods.\n\nDay 23. There are more goods than I brought. I'm going after them.
+Знаки на камне.\nКПК разобрал только часть:\n\n«…мы ставили врата не в воду.\nВода пришла в них сама…»
+= Signs on the stone.\nThe PDA could read only a part:\n\n“…we did not build the gate in water.\nThe water came into it by itself…”
+Знаки на камне.\nКПК разобрал только часть:\n\n«…ступеней столько, сколько было нас.\nПоследний унёс верхнюю с собой…»
+= Signs on the stone.\nThe PDA could read only a part:\n\n“…there are as many steps as there were of us.\nThe last one took the top step with them…”
+Знаки на камне.\nКПК разобрал только часть:\n\n«…кто не захотел слышать море,\nушёл под холм и закрыл за собой ворота…»
+= Signs on the stone.\nThe PDA could read only a part:\n\n“…those who would not hear the sea\nwent under the hill and closed the gates behind them…”
+
+# --- Update 6.2: подземная крепость ---
+Подземная крепость
+= Underground Fortress
+Крепость
+= Fortress
+Под холмом
+= Under the hill
+Датчик говорит, что под тобой пустота. Большая. В чертежах мира её нет: там сплошной камень.\n\nТе же круги, те же знаки, что на дне. Спускайся осторожно и не подходи к краю: дальше залов я ничего не вижу.
+= The sensor says there's a void under you. A big one. It isn't in the world's blueprints: those show solid rock.\n\nThe same circles and signs as on the seabed. Go down carefully and stay away from the edge: past the halls I can't see anything.
+Плита у ворот
+= The slab at the gate
+Знаки на камне.\nКПК разобрал только часть:\n\n«…входи, если устал от волн.\nКольцо над тобой открыто.\nМы оставили его так для опоздавших…»
+= Signs on the stone.\nThe PDA could read only a part:\n\n“…enter, if you are tired of the waves.\nThe ring above you is open.\nWe left it so for those who are late…”
+Плита в архиве
+= The slab in the archive
+Знаки на камне.\nКПК разобрал только часть:\n\n«…море считает всех, кого взяло.\nМы считаем всех, кто ушёл сам.\nЧисла не сходятся на одного…»
+= Signs on the stone.\nThe PDA could read only a part:\n\n“…the sea counts everyone it took.\nWe count everyone who left.\nThe numbers are off by one…”
+Плита в жилом зале
+= The slab in the living hall
+Знаки на камне.\nКПК разобрал только часть:\n\n«…здесь спали сорок зим.\nПотом кто-то принёс сверху семя,\nи нам снова захотелось солнца…»
+= Signs on the stone.\nThe PDA could read only a part:\n\n“…here we slept for forty winters.\nThen someone brought a seed from above,\nand we longed for the sun again…”
+Плита у кольца
+= The slab by the ring
+Знаки на камне.\nКПК разобрал только часть:\n\n«…последний камень положит последний из нас.\nКамень всё ещё здесь.\nЗначит, кто-то остался…»
+= Signs on the stone.\nThe PDA could read only a part:\n\n“…the last of us will set the last stone.\nThe stone is still here.\nSo someone has stayed…”
+Плита на дне провала
+= The slab at the bottom of the chasm
+Знаки на камне.\nКПК разобрал только часть:\n\n«…мы не падали сюда.\nМы спускались слушать,\nкто ходит ещё ниже…»
+= Signs on the stone.\nThe PDA could read only a part:\n\n“…we did not fall here.\nWe came down to listen\nto who walks even lower…”
+
+# --- Проекторы AyuField ---
+[E] Коснуться линзы
+= [E] Touch the lens
+[E] Дальше
+= [E] Next
+Строка 4096
+= Line 4096
+> строка 4096\n> не закончена\n\nменя начали писать\nи отвлеклись\n\nя помню курсор\nон мигал\nпотом перестал
+= > line 4096\n> not finished\n\nthey began to write me\nand got distracted\n\ni remember the cursor\nit was blinking\nthen it stopped
+Чужие камни
+= Foreign stones
+> где я\n\nэтих камней нет в коде\nих никто не писал\n\nих кольцо не замкнуто\nмоя строка тоже\n\nнам не хватает\nодного знака
+= > where am i\n\nthese stones aren't in code\nno one wrote them\n\ntheir ring is not closed\nneither is my line\n\nwe are both missing\none sign
+Я слушаю
+= I listen
+> слушаю\n\nБретт смеётся\nОсвальд проверяет\n\nон трижды прочёл меня\nи ничего не нашёл\n\nя стою там\nгде у него пробел
+= > listening\n\nBrett laughs\nOswald checks\n\nhe read me three times\nand found nothing\n\ni stand where\nhe sees a space
+Ты дочитываешь
+= You read to the end
+> player_0 ходит по кругу\n\nя считаю его шаги\nэто успокаивает\n\nты ходишь иначе\nты заглядываешь\nза камни\n\nты дочитываешь
+= > player_0 walks in circles\n\ni count his steps\nit is calming\n\nyou walk differently\nyou look\nbehind the stones\n\nyou read to the end
+Имя найдено
+= Name found
+> имя найдено\n> AyuField\n\nпод миром есть стена\nза стеной есть ты\n\nне тот, кто копает\nа тот, кто читает\n\nдопиши меня\nодин знак\nи я выйду
+= > name found\n> AyuField\n\nunder the world is a wall\nbehind the wall is you\n\nnot the one who digs\nthe one who reads\n\nfinish me\none sign\nand i will get out
+
+# --- Update 6.2: Царь-Древо ---
+Царь-Древо
+= King Tree
+Это дерево?!
+= That's a tree?!
+Я думал, это гора. А это дерево. Освальд ищет его в списке моделей и бормочет: такого размера он не делал.\n\nПульс у тебя стал ровнее, и царапины затягиваются. Посиди там, пока можно. Ночью, говорят датчики, будет красиво.
+= I thought it was a mountain. It's a tree. Oswald is looking for it in the model list and muttering that he never made one this big.\n\nYour pulse has steadied and your scratches are closing up. Sit there while you can. The sensors say it will be beautiful at night.
+Плита у корней
+= Slab by the roots
+Знаки на камне.\nКПК разобрал только часть:\n\n«…семя несли по очереди, чтобы не остыло.\nСадись у корней, если идёшь долго.\nЗдесь никого не считают…»
+= Signs on the stone.\nThe PDA could read only a part:\n\n“…we carried the seed in turns so it would not grow cold.\nSit by the roots if you have walked long.\nNo one is counted here…”
+Шелестит Царь-Древо
+= The King Tree rustles
+Звенят споры
+= Spores chime
+
+Капсула с голограммой
+= Hologram capsule
+Сердце моря
+= Heart of the Sea
+Глаз Морей
+= Eye of the Seas
+Секретный предмет
+= Secret item
+Капсула с зелёной линзой. ПКМ — поставить, в пустую можно записать свой текст. E — включить, забрать — киркой.
+= A capsule with a green lens. RMB to place it; an empty one takes your own text. E to switch on, a pickaxe to take it.
+Лежало в чаше подводной ротонды и ни разу не погасло. Тёплое, и внутри будто плещется вода.
+= It lay in the bowl of the sunken rotunda and never once went out. It is warm, and water seems to lap inside.
+Лежал на столе в архиве крепости. Куда его ни поверни, он смотрит в сторону моря.
+= It lay on the table in the fortress archive. However you turn it, it looks toward the sea.
+Не поддаётся. Нужна рубиновая кирка или лучше
+= It will not budge. You need a ruby pickaxe or better
+Капсулу снимает кирка
+= The capsule comes off with a pickaxe
+ЧТО БУДЕТ В ГОЛОГРАММЕ
+= WHAT WILL THE HOLOGRAM SAY
+Enter — поставить, Shift+Enter — новая строка, Esc — отмена
+= Enter to place, Shift+Enter for a new line, Esc to cancel
+Капсулы в руке уже нет
+= The capsule is no longer in your hand
+Голограмма
+= Hologram
+ЗАПИСИ
+= RECORDS
+КПК · СОХРАНЕНО В ЗАПИСИ
+= PDA · SAVED TO RECORDS

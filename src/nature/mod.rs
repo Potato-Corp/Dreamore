@@ -215,10 +215,15 @@ impl Body {
                 .is_some_and(|(c, r)| (q - c).xz().length() < r + 0.08),
             Body::Ellipsoid { radii, parts } => {
                 let local = tf.rotation.inverse() * (q - tf.translation);
-                (local / radii).length_squared() < 1.0
-                    || parts
-                        .iter()
-                        .any(|(c, r, rot)| ((rot.inverse() * (local - *c)) / *r).length_squared() < 1.0)
+                // Куча глыб — только сами глыбы: общий овал оставался и там, где глыбы уже отбиты.
+                // Глыба — коробка со скруглёнными углами (четвёртая степень), а не вписанный в неё овал.
+                if parts.n == 0 {
+                    return (local / radii).length_squared() < 1.0;
+                }
+                parts.iter().any(|(c, r, rot)| {
+                    let v = (rot.inverse() * (local - *c)) / *r;
+                    (v * v).length_squared() < 1.0
+                })
             }
             Body::Sphere { lift, r } => q.distance(tf.translation + Vec3::Y * lift) < r,
         }
@@ -261,6 +266,8 @@ enum Shape {
     Circle { at: Vec2, r: f32, below: f32, top: f32, stand: bool },
     /// Камень: эллипсоид, повёрнутый вокруг вертикали.
     Ellipsoid { center: Vec3, radii: Vec3, yaw: f32 },
+    /// Глыба камня: повёрнутая коробка по её настоящим размерам (без запаса на тело).
+    Boulder { center: Vec3, rot: Quat, half: Vec3 },
 }
 
 /// Насколько ниже верха мебели ступни ещё считаются на ней.
@@ -369,7 +376,7 @@ impl Obstacles {
         self.around(near, |v| {
             for (i, shape) in v.iter_mut() {
                 if *i == id
-                    && let Shape::Ellipsoid { center, .. } = shape
+                    && let Shape::Ellipsoid { center, .. } | Shape::Boulder { center, .. } = shape
                 {
                     center.y -= dy;
                 }
@@ -437,6 +444,12 @@ impl Obstacles {
     pub fn rock_top_at(&self, p: Vec2, feet: Option<f32>) -> Option<f32> {
         let mut top: Option<f32> = None;
         for s in self.here(p) {
+            if let Shape::Boulder { center, rot, half } = *s
+                && let Some((lo, hi)) = boulder_span(center, rot, half, p)
+                && feet.is_none_or(|f| lo < f + 1.8 && hi > f - 4.0)
+            {
+                top = Some(top.map_or(hi, |t: f32| t.max(hi)));
+            }
             if let Shape::Ellipsoid { center, radii, yaw } = *s
                 // Камень выше головы (выступ руды в своде шахты) не мешает: раньше он был
                 // «невидимой стеной» посреди хода.
@@ -452,6 +465,39 @@ impl Obstacles {
         }
         top
     }
+
+    /// Не пускает ли камень тело радиуса `r` в точку `p`: он выше шага `step` над ступнями `feet`.
+    /// Глыбы — с запасом на тело (раньше мешала только середина, и игрок входил в камень лицом).
+    pub fn rock_wall(&self, p: Vec2, r: f32, feet: f32, step: f32) -> bool {
+        self.here(p).any(|s| match *s {
+            Shape::Boulder { center, rot, half } => boulder_span(center, rot, half + r, p).is_some_and(|(lo, hi)| lo + r < feet + 1.8 && hi - r > feet + step),
+            Shape::Ellipsoid { center, radii, yaw } if center.y - radii.y < feet + 1.8 => {
+                let local = Vec2::from_angle(-yaw).rotate(p - center.xz());
+                let q = (local.x / radii.x).powi(2) + (local.y / radii.z).powi(2);
+                q < 1.0 && center.y + radii.y * (1.0 - q).sqrt() > feet + step
+            }
+            _ => false,
+        })
+    }
+}
+
+/// Низ и верх повёрнутой коробки на вертикали через точку `p` (`None` — мимо).
+fn boulder_span(center: Vec3, rot: Quat, half: Vec3, p: Vec2) -> Option<(f32, f32)> {
+    let inv = rot.inverse();
+    let (o, d) = (inv * Vec3::new(p.x - center.x, 0.0, p.y - center.z), inv * Vec3::Y);
+    let (mut lo, mut hi) = (f32::MIN, f32::MAX);
+    for k in 0..3 {
+        if d[k].abs() < 1e-5 {
+            if o[k].abs() > half[k] {
+                return None;
+            }
+            continue;
+        }
+        let (a, b) = ((-half[k] - o[k]) / d[k], (half[k] - o[k]) / d[k]);
+        lo = lo.max(a.min(b));
+        hi = hi.min(a.max(b));
+    }
+    (lo < hi).then_some((center.y + lo, center.y + hi))
 }
 
 // ---------- Ветер и следы ----------
@@ -520,9 +566,9 @@ struct GrassTrail {
 struct FoliageHandles(Vec<Handle<FoliageMaterial>>);
 
 /// Ещё материалы с шейдером ветра из других модулей (крестик на стволе): ветер в них
-/// пишется вместе с `FoliageHandles`.
+/// пишется вместе с `FoliageHandles`. Во втором списке — те, что приминаются под ногами, как трава.
 #[derive(Resource, Default)]
-pub struct WindDriven(pub Vec<Handle<FoliageMaterial>>);
+pub struct WindDriven(pub Vec<Handle<FoliageMaterial>>, pub Vec<Handle<FoliageMaterial>>);
 
 /// Номер материала травы в `FoliageHandles` (только ему нужны следы игрока).
 const GRASS_HANDLE: usize = 2;
@@ -829,6 +875,18 @@ pub fn add_part(obstacles: &mut Obstacles, id: u32, tf: &Transform, (c, r, q): &
     obstacles.add_with(id, Shape::Ellipsoid { center, radii: r, yaw: -yaw }, center.xz(), r.x.max(r.z));
 }
 
+/// Доля коробки глыбы, которую занимает камень: углы у неё сколоты (`rocks::boulder_half`).
+const CHUNK_FILL: f32 = 0.9;
+/// Запас на тело игрока у глыб: и в клетки соседей препятствие кладётся с ним.
+const CHUNK_BODY: f32 = 0.35;
+
+/// Глыба камня держит игрока своей настоящей формой.
+fn add_chunk(obstacles: &mut Obstacles, id: u32, tf: &Transform, (c, r, q): &(Vec3, Vec3, Quat)) {
+    let center = tf.translation + tf.rotation * *c;
+    let half = *r * CHUNK_FILL;
+    obstacles.add_with(id, Shape::Boulder { center, rot: tf.rotation * *q, half }, center.xz(), half.length() + CHUNK_BODY);
+}
+
 /// Модели камней из глыб (`rocks::chunk_rock`) по номеру варианта.
 #[derive(Resource, Default)]
 pub struct RockModels(pub Vec<rocks::ChunkRock>);
@@ -899,7 +957,7 @@ fn sync_pieces(
         if let Some(id) = sd.obstacle {
             obstacles.remove(id, tf.translation.xz());
             for part in parts.iter() {
-                add_part(&mut obstacles, id, tf, part);
+                add_chunk(&mut obstacles, id, tf, part);
             }
         }
         sd.hp = sd.hp.min(pc.each * pc.groups() as f32);
@@ -1257,7 +1315,7 @@ pub(crate) fn spawn_grass(
         commands.spawn((
             CoralChunk(chunk),
             crate::world::ChunkOf(chunk),
-            Mesh3d(meshes.add(g.corals.build())),
+            Mesh3d(meshes.add(models::with_final_aabb(g.corals.build()))),
             MeshMaterial3d(trunk_mat.clone()),
             Transform::from_translation(center),
             VisibilityRange::abrupt(0.0, GRASS_DISTANCE),
@@ -1273,7 +1331,7 @@ pub(crate) fn spawn_grass(
             tufts: g.tufts,
         },
         crate::world::ChunkOf(chunk),
-        Mesh3d(meshes.add(g.grass.build_sway(models::grass_sway))),
+        Mesh3d(meshes.add(models::with_final_aabb(g.grass.build_sway(models::grass_sway)))),
         MeshMaterial3d(grass_mat.clone()),
         Transform::from_translation(center),
         VisibilityRange::abrupt(0.0, GRASS_DISTANCE),
@@ -1340,6 +1398,12 @@ pub struct CutGrass {
 #[derive(Message, Clone, Default)]
 pub struct RegrowGrass(pub Vec<IVec2>);
 
+/// Блоки над точкой земли: пучок или цветок шириной `r` и высотой `h` торчал бы сквозь них.
+/// Раньше смотрели одну точку у корня, и трава лезла через плиты, края блоков и блоки чуть над землёй.
+pub(crate) fn built_over(p: Vec3, r: f32, h: f32) -> bool {
+    crate::building::grid::overlaps(p + Vec3::new(-r, 0.08, -r), p + Vec3::new(r, h, r))
+}
+
 /// Чанк травы, в котором лежит точка мира.
 pub fn grass_chunk_of(p: Vec3) -> IVec2 {
     (p.xz() / CHUNK as f32).floor().as_ivec2()
@@ -1355,6 +1419,20 @@ pub(crate) fn grass_chunk(chunk: IVec2, cuts: &[Vec3]) -> GrassMeshes {
     let mut corals = models::Builder::default();
     let mut tufts = 0;
     let test = crate::testworld::active();
+    // Есть ли в этом чанке вообще постройки: в диком чанке каждый пучок их не ищет.
+    let built = {
+        let side = crate::building::grid::CHUNK as f32 * crate::building::grid::CELL;
+        let lo = (chunk * CHUNK).as_vec2() - 1.0;
+        let hi = lo + CHUNK as f32 + 2.0;
+        crate::building::grid::with(|g| {
+            !g.all_free().is_empty()
+                || g.chunk_keys().iter().any(|k| {
+                    let a = k.as_vec3().xz() * side;
+                    a.x < hi.x && a.y < hi.y && a.x + side > lo.x && a.y + side > lo.y
+                })
+        })
+        .unwrap_or(false)
+    };
     let mut cell = cell_rng(cx, cz, 55);
     // Правки 2026-12-12c: «траву гуще» — шаг сетки пучков 0,5 м (было 0,62, пучков ×1,5).
     let step = 0.5;
@@ -1382,7 +1460,7 @@ pub(crate) fn grass_chunk(chunk: IVec2, cuts: &[Vec3]) -> GrassMeshes {
             let ground = terrain::ground_at(x, z);
             let y = terrain::surface_y(x, z) - 0.03;
             // Внутри поставленного блока трава не растёт.
-            if crate::building::grid::solid(Vec3::new(x, y + 0.15, z)) || crate::building::grid::door_at(Vec3::new(x, y + 0.15, z)) {
+            if built && (built_over(Vec3::new(x, y, z), 0.4, 0.75) || crate::building::grid::door_at(Vec3::new(x, y + 0.15, z))) {
                 continue;
             }
             // Водоросли: редкими пятнами на дне от полуметра до четырёх метров глубины.
@@ -1428,7 +1506,13 @@ pub(crate) fn grass_chunk(chunk: IVec2, cuts: &[Vec3]) -> GrassMeshes {
             if roll > (density * 1.6 + 0.5).min(1.0) * edge {
                 continue;
             }
-            let color = terrain::grass_color(nx, nz);
+            // В саду Царь-Древа и обычная трава в тон мху.
+            let k = crate::structures::king::garden_at(x, z);
+            // И реже: иначе не видно грибов и фонариков сада.
+            if (roll * 97.0).fract() < 0.88 * k {
+                continue;
+            }
+            let color = if k > 0.0 { terrain::moss_mix(nx, nz, k) } else { terrain::grass_color(nx, nz) };
             // Янтарный Лес: свой вид травы; у края леса виды перемешаны.
             let at = Vec3::new(x, y, z) - center;
             if terrain::amber_weight(x, z) > 0.15 + 0.7 * cell_rng(cx * 64 + gx, cz * 64 + gz, 57).next() {
@@ -1515,7 +1599,7 @@ fn rebuild_grass(
                 }
                 gc.tufts = g.tufts;
                 if let Some(mut m) = meshes.get_mut(&mesh.0) {
-                    *m = g.grass.build_sway(models::grass_sway);
+                    *m = models::with_final_aabb(g.grass.build_sway(models::grass_sway));
                 }
                 break;
             }
@@ -1563,7 +1647,11 @@ fn rebuild_grass(
     }
 }
 
-/// Каждый кадр: следы игрока в траве и ветер — в материалы растительности.
+/// Как часто следы в траве уходят в материал, с.
+const TRAIL_STEP: f32 = 1.0 / 40.0;
+
+/// Следы игрока в траве и ветер — в материалы растительности.
+#[allow(clippy::too_many_arguments)]
 fn update_foliage(
     time: Res<Time>,
     wind: Res<Wind>,
@@ -1572,8 +1660,14 @@ fn update_foliage(
     extra: Res<WindDriven>,
     player: Query<&Transform, With<Player>>,
     mut materials: ResMut<Assets<FoliageMaterial>>,
+    mut wait: Local<f32>,
 ) {
-    let dt = time.delta_secs();
+    // Следы меняют материал травы, и Bevy обходит все её чанки: хватает 40 раз в секунду, на глаз то же.
+    *wait += time.delta_secs();
+    if *wait < TRAIL_STEP {
+        return;
+    }
+    let dt = std::mem::take(&mut *wait);
     for p in &mut trail.points {
         p.1 -= dt / TRAIL_SECS;
     }
@@ -1582,7 +1676,8 @@ fn update_foliage(
     if let Ok(tf) = player.single() {
         let at = tf.translation.xz();
         // Новый след, когда игрок отошёл от последнего на полметра и стоит на земле.
-        let on_ground = tf.translation.y - terrain::surface_y(at.x, at.y) < 0.6;
+        // В шахте под травой следов нет.
+        let on_ground = (tf.translation.y - terrain::surface_y(at.x, at.y)).abs() < 0.6;
         if on_ground {
             current = Some(at);
             if trail.points.last().is_none_or(|l| l.0.distance(at) > 0.5) {
@@ -1605,8 +1700,8 @@ fn update_foliage(
     // Материал меняем, только если значения правда другие: изменённый материал заставляет Bevy
     // каждый кадр заново проверять все объекты с ним (тысячи пальм — это был главный тормоз кадра).
     // Следы игрока нужны только траве (у пальм и кустов приминания нет), ветер почти не меняется.
-    for (k, h) in handles.0.iter().chain(&extra.0).enumerate() {
-        let trail_too = k == GRASS_HANDLE;
+    let plain = handles.0.iter().enumerate().map(|(k, h)| (k == GRASS_HANDLE, h)).chain(extra.0.iter().map(|h| (false, h)));
+    for (trail_too, h) in plain.chain(extra.1.iter().map(|h| (true, h))) {
         let same = materials.get(h).is_none_or(|m| {
             m.extension.wind == wind_v && (!trail_too || m.extension.trail.points == points)
         });
@@ -1668,6 +1763,37 @@ mod tests {
         assert!(o.furniture_top(p, 0.3, 20.0).is_none());
     }
 
+    /// Под блоком, который висит чуть над землёй, и вплотную к нему трава не растёт; снесли — вернулась.
+    #[test]
+    fn no_grass_through_blocks() {
+        use crate::building::{blocks::Block, grid, shapes};
+        let _g = terrain::lock_seed(0);
+        // Луг 4 × 4 м без лагеря и построек, целиком в одном чанке.
+        let meadow = |x: f32, z: f32| {
+            (0..25).all(|i| {
+                let (x, z) = (x - 0.5 + (i % 5) as f32, z - 0.5 + (i / 5) as f32);
+                terrain::ground_at(x, z) == Ground::Grass && !crate::camp::layout::no_grass(x, z) && !crate::structures::sites::no_grass(x, z)
+            })
+        };
+        let side = CHUNK as f32;
+        let (x, z) = (-40..40)
+            .flat_map(|i| (-40..40).map(move |k| (i as f32 * 4.0, k as f32 * 4.0)))
+            .find(|(x, z)| x.rem_euclid(side) < side - 5.0 && z.rem_euclid(side) < side - 5.0 && x.rem_euclid(side) > 1.0 && z.rem_euclid(side) > 1.0 && meadow(*x, *z))
+            .expect("луг на острове есть");
+        let ch = grass_chunk_of(Vec3::new(x, 0.0, z));
+        let wild = grass_chunk(ch, &[]).tufts;
+        let cell = grid::world_cell(Vec3::new(x, terrain::surface_y(x, z) + 0.5, z));
+        let part = grid::Part { block: Block::Stone, mask: shapes::FULL, orient: 0 };
+        let all = || (0..9).map(|i| cell + IVec3::new(i % 3, 0, i / 3));
+        grid::with_mut(|g| all().for_each(|c| { g.add(c, part); }));
+        let under = grass_chunk(ch, &[]).tufts;
+        let p = (cell.as_vec3() + Vec3::new(1.5, 0.0, 1.5)) * grid::CELL;
+        assert!(built_over(p - Vec3::Y * 0.4, 0.4, 0.75) && !built_over(p + Vec3::X * 5.0, 0.4, 0.75));
+        grid::with_mut(|g| g.clear());
+        assert!(wild >= under + 5, "пучков {wild} → {under}");
+        assert_eq!(grass_chunk(ch, &[]).tufts, wild);
+    }
+
     #[test]
     fn trunks_push_out_and_rocks_have_tops() {
         let mut o = Obstacles::default();
@@ -1682,6 +1808,15 @@ mod tests {
         let p = o.push_out(Vec2::new(10.5, 10.0), 0.3);
         assert!((p - Vec2::new(10.0, 10.0)).length() >= 1.29);
 
+        // Глыба: стена на уровне груди с запасом на тело, с крыши видно верх, в стороне свободно.
+        let mut b = Obstacles::default();
+        let id = b.add_boulders(&[]);
+        add_chunk(&mut b, id, &Transform::from_xyz(5.0, 1.0, 5.0), &(Vec3::ZERO, Vec3::new(1.0, 1.0, 0.5), Quat::from_rotation_y(0.4)));
+        let c = Vec2::splat(5.0);
+        assert!((b.rock_top(c).unwrap() - (1.0 + CHUNK_FILL)).abs() < 1e-3);
+        assert!(b.rock_wall(c, 0.25, 0.0, 0.45) && !b.rock_wall(c, 0.25, 1.9, 0.45), "сверху на ней стоят");
+        let out = c + Vec2::from_angle(-0.4) * (CHUNK_FILL + 0.15);
+        assert!(b.rock_top(out).is_none() && b.rock_wall(out, 0.25, 0.0, 0.45) && !b.rock_wall(out, 0.1, 0.0, 0.45), "запас на тело");
         let rock = Shape::Ellipsoid {
             center: Vec3::new(0.0, 5.0, 0.0),
             radii: Vec3::new(2.0, 1.0, 1.0),

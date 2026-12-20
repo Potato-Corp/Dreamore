@@ -44,7 +44,11 @@ impl Discovered {
 
     /// Рецепты, открытые с самого начала.
     pub fn always(item: Item) -> bool {
-        matches!(item, Item::Rope | Item::Workbench | Item::Tent | Item::Bed)
+        matches!(
+            item,
+            Item::Rope | Item::Workbench | Item::Tent | Item::Bed | Item::Furnace | Item::Glass | Item::EarthStaff
+                | Item::Block(crate::building::blocks::Block::Kiln | crate::building::blocks::Block::Locksmith)
+        )
     }
 
     /// Открыт ли рецепт.
@@ -1048,11 +1052,16 @@ mod tests {
         let mut d = Discovered::default();
         let open = |d: &Discovered, out: Item| RECIPES.iter().any(|r| r.out == out && d.recipe(r));
         assert!(open(&d, Item::Rope) && open(&d, Item::Workbench));
-        assert!(!open(&d, Item::Furnace) && !open(&d, Item::CookedFish));
+        // Открыты с самого начала (правки 2026-12-19).
+        use crate::building::blocks::Block;
+        for i in [Item::Furnace, Item::Glass, Item::EarthStaff, Item::Block(Block::Kiln), Item::Block(Block::Locksmith)] {
+            assert!(open(&d, i), "{i:?}");
+        }
+        assert!(!open(&d, Item::Chest) && !open(&d, Item::CookedFish));
         d.0.insert(Item::Wood);
-        assert!(!open(&d, Item::Furnace), "нужны все материалы");
+        assert!(!open(&d, Item::Chest), "нужны все материалы");
         d.0.insert(Item::Stone);
-        assert!(open(&d, Item::Furnace));
+        assert!(open(&d, Item::Chest));
         assert!(!open(&d, Item::Anvil), "наковальня ждёт железа");
         d.0.insert(Item::IronIngot);
         assert!(open(&d, Item::Anvil));
@@ -1074,7 +1083,7 @@ mod tests {
     /// Клетки влезают на лист без прокрутки (до двух листов).
     #[test]
     fn pages_fit() {
-        assert!(RECIPES.len() < PER * 2);
+        assert!(RECIPES.len() <= PER * 2);
         assert!([Mineral::ALL.len(), Species::ALL.len()].into_iter().all(|n| n <= PER * 2));
     }
 }

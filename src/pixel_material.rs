@@ -242,10 +242,6 @@ impl PixelMaterials {
                 ramps[t * 4 + k] = linear(Srgba::rgb(mix(c.red, tint.red), mix(c.green, tint.green), mix(c.blue, tint.blue)));
             }
         }
-        let flags = (s.texel_snap as u32)
-            | ((s.light_banding as u32) << 1)
-            | (((s.fog && def.fog) as u32) << 2)
-            | ((s.dither as u32) << 3);
         let pattern = match def.pattern {
             Pattern::Flat => 0.0,
             Pattern::Wood => 1.0,
@@ -264,6 +260,13 @@ impl PixelMaterials {
             Pattern::GemTile => 14.0,
             Pattern::Meteor => 15.0,
         };
+        // Сетка дизеринга — только в шахтах. Камни в ямах на улице и блоки построек (узоры с 6) без неё
+        // (правки 2026-12-19).
+        let street = name == "rock_dig" || pattern >= 6.0;
+        let flags = (s.texel_snap as u32)
+            | ((s.light_banding as u32) << 1)
+            | (((s.fog && def.fog) as u32) << 2)
+            | (((s.dither && !street) as u32) << 3);
         // У руды на месте оси — вариант узора.
         let axis = match (def.pattern, axis) {
             (Pattern::Ore | Pattern::Gem, _) => def.variant as f32,

@@ -131,6 +131,11 @@ fn sync(mut commands: Commands, mut assets: ResMut<DisplayAssets>, mut meshes: R
             });
             continue;
         }
+        if crate::structures::pearls::is_pearl(stack.item) {
+            let at = if frame { Transform::from_xyz(0.0, 0.0, FRAME_ROOM * 0.5).with_scale(Vec3::new(1.0, 1.0, 0.12)) } else { Transform::IDENTITY };
+            e.with_child((crate::structures::pearls::PearlLook { item: stack.item, r: size * 0.36, layer: None }, at, Visibility::Inherited));
+            continue;
+        }
         let (mesh, center, ext) = shape(&mut assets, &mut meshes, &stack);
         let k = size / ext.max_element();
         // Лезвие меча и кирка сделаны ребром к себе: показываем широкой стороной.

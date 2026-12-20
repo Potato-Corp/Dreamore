@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use std::io::{self, Read};
 
 /// Версия протокола. Разные версии друг к другу не подключаются.
-pub const VERSION: u32 = 18;
+pub const VERSION: u32 = 24;
 /// Порт по умолчанию (TCP).
 pub const DEFAULT_PORT: u16 = 47_310;
 /// Больше кадр не бывает: снимок мира с раскопками — единицы мегабайт.
@@ -230,6 +230,8 @@ pub enum Change {
     Cave { old: bool, at: [f32; 3] },
     /// Скошен стог (номер `camp::Haystack::k`, `camp::LAMP_GONE` — фонарь лагеря снят).
     Hay(u8),
+    /// Сундуки этой постройки уже выданы (`structures::Stocked`): у другого игрока второй раз не появятся.
+    Stocked(u32),
     /// Лифт шахты едет на остановку (0 — поверхность).
     Lift(u8),
     /// Проигрыватель в точке `at`: какая пластинка стоит и играет ли.
@@ -256,6 +258,8 @@ pub enum Change {
     HamPut { at: [f32; 3], coat: u8 },
     /// Серное облако из ведра.
     Cloud { at: [f32; 3] },
+    /// Текст голограммы, которую написал игрок (`structures::holo::Texts`).
+    HoloText { id: u32, text: String },
 }
 
 pub fn encode(msg: &Msg) -> Vec<u8> {

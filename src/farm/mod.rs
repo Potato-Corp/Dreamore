@@ -557,7 +557,9 @@ fn right_click(
     let sel = inv.selected;
     if let Some(crop) = crop {
         if hands.request(cell, Act::Plant(crop)) {
-            inv.use_one(sel);
+            if !rules.creative() {
+                inv.use_one(sel);
+            }
             crate::sound::play_at(crate::sound::SfxId::PickDirt, center(cell));
         }
     } else if let Some((r, empty)) = water

@@ -36,7 +36,7 @@ pub struct Record {
 const VINYL: Rgb = [0.07, 0.07, 0.08];
 
 // Номера входят в сохранения: старые шесть временных пластинок заменены этими на тех же местах.
-pub const RECORDS: [Record; 7] = [
+pub const RECORDS: [Record; 8] = [
     Record { id: "amber", item_id: "record_amber", name: "Пластинка «Amber»", label: [[0.98, 0.80, 0.26], [0.94, 0.50, 0.12], [0.48, 0.26, 0.10]], rim: VINYL },
     Record { id: "grass", item_id: "record_grass", name: "Пластинка «Grass»", label: [[0.78, 0.97, 0.22], [0.55, 0.86, 0.36], [0.16, 0.58, 0.20]], rim: VINYL },
     Record { id: "juice", item_id: "record_juice", name: "Пластинка «Juice»", label: [[0.99, 0.88, 0.30], [0.97, 0.93, 0.80], [0.84, 0.72, 0.52]], rim: VINYL },
@@ -45,6 +45,8 @@ pub const RECORDS: [Record; 7] = [
     Record { id: "nubs", item_id: "record_nubs", name: "Пластинка «Nubs»", label: [[0.42, 0.72, 1.0], [0.28, 0.58, 0.96], [0.18, 0.44, 0.88]], rim: [0.96, 0.80, 0.19] },
     // Бывшая песня титров (2026-12-10): золотой центр, серый ободок.
     Record { id: "room", item_id: "record_room", name: "Пластинка «Room»", label: [[1.0, 0.88, 0.42], [0.94, 0.72, 0.22], [0.72, 0.50, 0.12]], rim: [0.56, 0.56, 0.59] },
+    // Update 6.2, песня обновления про стройку: наоборот, сама пластинка оранжевая, середина чёрная.
+    Record { id: "built_by_hand", item_id: "record_built_by_hand", name: "Пластинка «Built By Hand»", label: [[0.05, 0.05, 0.06], [0.08, 0.075, 0.08], [0.13, 0.115, 0.11]], rim: [0.96, 0.47, 0.10] },
 ];
 
 pub fn record(n: u8) -> Option<&'static Record> {
@@ -765,6 +767,23 @@ mod tests {
             let p = track(n).unwrap();
             assert!(crate::assets_dir().join(&p).is_file(), "нет файла {p}");
         }
+    }
+
+    /// Песня Update 6.2 читается декодером игры до конца (3:10), и пластинка попадается в сундуках.
+    #[test]
+    fn built_by_hand_plays_to_the_end() {
+        use bevy::audio::Decodable;
+        let n = RECORDS.iter().position(|r| r.id == "built_by_hand").expect("пластинка есть") as u8;
+        let bytes = std::fs::read(crate::assets_dir().join(track(n).expect("файл есть"))).expect("файл читается");
+        let samples = AudioSource { bytes: bytes.into() }.decoder().count();
+        let secs = samples as f32 / (48_000.0 * 2.0);
+        assert!((188.0..192.0).contains(&secs), "{secs} с");
+        let found = (0..3000u64).any(|s| {
+            let mut slots = [None; crate::inventory::CHEST_SLOTS];
+            maybe_add(&mut slots, s);
+            slots.iter().flatten().any(|s| s.item == Item::Record(n))
+        });
+        assert!(found, "ни в одном сундуке");
     }
 
     #[test]

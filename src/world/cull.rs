@@ -30,7 +30,7 @@ const MARGIN: f32 = 3.0;
 
 /// Нужно ли скрывать поверхность при камере в `cam`.
 pub fn hide_surface(cam: Vec3, ride: bool) -> bool {
-    if crate::sector::inside(cam) {
+    if crate::sector::inside(cam) || crate::structures::fort::sealed(cam) {
         return true;
     }
     if ride || cam.y > mine::MINE_TOP - MARGIN {

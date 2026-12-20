@@ -192,6 +192,7 @@ pub fn breach_ok(q: Vec2) -> bool {
         && zone::depth(q.x, q.y) >= k::BORDER_SAFE
         && terrain::ground_at(q.x, q.y) == terrain::Ground::Sand
         && !built_near(Vec3::new(q.x, terrain::surface_y(q.x, q.y), q.y), k::BUILT_SAFE)
+        && !crate::structures::king::peaceful(Vec3::new(q.x, terrain::surface_y(q.x, q.y), q.y))
 }
 
 /// Начать бросок по игроку в `ppos`. Нет точки для выныривания — `false` (остаётся остывание).

@@ -144,7 +144,9 @@ fn depth_light(c: vec2<i32>, size: vec2<i32>) -> vec3<f32> {
 }
 
 fn lit(c: vec2<i32>, size: vec2<i32>) -> vec4<f32> {
-    let s = textureLoad(screen, c, 0);
+    var s = textureLoad(screen, c, 0);
+    // Луч голограммы складывает непрозрачность: дальше по кадру она нужна не больше единицы.
+    s.a = min(s.a, 1.0);
     // Вода (альфа < 0.89) в глубину не пишет: там видно дно, тень от него легла бы на волны.
     if (s.a < 0.89 || (light.ao.x <= 0.0 && light.ao.z <= 0.0)) {
         return s;
@@ -248,6 +250,11 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
         let c = min((p / top) * top + vec2<i32>(top / 2), size - vec2<i32>(1, 1));
         let hand = textureLoad(depth, c, 0) > 0.0 || textureLoad(depth, p, 0) > 0.0;
         return textureLoad(screen, select(p, c, hand), 0);
+    }
+    // Голограмма (structures/holo.rs): своей глубины у неё нет, непрозрачность больше единицы — её метка.
+    let raw = textureLoad(screen, p, 0);
+    if (raw.a > 1.3) {
+        return vec4<f32>(raw.rgb, 1.0);
     }
     for (var b = top; b >= 2; b--) {
         let c = min((p / b) * b + vec2<i32>(b / 2), size - vec2<i32>(1, 1));

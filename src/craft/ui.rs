@@ -235,7 +235,9 @@ pub(super) fn draw(
     order.retain(|&(rank, i)| {
         let r = &RECIPES[i];
         // В креативе у станции открыто всё и материалы не нужны.
-        free && rank == 0 || seen.recipe(r) && (rank == 0 || crate::books::Discovered::always(r.out) || rank == 1 && r.at != Station::Hand)
+        // Плавка без печи и верстак у открытой печи — лишние строки, даже если рецепт открыт сразу.
+        let shown = crate::books::Discovered::always(r.out) && (rank < 2 || r.at != Station::Furnace && !matches!(near.opened, Some((_, Station::Furnace))));
+        free && rank == 0 || seen.recipe(r) && (rank == 0 || shown || rank == 1 && r.at != Station::Hand)
     });
     order.sort();
     commands.entity(list).with_children(|l| {

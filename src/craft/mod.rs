@@ -165,7 +165,7 @@ pub const RECIPES: &[Recipe] = &[
     Recipe {
         out: Item::Glass,
         count: 1,
-        needs: &[Need::Item(Item::Sand, 2), Need::Fuel(1)],
+        needs: &[Need::Item(Item::Sand, 1), Need::Fuel(1)],
         tier: 0, at: Station::Furnace,
     },
     Recipe {
@@ -189,7 +189,7 @@ pub const RECIPES: &[Recipe] = &[
     Recipe {
         out: Item::EarthStaff,
         count: 1,
-        needs: &[Need::Item(Item::Wood, 3), Need::Item(Item::Dirt, 8), Need::Item(Item::GoldIngot, 1)],
+        needs: &[Need::Item(Item::Wood, 2), Need::Item(Item::Dirt, 5)],
         tier: 0, at: Station::Workbench,
     },
     Recipe {
@@ -314,6 +314,13 @@ pub const RECIPES: &[Recipe] = &[
     Recipe { out: Item::Dye(Bloom::Cornflower), count: 1, needs: &[Need::Item(Item::Flower(Bloom::Cornflower), 2)], tier: 0, at: Station::Workbench },
     Recipe { out: Item::Dye(Bloom::Poppy), count: 1, needs: &[Need::Item(Item::Flower(Bloom::Poppy), 2)], tier: 0, at: Station::Workbench },
     Recipe { out: Item::Dye(Bloom::Clover), count: 1, needs: &[Need::Item(Item::Flower(Bloom::Clover), 2)], tier: 0, at: Station::Workbench },
+    // Пустая капсула: свой текст пишут при установке. Изумруд — на зелёную линзу.
+    Recipe {
+        out: Item::Projector,
+        count: 1,
+        needs: &[Need::Item(Item::IronIngot, 3), Need::Item(Item::Glass, 2), Need::Item(Item::Ore(crate::camp::ore::Mineral::Emerald), 1)],
+        tier: 0, at: Station::Workbench,
+    },
     Recipe { out: Item::BrownDye, count: 1, needs: &[Need::Item(Item::Reed, 2)], tier: 0, at: Station::Workbench },
 ];
 
@@ -493,6 +500,7 @@ pub struct PlacedAssets {
     irradiator: Handle<Mesh>,
     shop: Handle<Mesh>,
     record_player: Handle<Mesh>,
+    projector: Handle<Mesh>,
     furnace: Handle<Mesh>,
     chest: Handle<Mesh>,
     shelf: Handle<Mesh>,
@@ -566,6 +574,7 @@ fn setup(
         irradiator: meshes.add(models::placed(Item::Irradiator)),
         shop: meshes.add(models::placed(Item::TradingMachine)),
         record_player: meshes.add(models::placed(Item::RecordPlayer)),
+        projector: meshes.add(crate::structures::holo::capsule().build()),
         chest: meshes.add(crate::camp::models::chest_mesh()),
         shelf: meshes.add(crate::camp::models::chest_shelf()),
         torch: meshes.add(crate::qol::torch::stick_mesh()),
@@ -615,7 +624,7 @@ fn radius(item: Item) -> f32 {
     match item {
         Item::Furnace => 0.62,
         Item::Chest => 0.68,
-        Item::Lamp | Item::Torch | Item::Picture => 0.3,
+        Item::Lamp | Item::Torch | Item::Picture | Item::Projector => 0.3,
         Item::Anvil | Item::Campfire => 0.5,
         Item::Irradiator => 0.62,
         Item::TradingMachine => 0.55,
@@ -631,6 +640,7 @@ fn height(item: Item) -> f32 {
         Item::Chest => crate::camp::models::CHEST_HEIGHT,
         Item::Lamp | Item::Torch => 0.7,
         Item::Picture => 0.6,
+        Item::Projector => 0.25,
         Item::Campfire => crate::qol::campfire::HEIGHT,
         Item::Anvil => models::ANVIL.y as f32 * models::CELL,
         Item::Irradiator => crate::cabinet::HEIGHT,
@@ -657,7 +667,7 @@ fn spawn_placed(commands: &mut Commands, assets: &PlacedAssets, obstacles: &mut 
     // Стоящая на другой постройке не должна мешать тем, кто ниже.
     let raised = s.at.y > crate::camp::mine::ground(s.at + Vec3::Y * 0.1) + 0.3;
     let below = s.at.y - if s.item == Item::Chest || raised { 0.3 } else { 1.5 };
-    let obstacle = if matches!(s.item, Item::Support | Item::Lamp | Item::Torch | Item::Picture) {
+    let obstacle = if matches!(s.item, Item::Support | Item::Lamp | Item::Torch | Item::Picture | Item::Projector) {
         obstacles.add_circle_from(s.at.xz(), 0.0, below)
     } else {
         obstacles.add_furniture(s.at.xz(), r * 0.85, below, s.at.y + height(s.item))
@@ -676,6 +686,7 @@ fn spawn_placed(commands: &mut Commands, assets: &PlacedAssets, obstacles: &mut 
         Item::TradingMachine => assets.shop.clone(),
         Item::RecordPlayer => assets.record_player.clone(),
         Item::Support => assets.support.clone(),
+        Item::Projector => assets.projector.clone(),
         Item::Picture => assets.pictures[usize::from(crate::picture::on_wall(s.yaw))].clone(),
         _ => assets.bench.clone(),
     };
@@ -697,6 +708,10 @@ fn spawn_placed(commands: &mut Commands, assets: &PlacedAssets, obstacles: &mut 
     }
     if s.item == Item::RecordPlayer {
         e.insert(crate::records::Turntable::from_store(s.store));
+    }
+    if s.item == Item::Projector {
+        // Что внутри, хранится как стопка в первой клетке: так оно и сохраняется, и идёт по сети.
+        e.insert((crate::structures::holo::from_store(s.store), ChestStore(s.store.unwrap_or([None; CHEST_SLOTS]))));
     }
     if hanging {
         e.insert(crate::qol::lamp_swing::Swing::default());
@@ -757,8 +772,18 @@ fn restore(
     mut msgs: MessageReader<SpawnPlaced>,
     assets: Res<PlacedAssets>,
     mut obstacles: ResMut<Obstacles>,
+    placed: Query<(&Placed, &Transform)>,
 ) {
+    // Второй такой же на том же месте не ставится. В сети сундук постройки выдавали оба игрока,
+    // и полный двойник хоста снова и снова наполнял опустошённый (правки 2026-12-19).
+    let mut fresh: Vec<(Item, Vec3)> = Vec::new();
+    let same = |a: (Item, Vec3), b: (Item, Vec3)| a.0 == b.0 && a.1.distance_squared(b.1) < 0.02 * 0.02;
     for m in msgs.read() {
+        let new = (m.item, m.at);
+        if placed.iter().any(|(p, tf)| same((p.item, tf.translation), new)) || fresh.iter().any(|f| same(*f, new)) {
+            continue;
+        }
+        fresh.push(new);
         spawn_placed(&mut commands, &assets, &mut obstacles, *m);
     }
 }
@@ -769,6 +794,7 @@ fn near(
     placed: Query<(Entity, &Placed, &Transform)>,
     mut near: ResMut<Near>,
     mut blockers: ResMut<Blockers>,
+    capsules: Query<&GlobalTransform, With<crate::structures::holo::Projector>>,
     ui: Res<InventoryUi>,
 ) {
     if !ui.open {
@@ -776,10 +802,12 @@ fn near(
     }
     blockers.0.clear();
     for (_, p, tf) in &placed {
-        if !matches!(p.item, Item::Support | Item::Lamp | Item::Torch | Item::Picture) {
+        if !matches!(p.item, Item::Support | Item::Lamp | Item::Torch | Item::Picture | Item::Projector) {
             blockers.0.push((tf.translation + Vec3::Y * height(p.item) * 0.5, radius(p.item)));
         }
     }
+    // Капсулы голограмм (и в руинах): кирка снимает их, а не копает пол.
+    blockers.0.extend(capsules.iter().map(|tf| (tf.translation() + crate::structures::holo::MIDDLE, crate::structures::holo::RADIUS)));
     let Ok(ptf) = player.single() else {
         return;
     };
@@ -794,7 +822,7 @@ fn near(
         }
         match p.item {
             Item::Workbench => near.workbench = true,
-            Item::Chest | Item::Support | Item::Anvil | Item::Lamp | Item::Torch | Item::Campfire | Item::Irradiator | Item::TradingMachine | Item::RecordPlayer | Item::Picture => {}
+            Item::Chest | Item::Support | Item::Anvil | Item::Lamp | Item::Torch | Item::Campfire | Item::Irradiator | Item::TradingMachine | Item::RecordPlayer | Item::Picture | Item::Projector => {}
             _ if d < best => {
                 best = d;
                 near.furnace = Some(e);
@@ -914,7 +942,7 @@ fn lamp_spot(cam: &GlobalTransform, stations: &ChestColumns) -> Result<Vec3, &'s
     // На постройку под прицелом.
     if let Some((d, tf, item)) = stations
         .iter()
-        .filter(|(_, p, ..)| !matches!(p.item, Item::Lamp | Item::Torch | Item::Support | Item::Campfire | Item::Picture))
+        .filter(|(_, p, ..)| !matches!(p.item, Item::Lamp | Item::Torch | Item::Support | Item::Campfire | Item::Picture | Item::Projector))
         .filter_map(|(_, p, tf, b)| box_hit(cam, tf, b).map(|d| (d, tf, p.item)))
         .min_by(|a, b| a.0.total_cmp(&b.0))
         && d < 4.5
@@ -1084,7 +1112,7 @@ fn ground_spot(cam: &GlobalTransform, item: Item) -> Result<(Vec3, f32), String>
         return Err("Крепь ставят в шахте".into());
     }
     // Чуть утопить в землю: на склоне не должно быть щели снизу. Стол ровный.
-    let sink = if table.is_some() { 0.0 } else { 0.06 };
+    let sink = if table.is_some() || item == Item::Projector { 0.0 } else { 0.06 };
     Ok((Vec3::new(at.x, ground - sink, at.z), yaw))
 }
 
@@ -1149,6 +1177,7 @@ fn place(
     chests: ChestColumns,
     assets: Res<PlacedAssets>,
     (mut inv, mut notice, mut obstacles): (ResMut<Inventory>, ResMut<Notice>, ResMut<Obstacles>),
+    (rules, mut editor): (Res<crate::rules::Rules>, ResMut<crate::structures::holo::Editor>),
 ) {
     // ЛКМ ставит из главной руки, клавиша второй руки — из второй.
     let off = keys.just_pressed(settings.key_offuse);
@@ -1165,11 +1194,19 @@ fn place(
     let shift = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
     match station_spot(cam, item, &chests, shift) {
         Ok((at, yaw)) => {
-            if inv.use_one(hand) {
+            let parts = if off { inv.off_active() } else { inv.held_stack() }.map_or([0; 3], |s| s.mods.parts);
+            // Пустая капсула: сначала спросить, что в ней будет.
+            if item == Item::Projector && crate::structures::holo::needs_text(parts) {
+                editor.begin(at, yaw, hand);
+                return;
+            }
+            let store = (item == Item::Projector).then(|| crate::structures::holo::store(parts));
+            // В креативе вещи не кончаются.
+            if rules.creative() || inv.use_one(hand) {
                 if item == Item::Anvil {
                     crate::sound::play_at(crate::sound::SfxId::AnvilPlace, at);
                 }
-                spawn_placed(&mut commands, &assets, &mut obstacles, SpawnPlaced { item, at, yaw, store: None });
+                spawn_placed(&mut commands, &assets, &mut obstacles, SpawnPlaced { item, at, yaw, store });
             }
         }
         Err(e) => notice.0 = Some(e),
@@ -1227,6 +1264,10 @@ fn aim(
         return;
     };
     for (e, p, tf, furnace, aabb, fire, table) in &placed {
+        // Подсказку капсулы пишет `holo::aim`.
+        if p.item == Item::Projector {
+            continue;
+        }
         let c = tf.translation + Vec3::Y * height(p.item) * 0.5;
         let hit = match aabb {
             Some(b) if p.item != Item::Support => box_hit(cam, tf, b),
@@ -1290,7 +1331,7 @@ fn use_station(
     let Ok((p, store, p_tf)) = placed.get(e) else {
         return;
     };
-    if p.item == Item::Support {
+    if matches!(p.item, Item::Support | Item::Projector) {
         return;
     }
     if matches!(p.item, Item::Lamp | Item::Torch | Item::Picture) {
@@ -1372,7 +1413,7 @@ pub fn station_aim(
     let best = placed
         .iter()
         // Крепь — рама: сквозь её середину бьют в камень.
-        .filter(|(_, p, ..)| !matches!(p.item, Item::Lamp | Item::Torch | Item::Support | Item::Picture))
+        .filter(|(_, p, ..)| !matches!(p.item, Item::Lamp | Item::Torch | Item::Support | Item::Picture | Item::Projector))
         .filter_map(|(_, p, tf, b)| box_hit(cam, tf, b).map(|d| (d, p.item)))
         .filter(|h| h.0 < limit)
         .min_by(|a, b| a.0.total_cmp(&b.0));
@@ -1402,7 +1443,6 @@ fn hit_station(
     mut gone: MessageWriter<ChestGone>,
     mut obstacles: ResMut<Obstacles>,
     mut gain: MessageWriter<Gain>,
-    mut notice: ResMut<Notice>,
     tables: Query<&crate::records::Turntable>,
     (mut debris, mut materials, mut kick, lib, mut landed, time, rules): (
         ResMut<crate::mining::debris::DebrisAssets>,
@@ -1421,7 +1461,7 @@ fn hit_station(
     for s in strikes.read() {
         let mut best: Option<(Entity, f32)> = None;
         for (e, p, tf, _, _, aabb, _, _) in &placed {
-            if matches!(p.item, Item::Lamp | Item::Torch | Item::Picture) {
+            if matches!(p.item, Item::Lamp | Item::Torch | Item::Picture | Item::Projector) {
                 continue;
             }
             let c = tf.translation + Vec3::Y * height(p.item) * 0.5;
@@ -1489,18 +1529,6 @@ fn hit_station(
             continue;
         }
         if !right {
-            notice.0 = Some(match p.item {
-                Item::Furnace => "Печь разбирают киркой",
-                Item::Chest => "Сундук разбирают топором",
-                Item::Anvil => "Наковальню снимают киркой",
-                Item::Irradiator => "Облучатель снимают киркой",
-                Item::TradingMachine => "Автомат снимают киркой",
-                Item::RecordPlayer => "Проигрыватель снимают топором",
-                Item::Campfire => "Костёр разбирают топором или киркой",
-                Item::Support => "Крепь снимают топором",
-                _ => "Верстак разбирают топором",
-            }
-            .into());
             continue;
         }
         let at = tf.translation + Vec3::Y * 0.6;

@@ -412,6 +412,22 @@ impl Geo {
         self.idx.chunks(3).map(|t| ([0, 1, 2].map(|k| Vec3::from_array(self.pos[t[k] as usize])), self.col[t[0] as usize])).collect()
     }
 
+    /// Добавить другую модель в текущем переносе.
+    pub fn append(&mut self, o: Geo) {
+        let base = self.pos.len() as u32;
+        let rot = self.xf.rotation;
+        self.pos.extend(o.pos.iter().map(|p| self.xf.transform_point(Vec3::from(*p)).to_array()));
+        self.nrm.extend(o.nrm.iter().map(|n| (rot * Vec3::from(*n)).to_array()));
+        self.col.extend(o.col);
+        self.uv.extend(o.uv);
+        self.idx.extend(o.idx.iter().map(|i| i + base));
+    }
+
+    /// Все вершины по порядку.
+    pub fn points(&self) -> impl Iterator<Item = Vec3> + '_ {
+        self.pos.iter().map(|p| Vec3::from(*p))
+    }
+
     pub fn build(self) -> Mesh {
         Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
             .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.pos)

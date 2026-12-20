@@ -199,22 +199,47 @@ pub fn recolor(c: [f32; 3], base: [f32; 3]) -> [f32; 3] {
     })
 }
 
+/// Узор бенитоита (Update 6.2): сетка треугольных кристаллов, каждый с цветовыми слоями, как у настоящего
+/// бенитоита на срезе. Возвращает слой (0 — край, 1 — синий, 2 — середина) и горит ли середина.
+fn benitoite_zone(u: i32, y: i32) -> (u8, bool) {
+    const SIDE: i32 = 14;
+    const H: i32 = 12;
+    let row = y.div_euclid(H);
+    let ty = y.rem_euclid(H) as f32 + 0.5;
+    let u = u + row.rem_euclid(2) * SIDE / 2;
+    let (col, tu) = (u.div_euclid(SIDE), u.rem_euclid(SIDE) as f32 + 0.5);
+    let (side, h) = (SIDE as f32, H as f32);
+    // Треугольник остриём вверх стоит в середине клетки, остриём вниз — на её границах.
+    let up = (h - ty) / h * side * 0.5 - (tu - side * 0.5).abs();
+    let (d, id) = if up > 0.0 {
+        (ty.min(up * 0.86), col * 2)
+    } else {
+        ((h - ty).min(-up * 0.86), col * 2 + if tu > side * 0.5 { 1 } else { -1 })
+    };
+    let zone = if d < 0.7 { 0 } else if d < 2.2 { 1 } else { 2 };
+    (zone, (id * 7 + row * 5).rem_euclid(3) == 0)
+}
+
 /// Рисунок лезвия двух высших материалов поверх `recolor` (остальные — просто другой цвет): у бенитоита
-/// светлые голубые грани, у пейнита тлеющие прожилки. `p` — клетка модели или пиксель иконки (z = 0).
+/// треугольные кристаллы слоями, у пейнита тлеющие прожилки. `p` — клетка модели или пиксель иконки (z = 0).
 /// Каналы больше 1 — настоящее свечение: их подхватывает bloom камеры.
 pub fn top_pattern(level: u8, p: bevy::math::IVec3, c: [f32; 3]) -> Option<[f32; 3]> {
     let l = (c[0] + c[1] + c[2]) / 3.0;
     match Material::of(level) {
         Material::Benitoite => {
-            // Треугольные грани: две встречные диагонали.
-            let (a, b) = ((p.y + p.z + p.x).rem_euclid(7), (p.y - p.z - p.x).rem_euclid(7));
-            if a == 0 || b == 0 {
-                Some([0.95, 1.70, 2.20])
-            } else if a < b {
-                Some([0.14 + l * 0.14, 0.34 + l * 0.30, 0.90 + l * 0.35])
-            } else {
-                None
+            // Кромка лезвия светится, как бенитоит под ультрафиолетом.
+            if l > 0.93 {
+                return Some([0.42, 1.10, 2.10]);
             }
+            let k = 0.72 + l * 0.45;
+            let (zone, lit) = benitoite_zone(p.x + p.z, p.y);
+            Some(match zone {
+                // Светлый край кристалла, синий слой, тёмная середина; у части кристаллов она горит.
+                0 => [0.26 * k, 0.60 * k, 1.00 * k],
+                1 => [0.06 * k, 0.22 * k, 0.84 * k],
+                _ if lit => [0.30, 0.95, 2.00],
+                _ => [0.04 * k, 0.08 * k, 0.46 * k],
+            })
         }
         Material::Painite => {
             // Друза рубиновых инструментов, но тёмная, как остывающая лава: светлые грани раскалены (просьба
@@ -300,7 +325,9 @@ impl Mods {
         };
         let mut m = Mods::default();
         for (p, v) in m.parts.iter_mut().zip(code.split(',')) {
-            *p = v.parse::<u8>().unwrap_or(0).min(Material::ALL.len() as u8 - 1);
+            // У капсулы части — не материалы, а номер записи (`structures::holo`).
+            let most = if item == Item::Projector { u8::MAX } else { Material::ALL.len() as u8 - 1 };
+            *p = v.parse::<u8>().unwrap_or(0).min(most);
         }
         m.name = Label::new(&words[1..].join(" "));
         m

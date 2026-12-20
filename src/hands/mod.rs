@@ -138,11 +138,43 @@ pub(crate) struct HandAssets {
     rod_segs: Vec<Handle<Mesh>>,
     /// Минерал в руке — модель самородка (`HeldGem`), у `HeldModel` пустышка: по её мешу видно, какой минерал.
     gems: HashMap<AssetId<Mesh>, crate::camp::ore::Mineral>,
+    /// Так же — жемчужины (`structures::pearls`).
+    pearls: HashMap<AssetId<Mesh>, Item>,
 }
 
 /// Минерал в руке: та же модель, что у выпавшего самородка (`underground::GemLook`), рядом с `HeldModel`.
 #[derive(Component)]
 struct HeldGem;
+
+/// Жемчужина в руке: крутится и покачивается сама (`pearls::spin`).
+#[derive(Component)]
+struct HeldPearl;
+
+#[allow(clippy::type_complexity)]
+fn held_pearl(
+    mut commands: Commands,
+    assets: Res<HandAssets>,
+    held: Query<(&Mesh3d, &Transform, &Visibility, &RenderLayers), (With<HeldModel>, Without<HeldPearl>)>,
+    mut q: Query<(Entity, &mut Transform, &mut Visibility, Option<&crate::structures::pearls::PearlLook>), With<HeldPearl>>,
+) {
+    let (Ok((mesh, tf, vis, layer)), Ok((e, mut ptf, mut pvis, look))) = (held.single(), q.single_mut()) else {
+        return;
+    };
+    let want = assets.pearls.get(&mesh.0.id()).copied();
+    if look.map(|l| l.item) != want {
+        match want {
+            Some(item) => {
+                commands.entity(e).insert(crate::structures::pearls::PearlLook { item, r: 0.055, layer: Some(layer.clone()) });
+            }
+            None => {
+                commands.entity(e).remove::<crate::structures::pearls::PearlLook>().despawn_children();
+            }
+        }
+    }
+    // Висит над ладонью: место от руки, поворот свой.
+    ptf.translation = tf.translation + GEM_LIFT * 1.15;
+    pvis.set_if_neq(*vis);
+}
 
 /// Насколько минерал в руке меньше самородка.
 const GEM_IN_HAND: f32 = 0.5;
@@ -709,6 +741,7 @@ impl Plugin for HandsPlugin {
                         rod_rig,
                         tint_held,
                         held_gem,
+                        held_pearl,
                         inspect_fx::sync,
                     )
                         .chain(),
@@ -768,7 +801,7 @@ fn setup(
             };
             // Минерал рисует `HeldGem`, фонарь, факел и цветок — `qol::held_light`; у модели руки — невидимая крошка.
             let mesh = match item {
-                Item::Ore(_) | Item::Lamp | Item::Torch | Item::Flower(_) => Mesh::from(Cuboid::new(1e-4, 1e-4, 1e-4)),
+                Item::Ore(_) | Item::Lamp | Item::Torch | Item::Flower(_) | Item::SeaHeart | Item::SeaEye => Mesh::from(Cuboid::new(1e-4, 1e-4, 1e-4)),
                 _ => models::item(item),
             };
             (item, (meshes.add(mesh), tf))
@@ -781,6 +814,7 @@ fn setup(
             _ => None,
         })
         .collect();
+    let pearls = tools.iter().filter(|(i, _)| crate::structures::pearls::is_pearl(**i)).map(|(i, (mesh, _))| (mesh.id(), *i)).collect();
     // Удочка в руке — основа без удилища и ручки: их рисуют звенья (`rod_rig`).
     let (rod_base, rod_crank, rod_segs) = models::rod_parts([0; 3]);
     let mut tools = tools;
@@ -800,6 +834,7 @@ fn setup(
         rod_crank: meshes.add(rod_crank),
         rod_segs: rod_segs.into_iter().map(|m| meshes.add(m)).collect(),
         gems,
+        pearls,
     });
 }
 
@@ -834,6 +869,7 @@ fn spawn_view(
                     .with_children(|pivot| {
                         pivot.spawn((ToolPivot, Transform::IDENTITY, Visibility::Inherited)).with_children(|pivot| {
                         pivot.spawn((HeldGem, Transform::IDENTITY, Visibility::Inherited, layer.clone()));
+                        pivot.spawn((HeldPearl, Transform::IDENTITY, Visibility::Inherited));
                         pivot.spawn((HeldModel, part(Handle::default()))).with_children(|held| {
                             // Удочка: ручка катушки и цепочка звеньев (каждое — дочернее предыдущего).
                             held.spawn((RodCrank, part(assets.rod_crank.clone()), Visibility::Hidden))

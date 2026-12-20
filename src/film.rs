@@ -4,7 +4,7 @@
 //!   DREAMORE_FILM_FROM / _TO       с какого по какой кадр писать (0 и 600)
 //!   DREAMORE_FILM_EVERY            писать каждый N-й кадр (2)
 //!   DREAMORE_FILM_DO="120:load:ID;700:title;900:esc"   действия на кадрах:
-//!       load:ID — загрузить мир, new:зерно — создать мир, title — «В главное меню», quit — выйти, esc и enter — нажать клавишу,
+//!       load:ID — загрузить мир, new:зерно — создать мир, title — «В главное меню», quit — выйти, esc, enter и e — нажать клавишу (up_e — отпустить), nochat — закрыть чат,
 //!       click:FpsLimit(-1) — щёлкнуть кнопку меню с этим действием (`menu::Act`, как в Debug),
 //!       chat:/команда — команда чата (смерть от обвала: chat:/death rock)
 //! После кадра _TO игра закрывается сама.
@@ -77,6 +77,12 @@ fn act(
             "quit" => cmd.0 = Some(crate::save::Command::Quit),
             "esc" => keys.press(KeyCode::Escape),
             "enter" => keys.press(KeyCode::Enter),
+            "e" => {
+                keys.release(KeyCode::KeyE);
+                keys.press(KeyCode::KeyE);
+            }
+            "up_e" => keys.release(KeyCode::KeyE),
+            "nochat" => chat.open = false,
             "chat" => {
                 chat.pending.push(arg.to_string());
                 chat.open = true;

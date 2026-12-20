@@ -36,6 +36,8 @@ pub fn mesh(item: Item) -> Option<Mesh> {
         Item::Pearl => g.at(Transform::from_scale(Vec3::splat(VS)), |g| {
             ball(g, Vec3::Y * 2.0, Vec3::splat(2.2), 0.0, 0.0, |d| mix([0.82, 0.76, 0.90], [1.0, 0.98, 1.0], (d.y * 0.5 + 0.5 - d.z * 0.25).clamp(0.0, 1.0)));
         }),
+        Item::Projector => return Some(opaque(crate::structures::holo::item_geo().build()).scaled_by(Vec3::splat(1.1))),
+        Item::SeaHeart | Item::SeaEye => g.at(Transform::from_translation(Vec3::Y * 0.1).with_scale(Vec3::splat(0.1)), |g| g.append(crate::structures::pearls::ball(item))),
         Item::Reed => g.at(Transform::from_scale(Vec3::splat(VS * 0.78)), reeds),
         Item::Flower(s) => return Some(opaque(crate::nature::flowers::held_geo(s).build())),
         _ => return None,

@@ -17,7 +17,6 @@ WANT = {
     "pick_wood": (["axe chop wood", "wood chop"], 3, 0.1, 2.0, 0.5),
     "pick_dirt": (["shovel dig", "dig dirt"], 3, 0.1, 2.5, 0.5),
     "grass": (["rustling grass", "bush cut", "grass rustle"], 3, 0.2, 3.0, 0.5),
-    "jump": (["jumping human", "jump effort", "cloth rustle"], 3, 0.1, 1.5, 0.4),
     "land": (["landing footstep dirt", "jump land"], 3, 0.1, 1.5, 0.4),
     "pickup": (["pickup pop", "item pickup"], 3, 0.05, 1.0, 0.4),
     "hurt": (["male grunt pain", "hurt grunt"], 3, 0.1, 1.5, 0.6),
@@ -33,7 +32,6 @@ WANT = {
     "trapdoor": (["wooden hatch", "trapdoor", "hatch open"], 2, 0.2, 3.0, 0.9),
     "kevin_burrow": (["digging sand", "sand avalanche", "earth rumble dig"], 2, 0.6, 5.0, 1.8),
     # Правки 2026-12-12: пчёлы.
-    "bee_buzz": (["bee buzzing close", "single bee flying", "bee buzz"], 2, 0.8, 10.0, 1.8),
     "bee_sting": (["insect sting", "bee sting", "needle prick"], 2, 0.05, 2.0, 0.35),
     # Правки 2026-12-12c, этап E.
     "chest_open": (["wooden chest open", "wooden box lid open", "chest open creak"], 2, 0.3, 4.0, 1.0),

@@ -27,6 +27,10 @@ pub const STRUCTURES: &[&str] = &[
     "mining_storage",
     "velora_center",
     "velora_hq",
+    "sunken_ruins",
+    "trading_boat",
+    "underground_fortress",
+    "king_tree",
 ];
 
 /// Ближе стольких метров по горизонтали — пришёл.

@@ -37,16 +37,19 @@ pub enum Kind {
     Note,
     Lore,
     Message,
+    /// Прочитанное в мире: терминалы, книги, плиты, голограммы.
+    Record,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 3] = [Kind::Note, Kind::Lore, Kind::Message];
+    pub const ALL: [Kind; 4] = [Kind::Note, Kind::Lore, Kind::Message, Kind::Record];
 
     fn tab(self) -> &'static str {
         match self {
             Kind::Note => "ЗАМЕТКИ",
             Kind::Lore => "ЛОР",
             Kind::Message => "СООБЩЕНИЯ",
+            Kind::Record => "ЗАПИСИ",
         }
     }
 
@@ -55,6 +58,7 @@ impl Kind {
             Kind::Note => "КПК · НОВАЯ ЗАМЕТКА",
             Kind::Lore => "КПК · НОВАЯ ЗАПИСЬ ЛОРА",
             Kind::Message => "КПК · НОВОЕ СООБЩЕНИЕ",
+            Kind::Record => "КПК · СОХРАНЕНО В ЗАПИСИ",
         }
     }
 }
@@ -98,7 +102,7 @@ impl Entry {
     /// Текст записи; у записок с кораблей он берётся из самой записки.
     pub fn text(&self) -> &str {
         match (&self.when, self.text.is_empty()) {
-            (When::Wreck(n), true) => crate::underwater::data::NOTES.get(*n as usize).copied().unwrap_or_default(),
+            (When::Wreck(n), true) => crate::underwater::data::note_text(*n).unwrap_or_default(),
             _ => &self.text,
         }
     }
@@ -163,6 +167,8 @@ pub struct Pda {
     pub unlocked: HashSet<String>,
     /// Прочитанные записи (id).
     pub read: HashSet<String>,
+    /// Записи не из `pda.ron`: свои и чужие голограммы (строки сохранения `x id текст`).
+    own: Vec<Entry>,
     /// Постройки, у которых побывал игрок: «вид id_места» (сохраняются строками `v`).
     pub visited: HashSet<String>,
     /// Сколько раз Облучатель выдал шлак (строка сохранения `s N`).
@@ -186,6 +192,22 @@ impl Pda {
     /// Показать уведомление над хотбаром (с сигналом).
     pub fn notify(&mut self, head: impl Into<String>, title: impl Into<String>) {
         self.queue.push_back(Toast { head: head.into(), title: title.into() });
+    }
+
+    /// Прочитано в мире: сохранить во вкладке «Записи» (второй раз — ничего).
+    pub fn keep_record(&mut self, id: &str, from: &str, text: &str) {
+        if self.own.iter().any(|e| e.id == id) {
+            return;
+        }
+        let e = own_entry(id, from, text);
+        self.notify(e.kind.head(), e.title.clone());
+        self.unlocked.insert(e.id.clone());
+        self.own.push(e);
+    }
+
+    /// Запись по номеру: из `pda.ron` или своя.
+    fn find(&self, id: &str) -> Option<&Entry> {
+        entries().iter().chain(&self.own).find(|e| e.id == id)
     }
 
     #[cfg(test)]
@@ -266,19 +288,20 @@ impl Pda {
         Some(e.id.clone())
     }
 
-    fn visible(&self, kind: Kind) -> Vec<&'static Entry> {
-        entries().iter().filter(|e| e.kind == kind && self.unlocked.contains(&e.id)).collect()
+    fn visible(&self, kind: Kind) -> Vec<&Entry> {
+        entries().iter().chain(&self.own).filter(|e| e.kind == kind && self.unlocked.contains(&e.id)).collect()
     }
 
     /// При открытии окна: вкладка с непрочитанным, иначе прежняя.
     fn on_open(&mut self, now: f32) {
-        if let Some(e) = entries().iter().find(|e| self.unlocked.contains(&e.id) && !self.read.contains(&e.id)) {
-            self.tab = e.kind;
+        if let Some(kind) = entries().iter().chain(&self.own).find(|e| self.unlocked.contains(&e.id) && !self.read.contains(&e.id)).map(|e| e.kind) {
+            self.tab = kind;
         }
         let list = self.visible(self.tab);
         let keep = self.selected.as_ref().is_some_and(|s| list.iter().any(|e| &e.id == s));
+        let first = list.iter().find(|e| !self.read.contains(&e.id)).or(list.first()).map(|e| e.id.clone());
         if !keep {
-            self.selected = list.iter().find(|e| !self.read.contains(&e.id)).or(list.first()).map(|e| e.id.clone());
+            self.selected = first;
         }
         self.restart(now);
     }
@@ -290,6 +313,16 @@ impl Pda {
     }
 }
 
+/// Запись о голограмме: заголовок — её первая строка.
+fn own_entry(id: &str, from: &str, text: &str) -> Entry {
+    let first = text.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("...");
+    let mut title: String = first.chars().take(26).collect();
+    if first.chars().count() > 26 {
+        title.push('…');
+    }
+    Entry { id: id.into(), kind: Kind::Record, from: from.into(), title, when: When::Tip, text: text.into() }
+}
+
 pub fn save_lines(world: &World) -> Vec<String> {
     let p = world.resource::<Pda>();
     let mut out: Vec<String> = p
@@ -298,6 +331,7 @@ pub fn save_lines(world: &World) -> Vec<String> {
         .map(|id| format!("u {id}"))
         .chain(p.read.iter().map(|id| format!("r {id}")))
         .chain(p.visited.iter().map(|v| format!("v {v}")))
+        .chain(p.own.iter().map(|e| format!("x {} {}", e.id, crate::structures::holo::escape(&e.text))))
         .chain([format!("s {}", p.slag), format!("w {}", p.since_strange as u32)])
         .collect();
     out.sort();
@@ -312,6 +346,11 @@ pub fn load(world: &mut World, lines: &[String]) {
         match l.trim().split_once(' ') {
             Some(("u", id)) => drop(p.unlocked.insert(id.to_string())),
             Some(("r", id)) => drop(p.read.insert(id.to_string())),
+            Some(("x", v)) => {
+                if let Some((id, text)) = v.split_once(' ') {
+                    p.own.push(own_entry(id, "Голограмма", &crate::structures::holo::unescape(text)));
+                }
+            }
             Some(("v", v)) => drop(p.visited.insert(v.to_string())),
             Some(("s", n)) => p.slag = n.parse().unwrap_or(0),
             Some(("w", n)) => p.since_strange = n.parse().unwrap_or(0.0),
@@ -902,7 +941,7 @@ fn draw_window(
         });
     }
 
-    let entry = pda.selected.as_ref().and_then(|id| entries().iter().find(|e| &e.id == id));
+    let entry = pda.selected.as_ref().and_then(|id| pda.find(id));
     let now = time.elapsed_secs();
     let body = entry.map_or(String::new(), |e| {
         // Перевод до печати по буквам: иначе словарь не узнал бы обрезанный текст.
@@ -946,7 +985,7 @@ fn toasts(
     time: Res<Time>,
     screen: Res<crate::menu::Screen>,
     ui: Res<InventoryUi>,
-    beep: Option<Res<BeepSound>>,
+    (beep, settings): (Option<Res<BeepSound>>, Res<crate::save::Settings>),
     mut pda: ResMut<Pda>,
     mut showing: ResMut<Showing>,
     mut root: Query<&mut Visibility, With<ToastRoot>>,
@@ -976,8 +1015,13 @@ fn toasts(
         && !crate::death_system::hushed()
         && let Some(t) = pda.queue.pop_front()
     {
-        if let Some(b) = &beep {
-            commands.spawn((AudioPlayer::<Beep>(b.0.clone()), PlaybackSettings::DESPAWN));
+        // Громкость — ползунок «Звуки», как у остальных звуков.
+        let volume = settings.sfx_volume();
+        if let Some(b) = &beep
+            && volume > 0.0
+            && !crate::music::muted()
+        {
+            commands.spawn((AudioPlayer::<Beep>(b.0.clone()), PlaybackSettings::DESPAWN.with_volume(bevy::audio::Volume::Linear(volume))));
         }
         for (mut txt, _, head) in &mut texts {
             txt.0 = if head { t.head.clone() } else { t.title.clone() };
@@ -1032,7 +1076,8 @@ mod tests {
                 assert!(Item::from_id(i).is_some(), "нет предмета {i}");
             }
         }
-        for k in Kind::ALL {
+        // «Записи» в начале пустые: ещё ничего не прочитано.
+        for k in Kind::ALL.into_iter().filter(|k| *k != Kind::Record) {
             assert!(all.iter().any(|e| e.kind == k && e.when == When::Start), "вкладка {k:?} пустая на старте");
         }
     }

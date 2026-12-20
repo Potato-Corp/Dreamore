@@ -6,7 +6,7 @@ use crate::fishing::species::Species;
 use crate::nature::flowers::Species as Bloom;
 
 /// Артефакты: коллекционные вещи. Новый артефакт достаточно дописать сюда.
-pub const ARTIFACTS: [Item; 3] = [Item::Noob, Item::Coin, Item::Picture];
+pub const ARTIFACTS: [Item; 4] = [Item::Noob, Item::Coin, Item::Picture, Item::Projector];
 
 /// Предмет в инвентаре.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
@@ -83,6 +83,11 @@ pub enum Item {
     Noob,
     /// Картина в рамке из главного корпуса Velora (артефакт).
     Picture,
+    /// Капсула с голограммой (`structures::holo`): ставится, при установке в неё пишут текст. Что внутри — `Mods::parts`.
+    Projector,
+    /// Секретные жемчужины древнего народа (`structures::pearls`): из ротонды руин и из архива крепости.
+    SeaHeart,
+    SeaEye,
     /// Мёд из улья (`critters::bees`): бутылочкой, ПКМ.
     HoneyBottle,
     /// Шест отладки: ломает меторий в выживании. Только в каталоге, вкладка оператора.
@@ -221,6 +226,9 @@ impl Item {
             Item::Coin,
             Item::Noob,
             Item::Picture,
+            Item::Projector,
+            Item::SeaHeart,
+            Item::SeaEye,
             Item::Carrot,
             Item::Radish,
             Item::Potato,
@@ -313,6 +321,9 @@ impl Item {
             Item::Coin => "Монетка",
             Item::Noob => "Нуб",
             Item::Picture => "Картина в рамке",
+            Item::Projector => "Капсула с голограммой",
+            Item::SeaHeart => "Сердце моря",
+            Item::SeaEye => "Глаз Морей",
             Item::SilicaScale => "Кремнистая чешуя",
             Item::SnailShell => "Панцирь улитки",
             Item::Cooked(s) => s.cooked_name(),
@@ -404,6 +415,9 @@ impl Item {
             Item::Coin => "coin",
             Item::Noob => "noob",
             Item::Picture => "picture",
+            Item::Projector => "projector",
+            Item::SeaHeart => "sea_heart",
+            Item::SeaEye => "sea_eye",
             Item::SilicaScale => "silica_scale",
             Item::SnailShell => "snail_shell",
             Item::Cooked(s) => s.cooked_id(),
@@ -465,14 +479,19 @@ impl Item {
         ARTIFACTS.contains(&self)
     }
 
+    /// Секретный предмет: в мире есть только на своём месте, в каталоге — среди артефактов.
+    pub fn secret(self) -> bool {
+        matches!(self, Item::SeaHeart | Item::SeaEye)
+    }
+
     /// Сколько штук влезает в одну клетку.
     pub fn max_stack(self) -> u32 {
         // Пластинки не стакаются (правки 2026-12-12c, этап E).
-        if self.tool().is_some() || matches!(self, Item::Record(_) | Item::WaterBucket | Item::HamsterBucket | Item::SulfurBucket) {
+        if self.tool().is_some() || matches!(self, Item::Record(_) | Item::SeaHeart | Item::SeaEye | Item::WaterBucket | Item::HamsterBucket | Item::SulfurBucket) {
             1
         } else if self.station() && self != Item::Torch {
             8
-        } else if matches!(self, Item::Pearl | Item::SilicaScale | Item::Element(_) | Item::Minecart | Item::ChestCart | Item::Noob | Item::Picture | Item::Bucket) {
+        } else if matches!(self, Item::Pearl | Item::SilicaScale | Item::Element(_) | Item::Minecart | Item::ChestCart | Item::Noob | Item::Picture | Item::Projector | Item::Bucket) {
             16
         } else {
             MAX_STACK
@@ -487,7 +506,7 @@ impl Item {
     /// Ставится в мир (ПКМ): верстак, печь.
     /// Ставится в мир как постройка (`craft::Placed`): станции и картина.
     pub fn placeable(self) -> bool {
-        self.station() || self == Item::Picture
+        self.station() || matches!(self, Item::Picture | Item::Projector)
     }
 
     pub fn station(self) -> bool {
@@ -630,6 +649,7 @@ impl Item {
             Item::Barrel | Item::Tent | Item::Minecart | Item::ChestCart | Item::Bed => ("Постройка", [0.45, 0.92, 1.0]),
             Item::Block(Block::Meteor) => ("Оператор", [0.72, 0.60, 1.0]),
             Item::Block(_) => ("Блок", [0.45, 0.92, 1.0]),
+            _ if self.secret() => ("Секретный предмет", [0.62, 0.92, 1.0]),
             _ if self.artifact() => ("Артефакт", [1.0, 0.86, 0.30]),
             Item::WaterBottle => ("Питьё", [0.45, 0.80, 1.0]),
             Item::DebugStick => ("Оператор", [0.72, 0.60, 1.0]),
@@ -658,7 +678,7 @@ impl Item {
             },
             Item::Ore(m) => m.rarity(),
             Item::Element(n) => crate::larbador::rarity(n),
-            Item::Irradiator => 5,
+            Item::Irradiator | Item::SeaHeart | Item::SeaEye => 5,
             Item::TradingMachine => 4,
             Item::RecordPlayer | Item::Record(_) => 3,
             Item::WheatSeeds | Item::RadishSeeds | Item::Radish | Item::PalmSapling | Item::MapleSapling | Item::Compost => 1,
@@ -780,6 +800,9 @@ impl Item {
             Item::Pearl => "Жемчужина из раковины. Очень ценная.".into(),
             Item::Noob => "Мягкий нуб из ящика на крыше Velora. Зажми ЛКМ, чтобы взять в руки, ПКМ — бросить. Кто-то набил ими целый ящик…".into(),
             Item::Picture => "Картина в рамке из главного корпуса Velora. Кто её повесил и зачем — неизвестно.".into(),
+            Item::Projector => "Капсула с зелёной линзой. ПКМ — поставить, в пустую можно записать свой текст. E — включить, забрать — киркой.".into(),
+            Item::SeaHeart => "Лежало в чаше подводной ротонды и ни разу не погасло. Тёплое, и внутри будто плещется вода.".into(),
+            Item::SeaEye => "Лежал на столе в архиве крепости. Куда его ни поверни, он смотрит в сторону моря.".into(),
             Item::Coin => "Старая монетка, кто-то оставил её в заброшенном месте. Говорят, если бросить монетку в колодец…".into(),
             Item::SnailShell => "Пустой панцирь улитки: лёгкий, гладкий и неожиданно прочный. На наковальне идёт на рукояти инструментов и вставки удочки, 2 шт. — лучше железа, хуже золота.".into(),
             Item::SilicaScale => "Обломок панциря Кевина, бледный, как выбеленная кость. Иногда остаётся там, где он ударил. Трофей, цена 180 $.".into(),

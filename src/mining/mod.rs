@@ -297,10 +297,25 @@ fn strike(
             None => "мимо".into(),
         });
 
+        // Стена постройки или вещь (бочка, кровать) ближе цели: земля и трава за ней ни при чём.
+        if s.tool == Tool::Axe
+            && let Some(t) = crate::structures::collide::ray(origin, dir, REACH).filter(|(t, _)| *t < hit_t)
+        {
+            // У вещей свой звук (`structures::props::hit`), стены деревянные.
+            if !t.1 {
+                use crate::viewmodel::viewmodel_anim::Material as M;
+                landed.write(crate::viewmodel::bridge::StrikeLanded(M::Wood));
+                kick.power = anim_lib.common.kick;
+                kick.side = 0.0;
+            }
+            continue;
+        }
+
         // Коса косит траву только там, куда смотришь (луч взгляда упёрся в землю рядом),
         // меч и топор — так же, если не попали во что-то. Смотришь вверх — ничего не косится.
         // В шахте и в стволе лифта травы нет (там любая точка ниже рельефа).
         let underground = origin.y < crate::camp::mine::MINE_TOP
+            || crate::structures::fort::inside(origin)
             || crate::camp::layout::in_shaft(origin.x, origin.z) && origin.y < terrain::surface_y(origin.x, origin.z);
         let mow = match s.tool {
             _ if underground => None,
@@ -322,12 +337,13 @@ fn strike(
                     Kind::Rock => M::Rock,
                     Kind::Bush => M::Grass,
                 }),
-                Some(Hit::Ground(_)) if mow.is_some() => Some(M::Grass),
-                Some(Hit::Ground(q)) if q.y < crate::camp::mine::MINE_TOP => Some(M::Rock),
+                // Топор звучит тем, во что попал: шорох травы шёл на каждый его удар (правки 2026-12-19).
+                Some(Hit::Ground(_)) if mow.is_some() && s.tool != Tool::Axe => Some(M::Grass),
+                Some(Hit::Ground(q)) if q.y < crate::camp::mine::MINE_TOP || crate::structures::fort::inside(origin) => Some(M::Rock),
                 // Слой камня на дне ямы и голые скалы звучат камнем (правка 2026-12-18).
                 Some(Hit::Ground(q)) if ground_under(q) == Ground::Cliff => Some(M::Rock),
                 Some(Hit::Ground(_)) => Some(M::Dirt),
-                None if mow_at.is_some() => Some(M::Grass),
+                None if mow_at.is_some() && s.tool != Tool::Axe => Some(M::Grass),
                 None => None,
             };
             if let Some(m) = m {
@@ -871,6 +887,19 @@ fn strike(
     }
 }
 
+/// Луч взгляда длиной `REACH` проходит не дальше `reach` (с учётом размера объекта) от его точки.
+fn near_ray(origin: Vec3, dir: Vec3, tf: &Transform, reach: f32) -> bool {
+    let to = tf.translation - origin;
+    // Глыба — коробка со скруглёнными углами, они выходят за `Body::reach` на треть; у ствола ещё и толщина.
+    let r = reach * 1.35 + 0.5;
+    // Сначала дешёвый отсев: почти все объекты далеко.
+    let far = REACH + r;
+    if to.length_squared() > far * far {
+        return false;
+    }
+    (to - dir * to.dot(dir).clamp(0.0, REACH)).length_squared() <= r * r
+}
+
 /// Что под прицелом (для удара топором по пальме в стиле Oxide).
 fn aim(
     camera: Query<&GlobalTransform, With<PlayerCamera>>,
@@ -886,7 +915,7 @@ fn aim(
     let dir = cam.forward().as_vec3();
     let near: Vec<(Entity, Transform, Body)> = solids
         .iter()
-        .filter(|(_, sd, tf)| tf.translation.distance(origin) < REACH + sd.body.reach())
+        .filter(|(_, sd, tf)| near_ray(origin, dir, tf, sd.body.reach()))
         .map(|(e, sd, tf)| (e, *tf, sd.body))
         .collect();
     let hit = trace(origin, dir, &near);

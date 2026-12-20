@@ -5,10 +5,9 @@ anvil_work_3.ogg	Anvil Hit 2	michorvath	https://freesound.org/people/michorvath/
 barrel_open_1.ogg	Crate Break 4.wav	kevinkace	https://freesound.org/people/kevinkace/sounds/66780/	CC0
 barrel_open_2.ogg	Crate Break 3.wav	kevinkace	https://freesound.org/people/kevinkace/sounds/66779/	CC0
 barrel_open_3.ogg	Crate Break 2.wav	kevinkace	https://freesound.org/people/kevinkace/sounds/66778/	CC0
-bee_buzz_1.ogg	bee beat.wav	zedkah	https://freesound.org/people/zedkah/sounds/134813/	CC0
-bee_buzz_2.ogg	Insects - Bee; Honeybee, Buzz, Close Perspective	TheKingOfGeeks360	https://freesound.org/people/TheKingOfGeeks360/sounds/846433/	CC0
 bee_sting_1.ogg	Sewing Stitching Fixing Quick	qubodup	https://freesound.org/people/qubodup/sounds/807958/	CC0
 bee_sting_2.ogg	Sew Stitch Fix	qubodup	https://freesound.org/people/qubodup/sounds/807956/	CC0
+bees_1.ogg	Bee flying loop	fury12	https://freesound.org/people/fury12/sounds/496237/	CC0
 birds_1.ogg	Bird 02.wav	LilMati	https://freesound.org/people/LilMati/sounds/519105/	CC0
 birds_2.ogg	seagull1.mp3	Joker313	https://freesound.org/people/Joker313/sounds/683400/	CC0
 cave_in_1.ogg	Explosion and Rubble/Debris	deleted_user_1887925	https://freesound.org/people/deleted_user_1887925/sounds/132929/	CC0
@@ -38,6 +37,7 @@ eerie_2.ogg	MetalScrape4.wav	warrenXG	https://freesound.org/people/warrenXG/soun
 fall_1.ogg	Body fall_02.wav	deleted_user_2104797	https://freesound.org/people/deleted_user_2104797/sounds/346694/	CC0
 fall_2.ogg	bodyfall thump over motorbike seat Parking Space.flac	kyles	https://freesound.org/people/kyles/sounds/454418/	CC0
 fall_3.ogg	Body falling	NeoSpica	https://freesound.org/people/NeoSpica/sounds/504617/	CC0
+fall_wind_1.ogg	S21-21 Eerie wind; strong whistling; very tonal.wav + Icy Yellow Sky Wind	craigsmith + craigsmith	https://freesound.org/people/craigsmith/sounds/675715/ https://freesound.org/people/craigsmith/sounds/817187/	CC0
 fire_1.ogg	campfire.wav	aerror	https://freesound.org/people/aerror/sounds/350757/	CC0
 fish_bite_1.ogg	cartoon pop or drip	AlaskaRobotics	https://freesound.org/people/AlaskaRobotics/sounds/221091/	CC0
 fish_bite_2.ogg	Drip Sound	qubodup	https://freesound.org/people/qubodup/sounds/792926/	CC0
@@ -63,6 +63,9 @@ grass_3.ogg	bushhit.wav	j1987	https://freesound.org/people/j1987/sounds/106113/	
 grass_4.ogg	bushmovement.wav	j1987	https://freesound.org/people/j1987/sounds/106114/	CC0
 gust_1.ogg	Whistling Wind.wav	Motion_S	https://freesound.org/people/Motion_S/sounds/218386/	CC0
 gust_2.ogg	wind_gust_short_sqeeeek.wav	sqeeeek	https://freesound.org/people/sqeeeek/sounds/381853/	CC0
+hamster_1.ogg	Guineapig	RICHERlandTV	https://freesound.org/people/RICHERlandTV/sounds/435748/	CC0
+hamster_2.ogg	Guineapig	RICHERlandTV	https://freesound.org/people/RICHERlandTV/sounds/435748/	CC0
+hamster_3.ogg	Guineapig	RICHERlandTV	https://freesound.org/people/RICHERlandTV/sounds/435748/	CC0
 hatch_smoke_1.ogg	Steam/hiss	wubitog	https://freesound.org/people/wubitog/sounds/234782/	CC0
 hay_break_1.ogg	Harvest Sounds.wav	wobesound	https://freesound.org/people/wobesound/sounds/488378/	CC0
 hay_break_2.ogg	Crumple Dry Leaf 2	elliotlp	https://freesound.org/people/elliotlp/sounds/235754/	CC0
@@ -72,10 +75,9 @@ hurt_1.ogg	Hit_Impact	gulfstreamav	https://freesound.org/people/gulfstreamav/sou
 hurt_2.ogg	arrow_damage.wav	braqoon	https://freesound.org/people/braqoon/sounds/161098/	CC0
 item_splash_1.ogg	Rock Splash 1	deadrobotmusic	https://freesound.org/people/deadrobotmusic/sounds/609942/	CC0
 item_splash_2.ogg	Bottle Splash	qubodup	https://freesound.org/people/qubodup/sounds/792925/	CC0
-jump_1.ogg	Human Impact on Ground	alegemaate	https://freesound.org/people/alegemaate/sounds/364690/	CC0
-jump_2.ogg	Jumping Human	elynch0901	https://freesound.org/people/elynch0901/sounds/464488/	CC0
-jump_3.ogg	Jacket/Cloth Rustle 5	brandondelehoy	https://freesound.org/people/brandondelehoy/sounds/494795/	CC0
-jump_4.ogg	Jacket/Cloth Rustle 1	brandondelehoy	https://freesound.org/people/brandondelehoy/sounds/494791/	CC0
+jump_1.ogg	Ninja jump + Human Jumping	starkvind + Jummit	https://freesound.org/people/starkvind/sounds/559976/ https://freesound.org/people/Jummit/sounds/512677/	CC0
+jump_2.ogg	Ninja jump + Human Jumping	starkvind + Jummit	https://freesound.org/people/starkvind/sounds/559976/ https://freesound.org/people/Jummit/sounds/512677/	CC0
+jump_3.ogg	Ninja jump + Human Jumping	starkvind + Jummit	https://freesound.org/people/starkvind/sounds/559976/ https://freesound.org/people/Jummit/sounds/512677/	CC0
 kevin_burrow_1.ogg	Human jumping down to gravel w/ impact	DeqstersLab	https://freesound.org/people/DeqstersLab/sounds/819656/	CC0
 kevin_burrow_2.ogg	Gravel.ogg	egomassive	https://freesound.org/people/egomassive/sounds/536760/	CC0
 lamp_push_1.ogg	Chains Rattling	evantheblonde	https://freesound.org/people/evantheblonde/sounds/368995/	CC0
@@ -137,3 +139,8 @@ trapdoor_2.ogg	Wooden Chest Lid Close.wav	The_Frisbee_of_Peace	https://freesound
 underwater_1.ogg	Underwater Ambience	Fission9	https://freesound.org/people/Fission9/sounds/504641/	CC0
 waves_1.ogg	Gentle Waves - Quiet Beach 2	amholma	https://freesound.org/people/amholma/sounds/376796/	CC0
 waves_2.ogg	Gentle Sea Birds Dawn.wav	jordir	https://freesound.org/people/jordir/sounds/360562/	CC0
+king_tree_1.ogg	синтез tools/sfx_king.py	Dreamore	-	своё
+spore_1.ogg	синтез tools/sfx_king.py	Dreamore	-	своё
+spore_2.ogg	синтез tools/sfx_king.py	Dreamore	-	своё
+spore_3.ogg	синтез tools/sfx_king.py	Dreamore	-	своё
+spore_4.ogg	синтез tools/sfx_king.py	Dreamore	-	своё

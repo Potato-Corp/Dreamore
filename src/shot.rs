@@ -128,7 +128,12 @@ fn hold_pose(
     // DREAMORE_POSE_SECTOR: поза в осях технического сектора (пол сектора на y = 0).
     let base = if std::env::var_os("DREAMORE_POSE_SECTOR").is_some() { crate::sector::anchor() } else { Vec3::ZERO };
     // DREAMORE_POSE_HQ: поза в осях главного корпуса Velora (как в `structures/hq.rs`).
-    let hq = std::env::var_os("DREAMORE_POSE_HQ").and_then(|_| crate::structures::sites::all().into_iter().find(|s| s.kind == crate::structures::sites::Kind::Hq));
+    // DREAMORE_POSE_SITE=<имя>[:вариант]: то же для любой постройки (ближайшей к центру мира).
+    let hq = std::env::var_os("DREAMORE_POSE_HQ").map(|_| "velora_hq".to_string()).or_else(|| std::env::var("DREAMORE_POSE_SITE").ok()).and_then(|w| {
+        let (id, v) = w.split_once(':').map_or((w.as_str(), None), |(a, b)| (a, b.parse::<u8>().ok()));
+        let kind = crate::structures::sites::Kind::from_id(id)?;
+        crate::structures::sites::nearest_where(kind, Vec2::ZERO, |s| v.is_none_or(|v| s.variant() == v))
+    });
     if let Some(s) = hq {
         let eye = s.origin() + s.rot() * Vec3::new(x, y, z);
         p.yaw += s.turn as f32 * std::f32::consts::FRAC_PI_2;
@@ -153,6 +158,7 @@ fn take_shot(
     mut exit: MessageWriter<AppExit>,
     mut mark: Local<f32>,
     mut worst: Local<f32>,
+    mut times: Local<Vec<f32>>,
 ) {
     cfg.frame += 1;
     // FPS меряем на 140 кадрах вокруг снимка, без запуска и сборки шейдеров.
@@ -163,6 +169,9 @@ fn take_shot(
     // Кадр снимка сам по себе долгий (чтение картинки), его не считаем.
     if cfg.frame < shot_frame() {
         *worst = worst.max(time.delta_secs());
+        if cfg.frame + 100 > shot_frame() {
+            times.push(time.delta_secs());
+        }
         if time.delta_secs() > 0.025 && cfg.frame + 100 > shot_frame() {
             info!("SLOW frame {} {:.1} ms", cfg.frame, time.delta_secs() * 1000.0);
         }
@@ -197,12 +206,19 @@ fn take_shot(
     }
     if cfg.frame == shot_frame() + 40 && !crate::viewmodel::filmstrip_active() {
         info!(
-            "SHOT FPS ~{:.0}, worst {:.1} ms",
+            "SHOT FPS ~{:.0}, worst {:.1} ms, 5% slow {:.1} ms",
             140.0 / (time.elapsed_secs() - *mark).max(0.001),
-            *worst * 1000.0
+            *worst * 1000.0,
+            slow_frame(&mut times) * 1000.0
         );
         exit.write(AppExit::Success);
     }
+}
+
+/// Кадр, дольше которого только пять из ста: худший один бывает случайным.
+fn slow_frame(times: &mut [f32]) -> f32 {
+    times.sort_by(f32::total_cmp);
+    times.get(times.len() * 95 / 100).copied().unwrap_or(0.0)
 }
 
 /// Что меняется каждый кадр и заставляет Bevy заново обходить мир (меши, материалы, узлы интерфейса, места).

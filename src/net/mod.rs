@@ -96,7 +96,7 @@ impl Plugin for NetPlugin {
             .add_message::<ops::AskCommand>()
             .add_message::<pvp::PlayerHit>()
             .add_systems(Startup, join_from_env)
-            .add_systems(Update, (commands, tick, show_chat).chain())
+            .add_systems(Update, (commands, tick.after(crate::camp::underground::OreSpawn).after(crate::world::stream::stream_chunks), show_chat).chain())
             .add_systems(Update, ops::chat_players)
             .add_plugins((avatar::AvatarPlugin, playerlist::PlayerListPlugin, discovery::DiscoveryPlugin, playit::PlayitPlugin, visible::VisiblePlugin))
             .add_plugins((sync_drops::SyncDropsPlugin, push::PushPlugin, nameplate::NameplatePlugin, pvp::PvpPlugin, deaths::DeathsPlugin))
@@ -601,13 +601,13 @@ fn dummies(world: &mut World, now: f64) {
         let pos = centre + off;
         let pos = pos.with_y(crate::player::stand_y(pos.x, pos.z));
         let (held, paused, swing) = visible::dummy_extras(*id, now);
-        // `DREAMORE_NET_DUMMY_PARTS=<n>` — материал лезвия (`Material`) у всех.
+        // `DREAMORE_NET_DUMMY_PARTS=<n>` — материал лезвия и рукояти (`Material`) у всех.
         let blade = std::env::var("DREAMORE_NET_DUMMY_PARTS").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
         // `DREAMORE_NET_DUMMY_BACK=<сек>` — через сколько возрождаются.
         let back = std::env::var("DREAMORE_NET_DUMMY_BACK").ok().and_then(|v| v.parse::<f64>().ok()).unwrap_or(f64::MAX);
         // `DREAMORE_NET_DUMMY_DEAD=<сек>` — фигуры умирают в этот момент (снимки падения и всплытия).
         let dead = std::env::var("DREAMORE_NET_DUMMY_DEAD").ok().and_then(|v| v.parse::<f64>().ok());
-        p.push(now, Pose { pos: pos.into(), yaw, pitch, crouch, mode: wire::Mode::Ground, held, parts: [blade, 0, 0], paused, swing, vib: 0.0, t: 0.0, dead: dead.is_some_and(|d| now > d && now < d + back), ..default() });
+        p.push(now, Pose { pos: pos.into(), yaw, pitch, crouch, mode: wire::Mode::Ground, held, parts: [blade, blade, 0], paused, swing, vib: 0.0, t: 0.0, dead: dead.is_some_and(|d| now > d && now < d + back), ..default() });
     }
 }
 
@@ -944,6 +944,11 @@ fn host_msg(world: &mut World, h: &mut HostSide, id: u32, msg: Msg, now: f64) {
             h.server.broadcast(&if rejoin { Msg::Rejoined(info) } else { Msg::Joined(info) }, Some(id));
             h.heard.insert(id, now);
             world.resource_mut::<Peers>().list.insert(id, Peer { nick: nick.clone(), skin, face, ..default() });
+            // Клетка лифта у гостя сначала наверху: сказать, где она на самом деле.
+            let stop = world.resource::<crate::camp::Ride>().stop as u8;
+            if stop > 0 {
+                h.server.send(id, &Msg::World(vec![wire::Change::Lift(stop)]));
+            }
             say_tint(world, format!("{nick} {}", if rejoin { "снова в мире" } else { "зашёл в мир" }), deaths::JOIN);
             if ops::is_op(world, id) {
                 h.server.send(id, &Msg::Reply { lines: vec!["Ты оператор этого мира: команды с правами работают".into()] });

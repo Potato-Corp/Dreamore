@@ -1195,7 +1195,16 @@ impl Plugin for SavePlugin {
             .init_resource::<Busy>()
             .add_systems(
                 Update,
-                (new_world_cmd, new_world_start, tick, load_system, apply_cmd, close_hook, save_system).chain(),
+                (
+                    new_world_cmd,
+                    new_world_start,
+                    tick,
+                    load_system,
+                    apply_cmd,
+                    close_hook,
+                    save_system.after(crate::camp::underground::OreSpawn).after(crate::world::stream::stream_chunks),
+                )
+                    .chain(),
             )
             .add_systems(Last, (exit_hook, save_system).chain());
     }
@@ -1641,7 +1650,7 @@ fn apply(world: &mut World, d: SaveData) {
             }
             continue;
         }
-        let store = matches!(item, Item::Chest | Item::RecordPlayer | Item::Irradiator).then(|| {
+        let store = matches!(item, Item::Chest | Item::RecordPlayer | Item::Irradiator | Item::Projector).then(|| {
             let mut slots = [None; crate::inventory::CHEST_SLOTS];
             for (_, i, st) in d.chests.iter().filter(|c| c.0 == k) {
                 slots[*i] = Some(*st);
@@ -1898,6 +1907,9 @@ fn take_personal(to: &mut SaveData, from: SaveData) {
     to.waypoints = from.waypoints;
     to.pda = from.pda;
     to.log = from.log;
+    // Кровать возрождения тоже своя: гость возрождался у кровати хоста (правки 2026-12-19).
+    to.structures.retain(|l| !l.trim().starts_with("bedspawn "));
+    to.structures.extend(from.structures.into_iter().filter(|l| l.trim().starts_with("bedspawn ")));
 }
 
 /// Хост: сохранение текущего мира без личного хоста (инвентарь, карта, находки, КПК) — для гостя.

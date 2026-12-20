@@ -23,7 +23,7 @@ use bevy::prelude::*;
 /// Зерно тестового мира (случайное зерно в него не попадёт: `random_seed` даёт другие).
 pub const TEST_SEED: u32 = 0x7E57_0B1D;
 /// Номер сборки тестового мира: поднять — мир пересоздастся у пользователя.
-pub const VERSION: u32 = 16;
+pub const VERSION: u32 = 19;
 /// Id папки сохранения.
 pub const SAVE_ID: &str = "test";
 /// Высота платформы (море на 14,6 — его нет нигде).
@@ -47,7 +47,7 @@ pub fn color(x: i32, z: i32) -> [f32; 3] {
 
 /// Где стоят постройки: по ряду на вид, по колонке на вариант.
 pub fn sites() -> Vec<Site> {
-    let rows: [(Kind, f32); 9] = [
+    let rows: [(Kind, f32); 13] = [
         (Kind::Well, 18.0),
         (Kind::Tower, 24.0),
         (Kind::Cabin, 26.0),
@@ -57,6 +57,10 @@ pub fn sites() -> Vec<Site> {
         (Kind::Outpost, 62.0),
         (Kind::Mine, 70.0),
         (Kind::Hq, 60.0),
+        (Kind::Ruins, 30.0),
+        (Kind::Boat, 24.0),
+        (Kind::Fort, 110.0),
+        (Kind::King, 70.0),
     ];
     let mut out = Vec::new();
     // Ряды на север, за шахтой лагеря (она у z = −17).
@@ -69,7 +73,7 @@ pub fn sites() -> Vec<Site> {
             // Вариант задаёт зерно (`Site::variant`).
             // Байт 0x60: у шахты с лифтом 4 этажа (`Site::mine_floors`).
             let seed = ((v as u64 - 1) << 33) | 0x60ED;
-            out.push(Site { id: 0, kind, pos: Vec2::new(x, z).round(), turn: 0, level: PLATFORM_Y, span: if kind == Kind::Bridge { 10.0 } else { 0.0 }, seed });
+            out.push(Site { id: 0, kind, pos: Vec2::new(x, z).round(), turn: if kind == Kind::Fort { 2 } else { 0 }, level: PLATFORM_Y, span: if kind == Kind::Bridge { 10.0 } else { 0.0 }, seed });
         }
         z -= gap + 14.0;
     }

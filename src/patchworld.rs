@@ -22,7 +22,7 @@ pub const SEED: u32 = 0x9A7C_4F01;
 /// Из какого мира взяты куски (решение пользователя 2026-12-09).
 pub const SOURCE: u32 = 1;
 /// Номер сборки: поднять — мир пересоздастся у пользователя.
-pub const VERSION: u32 = 19;
+pub const VERSION: u32 = 26;
 /// Id папки сохранения.
 pub const SAVE_ID: &str = "patch";
 /// Высота платформы (как у тестового мира: море на 14,6 под ней).
@@ -210,6 +210,15 @@ pub fn sites() -> Vec<Site> {
     }
     // Высота рельефа в середине окна Дюн (числом: рельеф сам спрашивает список построек).
     out.push(Site { id: 0, kind: Kind::Hq, pos: WINDOWS[1].center(), turn: 0, level: HQ_LEVEL, span: 0.0, seed: 0x9A7C });
+    // v20 (Update 6.2): руины трёх видов и лодка — посуху, за хижинами, входом к спавну.
+    for (k, x) in [-60.0f32, -22.0, 16.0].into_iter().enumerate() {
+        out.push(Site { id: 0, kind: Kind::Ruins, pos: Vec2::new(x, -112.0), turn: 2, level: PLATFORM_Y, span: 0.0, seed: ((k as u64) << 33) | 0x9A7C });
+    }
+    out.push(Site { id: 0, kind: Kind::Boat, pos: Vec2::new(52.0, -112.0), turn: 0, level: PLATFORM_Y, span: 0.0, seed: 0x9A7C });
+    // v21: подземная крепость, вход к востоку от лодки, залы уходят на север.
+    out.push(Site { id: 0, kind: Kind::Fort, pos: Vec2::new(112.0, -62.0), turn: 2, level: PLATFORM_Y, span: 0.0, seed: 0x9A7C });
+    // v24: Царь-Древо к западу от хижин, плитой к спавну.
+    out.push(Site { id: 0, kind: Kind::King, pos: Vec2::new(-122.0, -50.0), turn: 3, level: PLATFORM_Y, span: 0.0, seed: 0x9A7C });
     out
 }
 
@@ -278,7 +287,9 @@ fn furnish(
     for n in 0..crate::records::RECORDS.len() {
         let mut inside = [None; CHEST_SLOTS];
         inside[0] = Some(Stack::new(Item::Record(n as u8), 1));
-        let at = Vec3::new(RECORDS_AT.x - 1.2 * n as f32, PLATFORM_Y - 0.06, RECORDS_AT.y);
+        // Дальше седьмой ряд упёрся бы в костёр: новые — к востоку, перед сундуком.
+        let side = if n < 7 { -1.2 * n as f32 } else { 1.2 * (n - 6) as f32 };
+        let at = Vec3::new(RECORDS_AT.x + side, PLATFORM_Y - 0.06, RECORDS_AT.y);
         place.write(SpawnPlaced { item: Item::RecordPlayer, at, yaw: std::f32::consts::PI, store: Some(inside) });
     }
     let mut records = [None; CHEST_SLOTS];
@@ -312,6 +323,7 @@ fn furnish(
     // v17 (Update 6.2): сундук с новыми блоками.
     place.write(SpawnPlaced { item: Item::Chest, at: Vec3::new(12.0, PLATFORM_Y - 0.06, UPDATE61_Z), yaw: pi, store: Some(update62_chest()) });
     place.write(SpawnPlaced { item: Item::Chest, at: Vec3::new(15.0, PLATFORM_Y - 0.06, UPDATE61_Z), yaw: pi, store: Some(update62_extra()) });
+    place.write(SpawnPlaced { item: Item::Chest, at: Vec3::new(18.0, PLATFORM_Y - 0.06, UPDATE61_Z), yaw: pi, store: Some(update62_tools()) });
     crate::building::placement::decor_show(DECOR_CELL);
     // Гладкие фонарь, дверь, люк и станции этапа B (v9).
     crate::building::placement::smooth_row(FURNITURE_CELL + IVec3::new(0, 0, 8));
@@ -398,6 +410,34 @@ pub fn update62_extra() -> [Option<Stack>; CHEST_SLOTS] {
     s
 }
 
+/// Третий сундук Update 6.2 (этапы 4–6): бенитоитовые инструменты, лопаты с перекованной рукоятью, саженцы, жемчуг.
+pub fn update62_tools() -> [Option<Stack>; CHEST_SLOTS] {
+    use crate::inventory::mods::{BLADE, HANDLE, Material};
+    let mut s = [None; CHEST_SLOTS];
+    let made = |item: Item, blade: Material, handle: Material| {
+        let mut st = Stack::new(item, 1);
+        st.mods.parts[BLADE] = blade.level();
+        st.mods.parts[HANDLE] = handle.level();
+        st
+    };
+    use Material::{Benitoite, Gold, Iron, Painite, Tanzanite, Wood};
+    let tools = [
+        made(Item::Pickaxe, Benitoite, Iron),
+        made(Item::Axe, Benitoite, Iron),
+        made(Item::Sword, Benitoite, Gold),
+        made(Item::Scythe, Benitoite, Iron),
+        made(Item::Shovel, Benitoite, Wood),
+        made(Item::Shovel, Tanzanite, Gold),
+        made(Item::Shovel, Painite, Iron),
+    ];
+    let things = [(Item::PalmSapling, 8), (Item::MapleSapling, 8), (Item::Compost, 16), (Item::Pearl, 4), (Item::Torch, 32), (Item::Lamp, 4)];
+    let all = tools.into_iter().chain(things.map(|(i, n)| Stack::new(i, n)));
+    for (slot, st) in s.iter_mut().zip(all) {
+        *slot = Some(st);
+    }
+    s
+}
+
 /// Ряд Update 6.1 (наковальня и сундук) — на 4 м севернее площадки Update 5.
 const UPDATE61_Z: f32 = 32.0;
 
@@ -456,12 +496,13 @@ struct SignText {
     lines: &'static [&'static str],
 }
 
-const SIGNS: [SignText; 22] = [
+const SIGNS: [SignText; 27] = [
     SignText {
         at: Vec2::new(5.0, 10.0),
         title: "Test World",
         lines: &[
-            "Новое из Update 5 — площадка с кострами к югу отсюда, у пруда и у Дюн.",
+            "Новое из Update 6.2: к северу за хижинами руины и лодка, к северо-востоку вход в подземную крепость.",
+            "Сундуки Update 6.2 — к югу, за площадкой с кострами (там же новое из Update 5).",
             "Ещё здесь то, что исправил Prerelease Patch, и новое из Update Part 2 и 3.",
             "Рядом станции и сундук с новыми вещами, к западу мебель, у беседки лифт в шахту, к северу хижины.",
             "К югу куски мира с ключом 1: Янтарный Лес, Дюны со штабом Velora и остров.",
@@ -538,6 +579,7 @@ const SIGNS: [SignText; 22] = [
             "Ящик, золотая труба, диск и тонарм: игла едет от края пластинки к середине.",
             "E с пластинкой в руке — поставить, E — стоп или играть, Shift+E — достать.",
             "Пока играет пластинка, музыка биома молчит, потом возвращается сама.",
+            "Новая в Update 6.2 — оранжевая «Built By Hand», крайняя у сундука.",
             "Пластинки лежат в сундуках построек. Крафт на верстаке: 10 древесины, 2 золота, 2 железа, верёвка.",
         ],
     },
@@ -656,6 +698,52 @@ const SIGNS: [SignText; 22] = [
         lines: &[
             "Создание мира: кнопки в цвет режима — золотые, закатные, красные. Пиксели бегут по краю при наклоне.",
             "Возьми картину из сундука и нажми I: она полетает перед лицом и сама вернётся.",
+        ],
+    },
+    SignText {
+        at: Vec2::new(20.0, 29.5),
+        title: "Инструменты и саженцы (Update 6.2)",
+        lines: &[
+            "В сундуке бенитоитовые инструменты с новым узором и лопаты с кованой рукоятью.",
+            "Саженцы и компост: сажать в Янтарном Лесу или на острове, у ростка четыре стадии. Быстро вырастить: /tree young.",
+            "Новые звуки: прыжок, ветер при падении, пчёлы, хомяк, листва.",
+        ],
+    },
+    SignText {
+        at: Vec2::new(-22.0, -99.0),
+        title: "Подводные руины (Update 6.2)",
+        lines: &[
+            "Три вида посуху: кольцо-врата, лестница в никуда, ротонда. Вход смотрит сюда.",
+            "На плитах светятся знаки: E — прочитать, запись останется в КПК. У каждых руин сундук.",
+            "Под водой их ищи в обычном мире: /locate structure sunken_ruins.",
+            "Секрет: в каждых руинах и в крепости спрятан проектор с зелёной линзой. Он изредка мигает.",
+        ],
+    },
+    SignText {
+        at: Vec2::new(60.0, -101.0),
+        title: "Торговая лодка (Update 6.2)",
+        lines: &[
+            "Вход через пробоину в правом борту, дальше трюм, лестница, палуба и рубка.",
+            "В рубке книга торговца (E) и сундук, второй сундук в трюме.",
+            "В обычном мире она на мели: /locate structure trading_boat.",
+        ],
+    },
+    SignText {
+        at: Vec2::new(107.0, -55.0),
+        title: "Подземная крепость (Update 6.2)",
+        lines: &[
+            "За кольцом ступени вниз: прихожая, провал с мостами, зал кольца, архив и жилой зал.",
+            "Сорвался в провал — вдоль стены есть лестница наверх, на дне сундук.",
+            "Западный мост рухнул: в жилой зал ведёт ход из зала кольца. Проверь факелы и блоки внутри.",
+        ],
+    },
+    SignText {
+        at: Vec2::new(-84.0, -44.0),
+        title: "Царь-Древо (Update 6.2)",
+        lines: &[
+            "Два на мир. В круге 44 м от ствола здоровье понемногу растёт, даже у голодного.",
+            "Приходи ночью: крона, нити, трава и грибы горят. У корней плита с надписью (E).",
+            "Копать и пахать в саду нельзя. В обычном мире: /locate structure king_tree.",
         ],
     },
 ];

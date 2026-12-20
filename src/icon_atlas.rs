@@ -90,7 +90,7 @@ mod tests {
         for item in crate::inventory::Item::all() {
             // Иконки блоков рисует код (building::blocks::icon), элементов, шлака, нуба и проигрывателя с пластинками — inventory::icons,
             // картины — PNG из textures/icons (уменьшенная картина в рамке).
-            if matches!(item, crate::inventory::Item::Block(_) | crate::inventory::Item::Element(_) | crate::inventory::Item::Slag | crate::inventory::Item::HoneyBottle | crate::inventory::Item::DebugStick | crate::inventory::Item::Noob | crate::inventory::Item::Picture | crate::inventory::Item::RecordPlayer | crate::inventory::Item::Record(_)) {
+            if matches!(item, crate::inventory::Item::Block(_) | crate::inventory::Item::Element(_) | crate::inventory::Item::Slag | crate::inventory::Item::HoneyBottle | crate::inventory::Item::DebugStick | crate::inventory::Item::Noob | crate::inventory::Item::Picture | crate::inventory::Item::Projector | crate::inventory::Item::SeaHeart | crate::inventory::Item::SeaEye | crate::inventory::Item::RecordPlayer | crate::inventory::Item::Record(_)) {
                 continue;
             }
             let id = item.id();

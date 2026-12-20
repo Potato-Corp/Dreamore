@@ -129,27 +129,63 @@ fn barrel_store(stores: &mut BarrelStores, key: u64, from_site: bool, kind: Prop
     crate::craft::ChestStore(slots)
 }
 
+/// Для сети: содержимое бочки или сундука вагонетки постройки, даже если она ещё не подгружена.
+pub(crate) fn shared_store(stores: &mut BarrelStores, key: u64, cart: bool) -> [Option<crate::inventory::Stack>; crate::inventory::CHEST_SLOTS] {
+    barrel_store(stores, key, true, if cart { PropKind::ChestCart } else { PropKind::Barrel }).0
+}
+
+impl Prop {
+    /// Хранилище из постройки мира (общее для всех игроков): сундук ли это вагонетки.
+    pub(crate) fn shared(&self) -> Option<bool> {
+        (self.key & PLACED == 0 && has_store(self.kind)).then_some(self.kind == PropKind::ChestCart)
+    }
+}
+
 /// Вещь с хранилищем (открывается E как сундук).
 fn has_store(kind: PropKind) -> bool {
     matches!(kind, PropKind::Barrel | PropKind::ChestCart)
 }
 
 /// Точка возрождения у кровати игрока (E по кровати): место и ключ кровати (0 — кровать хижины).
+/// Вторым — где игрок стоял, когда нажал E: там точно свободно и не за стеной.
 /// Сломали эту кровать — точка снова в беседке. Сохраняется (`bedspawn`).
 #[derive(Resource, Default)]
-pub struct BedSpawn(pub Option<(Vec3, u64)>);
+pub struct BedSpawn(pub Option<(Vec3, u64)>, pub Option<Vec3>);
 
 impl BedSpawn {
     /// Где встать после смерти: свободное место рядом с кроватью.
-    pub fn stand(&self) -> Option<Vec3> {
+    pub fn stand(&self, obstacles: &crate::nature::Obstacles) -> Option<Vec3> {
         let (at, _) = self.0?;
+        // Постройка вдали ещё не подгружена, её пол неизвестен: ниже пола кровати не ставим.
+        let free = |q: Vec3| {
+            let (lo, hi) = (q + Vec3::new(-0.28, 0.15, -0.28), q + Vec3::new(0.28, 1.7, 0.28));
+            !collide::overlaps(lo, hi, u64::MAX)
+                && !crate::building::grid::overlaps(lo, hi)
+                && !obstacles.rock_wall(q.xz(), 0.25, q.y, 0.1)
+                && obstacles.push_out_at(q.xz(), 0.28, q.y).distance(q.xz()) < 0.02
+        };
+        if let Some(p) = self.1
+            && p.distance(at) < 4.0
+            && crate::camp::mine::ground(p + Vec3::Y * 0.5) > p.y - 1.5
+            && free(p)
+        {
+            return Some(p + Vec3::Y * 0.05);
+        }
+        // Между кроватью и местом нет стены (раньше можно было встать снаружи избушки).
+        let open = |q: Vec3| {
+            (1..=8).all(|k| {
+                let s = at.lerp(q, k as f32 / 8.0) + Vec3::Y * 1.0;
+                !collide::solid_at(s, 0.05) && !crate::building::grid::solid(s)
+            })
+        };
         for r in [1.1f32, 1.5, 2.0] {
             for k in 0..12 {
                 let a = k as f32 / 12.0 * TAU;
                 let p = at + Vec3::new(a.cos(), 0.0, a.sin()) * r;
                 let y = crate::camp::mine::ground(p + Vec3::Y * 0.8);
+                let y = collide::top_under(p, 0.1, at.y + 0.2).map_or(y, |t| t.max(y)).max(if y > at.y - 0.9 { at.y } else { y });
                 let q = p.with_y(y);
-                if (y - at.y).abs() < 0.9 && !collide::overlaps(q + Vec3::new(-0.3, 0.1, -0.3), q + Vec3::new(0.3, 1.7, 0.3), u64::MAX) {
+                if (y - at.y).abs() < 0.9 && free(q) && open(q) {
                     return Some(q + Vec3::Y * 0.08);
                 }
             }
@@ -270,7 +306,9 @@ pub fn aim(
     }
     let Ok(cam) = camera.single() else { return };
     if let Some((e, t)) = aimed_bed(cam, &beds) {
-        interact.offer(e, t, if night(&cycle) { "[E] Лечь спать до утра (здесь возродишься)".into() } else { "[E] Возрождаться у этой кровати".into() });
+        // У метки нет своего меша: без точки значок «E» висел у прицела.
+        let at = beds.get(e).map_or(cam.translation(), |(_, _, tf)| tf.translation() + Vec3::Y * 0.35);
+        interact.offer_at(e, t, if night(&cycle) { "[E] Лечь спать до утра (здесь возродишься)".into() } else { "[E] Возрождаться у этой кровати".into() }, at);
     }
     let Some((e, t)) = aimed(cam, props.iter()) else { return };
     let Ok((_, p, _)) = props.get(e) else { return };
@@ -294,7 +332,7 @@ pub fn sleep(
     chat: Res<crate::chat::ChatState>,
     interact: Res<Interact>,
     props: Query<(&Prop, &Transform)>,
-    beds: Query<&GlobalTransform, With<Bed>>,
+    (beds, player): (Query<&GlobalTransform, With<Bed>>, Query<&Transform, With<Player>>),
     mut cycle: ResMut<crate::sky::DayCycle>,
     mut notice: ResMut<Notice>,
     mut fade: ResMut<SleepFade>,
@@ -316,7 +354,7 @@ pub fn sleep(
     }
     let set = bed.is_some_and(|b| spawn.0.is_none_or(|s| s.0.distance(b.0) > 0.3));
     if let Some(b) = bed {
-        spawn.0 = Some(b);
+        *spawn = BedSpawn(Some(b), player.single().ok().map(|t| t.translation));
     }
     if !night(&cycle) {
         notice.0 = Some(if bed.is_some() { if set { "Точка возрождения — у этой кровати".into() } else { "Ты и так возрождаешься здесь. Спать можно ночью".into() } } else { "Ещё светло. Спать можно ночью".into() });
@@ -965,6 +1003,7 @@ pub fn place(
     (mut placed, mut assets, mut meshes, mut smats): (ResMut<PlacedProps>, ResMut<PropAssets>, ResMut<Assets<Mesh>>, ResMut<Assets<super::StructureMat>>),
     carts: Query<&Prop>,
     mut stores: ResMut<BarrelStores>,
+    rules: Res<crate::rules::Rules>,
 ) {
     if !mouse.just_pressed(MouseButton::Right) || !captured.0 || ui.open || chat.open {
         return;
@@ -1014,7 +1053,7 @@ pub fn place(
         return;
     }
     let slot = inv.selected;
-    if !inv.use_one(slot) {
+    if !rules.creative() && !inv.use_one(slot) {
         return;
     }
     placed.next += 1;
@@ -1089,8 +1128,9 @@ pub fn save_lines(world: &World) -> Vec<String> {
     let mut v: Vec<u64> = world.resource::<BrokenProps>().0.iter().copied().collect();
     v.sort_unstable();
     let mut out: Vec<String> = v.into_iter().map(|k| format!("propgone {k}")).collect();
-    if let Some((at, key)) = world.get_resource::<BedSpawn>().and_then(|b| b.0) {
-        out.push(format!("bedspawn {} {} {} {}", at.x, at.y, at.z, key));
+    if let Some((b, (at, key))) = world.get_resource::<BedSpawn>().and_then(|b| Some((b, b.0?))) {
+        let me = b.1.map_or(String::new(), |p| format!(" {} {} {}", p.x, p.y, p.z));
+        out.push(format!("bedspawn {} {} {} {}{me}", at.x, at.y, at.z, key));
     }
     let placed = world.resource::<PlacedProps>();
     let mut keys: Vec<&u64> = placed.list.keys().collect();
@@ -1121,9 +1161,12 @@ pub fn load(world: &mut World, lines: &[String]) {
     let spot = lines.iter().filter_map(|l| l.trim().strip_prefix("bedspawn ")).find_map(|r| {
         let f: Vec<&str> = r.split_whitespace().collect();
         let n: Vec<f32> = f.iter().take(3).filter_map(|x| x.parse().ok()).collect();
-        (n.len() == 3).then(|| (Vec3::new(n[0], n[1], n[2]), f.get(3).and_then(|k| k.parse().ok()).unwrap_or(0)))
+        // Дальше, с 0.9.6.2, — где стоял игрок.
+        let me: Vec<f32> = f.iter().skip(4).filter_map(|x| x.parse().ok()).collect();
+        let me = (me.len() == 3).then(|| Vec3::new(me[0], me[1], me[2]));
+        (n.len() == 3).then(|| (Vec3::new(n[0], n[1], n[2]), f.get(3).and_then(|k| k.parse().ok()).unwrap_or(0), me))
     });
-    world.insert_resource(BedSpawn(spot));
+    world.insert_resource(BedSpawn(spot.map(|s| (s.0, s.1)), spot.and_then(|s| s.2)));
     let mut placed = world.resource_mut::<PlacedProps>();
     placed.list.clear();
     placed.next = 0;
@@ -1167,7 +1210,7 @@ fn load_stores(world: &mut World, lines: &[String]) {
 /// Новый мир: поставленных вещей нет.
 pub fn reset(world: &mut World) {
     world.resource_mut::<BarrelStores>().0.clear();
-    world.insert_resource(BedSpawn(None));
+    world.insert_resource(BedSpawn::default());
     let mut placed = world.resource_mut::<PlacedProps>();
     placed.list.clear();
     placed.next = 0;
@@ -1208,11 +1251,12 @@ mod tests {
     fn bed_spawn_survives_save_and_load() {
         let mut app = App::new();
         app.init_resource::<BrokenProps>().init_resource::<PlacedProps>().init_resource::<BarrelStores>();
-        app.insert_resource(BedSpawn(Some((Vec3::new(3.5, 20.25, -7.0), PLACED | 4))));
+        app.insert_resource(BedSpawn(Some((Vec3::new(3.5, 20.25, -7.0), PLACED | 4)), Some(Vec3::new(4.5, 20.25, -7.5))));
         let lines = save_lines(app.world());
-        app.insert_resource(BedSpawn(None));
+        app.insert_resource(BedSpawn::default());
         load(app.world_mut(), &lines);
         assert_eq!(app.world().resource::<BedSpawn>().0, Some((Vec3::new(3.5, 20.25, -7.0), PLACED | 4)));
+        assert_eq!(app.world().resource::<BedSpawn>().1, Some(Vec3::new(4.5, 20.25, -7.5)));
         reset(app.world_mut());
         assert!(app.world().resource::<BedSpawn>().0.is_none());
     }

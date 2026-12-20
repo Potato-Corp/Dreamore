@@ -154,6 +154,16 @@ struct WaterUniform {
     ripples: [Vec4; MAX_RIPPLES],
 }
 
+impl WaterUniform {
+    /// Разница, которой не видно: десятая доля шага цвета экрана, для солнца — две сотых градуса.
+    fn close(&self, o: &Self) -> bool {
+        let all = |u: &Self| {
+            [u.scatter, u.absorb, u.foam, u.waves, u.caustics, u.look, u.sky, u.sun, u.fog_color, u.tide]
+        };
+        all(self).iter().zip(&all(o)).chain(self.ripples.iter().zip(&o.ripples)).all(|(a, b)| a.abs_diff_eq(*b, 4e-4))
+    }
+}
+
 #[derive(Asset, TypePath, AsBindGroup, Clone)]
 pub struct WaterMaterial {
     #[uniform(0)]
@@ -724,15 +734,21 @@ fn update_material(
     mut ripples: ResMut<WaterRipples>,
     camera: Query<&DistanceFog, With<PlayerCamera>>,
     mut materials: ResMut<Assets<WaterMaterial>>,
+    hidden: Res<crate::world::cull::Underground>,
 ) {
     for r in &mut ripples.list {
         r.1 += time.delta_secs();
     }
     ripples.list.retain(|r| r.1 < 1.6);
 
-    let Some(mut m) = materials.get_mut(&handle.0) else {
+    // Под землёй воды поверхности не видно. Материал не трогаем: его смена заставляет Bevy обойти все куски.
+    if hidden.0 {
+        return;
+    }
+    let Some(now) = materials.get(&handle.0) else {
         return;
     };
+    let reflection = now.reflection.clone();
     let s = &*settings;
     let (mut fog_color, mut fog_start, mut fog_end) = (lin(state.horizon), FOG_START, FOG_END);
     if let Ok(fog) = camera.single() {
@@ -752,7 +768,7 @@ fn update_material(
         *slot = Vec4::new(at.x, at.y, *age, *strength);
     }
 
-    m.uniform = WaterUniform {
+    let fresh = WaterUniform {
         scatter: lin(s.scatter_color).with_w(s.scatter_per_meter),
         absorb: Vec4::new(
             s.absorb_rgb[0],
@@ -780,10 +796,16 @@ fn update_material(
         ),
         ripples: list,
     };
-    let mut pond_uniform = m.uniform.clone();
+    // Солнце и туман ползут каждый кадр на доли, которых не видно: материал ждёт заметной разницы.
+    let pond_stale = pond.as_ref().and_then(|p| materials.get(&p.0)).is_some_and(|p| p.reflection != reflection);
+    if now.uniform.close(&fresh) && !pond_stale {
+        return;
+    }
+    let mut pond_uniform = fresh.clone();
+    if let Some(mut m) = materials.get_mut(&handle.0) {
+        m.uniform = fresh;
+    }
     // Без настоящей картинки в привязке материал не рисуется; пруд её не читает.
-    let reflection = m.reflection.clone();
-    drop(m);
     pond_uniform.look.w = s.pond_wave_height.max(0.001);
     pond_uniform.scatter = lin(s.pond_scatter_color).with_w(s.pond_scatter_per_meter);
     pond_uniform.absorb = Vec4::new(s.pond_absorb_rgb[0], s.pond_absorb_rgb[1], s.pond_absorb_rgb[2], s.pond_absorb_strength);

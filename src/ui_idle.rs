@@ -10,7 +10,7 @@ use bevy::text::{EmSize, RemSize};
 use bevy::ui::{ComputedUiRenderTargetInfo, ContentSize, FixedNode, IgnoreScroll, LayoutConfig, UiSystems};
 
 type Moved = Or<(
-    Or<(Changed<Node>, Changed<UiTransform>, Changed<ScrollPosition>, Changed<ContentSize>)>,
+    Or<(Changed<Node>, Changed<ScrollPosition>, Changed<ContentSize>)>,
     Or<(Changed<ComputedUiRenderTargetInfo>, Changed<EmSize>, Changed<Children>, Changed<ChildOf>)>,
     Or<(Changed<Outline>, Changed<LayoutConfig>, Changed<IgnoreScroll>, Changed<FixedNode>)>,
 )>;
@@ -18,6 +18,7 @@ type Moved = Or<(
 #[allow(clippy::type_complexity)]
 fn changed(
     moved: Query<(), (With<Node>, Moved)>,
+    turned: Query<(), (With<Node>, Changed<UiTransform>)>,
     rem: Option<Res<RemSize>>,
     mut gone: (RemovedComponents<Node>, RemovedComponents<Children>, RemovedComponents<Outline>, RemovedComponents<ScrollPosition>, RemovedComponents<ChildOf>),
     mut rest: Local<u8>,
@@ -26,6 +27,9 @@ fn changed(
     if removed || !moved.is_empty() || rem.is_some_and(|r| r.is_changed()) {
         // Ещё два кадра после перемены: размеры текста и картинок доходят до раскладки не сразу.
         *rest = 3;
+    } else if !turned.is_empty() {
+        // Поворот и масштаб размеров не меняют: хватает одного прохода.
+        *rest = (*rest).max(1);
     }
     let run = *rest > 0;
     *rest = rest.saturating_sub(1);
@@ -62,6 +66,8 @@ mod tests {
         assert_eq!(runs(&mut app, 10), 0);
         app.world_mut().get_mut::<Node>(root).unwrap().left = Val::Px(4.0);
         assert_eq!(runs(&mut app, 10), 3);
+        app.world_mut().get_mut::<UiTransform>(root).unwrap().scale = Vec2::splat(1.1);
+        assert_eq!(runs(&mut app, 10), 1);
         let child = app.world_mut().spawn((Node::default(), ChildOf(root))).id();
         assert!(runs(&mut app, 10) > 0 && runs(&mut app, 5) == 0);
         app.world_mut().entity_mut(child).despawn();

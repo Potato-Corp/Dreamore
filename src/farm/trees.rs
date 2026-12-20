@@ -140,6 +140,25 @@ pub struct Trees {
 }
 
 impl Trees {
+    /// Листва саженца или молодого дерева у точки `feet`: середина, радиус, полувысота (для шороха, `sound`).
+    /// Росток мал, взрослое дерево — обычный `nature::Solid`.
+    pub fn leaves_at(&self, feet: Vec3) -> Option<(Vec3, f32, f32)> {
+        let here = feet.xz().round().as_ivec2();
+        (0..49).find_map(|i| {
+            let cell = here + IVec2::new(i % 7 - 3, i / 7 - 3);
+            let t = self.map.get(&cell)?;
+            // Высота середины, радиус и полувысота листвы при размере 1 (`young_geo`; взрослое — около 6 м).
+            let (lift, r, half) = match t.stage() {
+                1 => (1.15, 0.6, 0.6),
+                2 => (5.2, 2.2, 1.6),
+                _ => return None,
+            };
+            let k = t.size();
+            let c = cell.as_vec2().extend(0.0).xzy() + Vec3::Y * (t.y? + lift * k);
+            (feet.xz().distance(c.xz()) < r * k + 0.3).then_some((c, r * k, half * k))
+        })
+    }
+
     fn near(&self, cell: IVec2, r: f32) -> bool {
         self.map.keys().any(|c| c.as_vec2().distance(cell.as_vec2()) < r)
     }
@@ -298,7 +317,9 @@ fn right_click(
             notice.0 = Some(why.into());
         } else if request(&mut trees, &mut hands, cell, Do::Plant(maple)) {
             mouse.clear_just_pressed(MouseButton::Right);
-            inv.use_one(sel);
+            if !rules.creative() {
+                inv.use_one(sel);
+            }
             crate::sound::play_at(crate::sound::SfxId::PickDirt, center(cell));
         }
         return;
@@ -311,7 +332,9 @@ fn right_click(
     };
     if done {
         mouse.clear_just_pressed(MouseButton::Right);
-        inv.use_one(sel);
+        if !rules.creative() {
+            inv.use_one(sel);
+        }
         sparkle.write(crate::mining::top_hit::Sparkle(center(spot) + Vec3::Y * 0.15));
         crate::sound::play_at(crate::sound::SfxId::Leaves, center(spot));
     }

@@ -349,7 +349,7 @@ fn relight(
 /// Где игрок для расписания.
 fn place_of(screen: &crate::menu::Screen, alive: bool, cam: Option<Vec3>) -> Place {
     let Some(p) = cam else { return Place::Away };
-    if *screen != crate::menu::Screen::Playing || !alive || crate::sector::ending::playing() || crate::sector::inside(p) {
+    if *screen != crate::menu::Screen::Playing || !alive || crate::sector::ending::playing() || crate::sector::inside(p) || crate::structures::fort::inside(p) {
         return Place::Away;
     }
     if underground(p) { Place::Mine } else { Place::Surface }

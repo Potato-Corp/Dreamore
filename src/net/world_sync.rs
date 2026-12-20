@@ -50,6 +50,9 @@ pub struct Synced {
     spawning: HashSet<PlacedKey>,
     /// Скошенные стога и снятый фонарь лагеря.
     hay: HashSet<u8>,
+    /// Постройки с выданными сундуками; содержимое бочек построек (`barrel_id` → клетки).
+    stocked: HashSet<u32>,
+    barrels: HashMap<String, Vec<(u8, String)>>,
     /// Остановка лифта, о которой все знают.
     lift: usize,
     /// Проигрыватели, костры, печи: что о них знают все.
@@ -65,6 +68,44 @@ pub struct Synced {
 
 /// Свои раскопки в подводных туннелях и заброшенных шахтах (их пишут `seacave`/`oldmine`).
 static CAVE_DIGS: std::sync::Mutex<Vec<(bool, Vec3)>> = std::sync::Mutex::new(Vec::new());
+
+/// Имя бочки постройки в `Change::Store` вместо предмета: у обоих игроков она с одним ключом.
+fn barrel_id(key: u64, cart: bool) -> String {
+    format!("#{}{key}", if cart { "cart" } else { "barrel" })
+}
+
+fn barrel_key(item: &str) -> Option<(u64, bool)> {
+    let s = item.strip_prefix('#')?;
+    match s.strip_prefix("cart") {
+        Some(k) => Some((k.parse().ok()?, true)),
+        None => Some((s.strip_prefix("barrel")?.parse().ok()?, false)),
+    }
+}
+
+fn slot_list(slots: &[Option<Stack>]) -> Vec<(u8, String)> {
+    slots.iter().enumerate().filter_map(|(i, s)| Some((i as u8, crate::save::stack_text(s.as_ref()?)))).collect()
+}
+
+/// Бочки подгруженных построек сейчас; сломанная — пустая (вещи достались тому, кто сломал).
+fn barrels_now(world: &mut World) -> HashMap<String, Vec<(u8, String)>> {
+    let mut out: HashMap<String, Vec<(u8, String)>> = world
+        .query::<(&crate::structures::props::Prop, &ChestStore)>()
+        .iter(world)
+        .filter_map(|(p, s)| Some((barrel_id(p.key, p.shared()?), slot_list(&s.0))))
+        .collect();
+    if let Some(broken) = world.get_resource::<crate::structures::props::BrokenProps>() {
+        for id in world.resource::<Synced>().barrels.keys() {
+            if barrel_key(id).is_some_and(|(k, _)| broken.0.contains(&k)) {
+                out.insert(id.clone(), Vec::new());
+            }
+        }
+    }
+    out
+}
+
+fn stocked_now(world: &World) -> HashSet<u32> {
+    world.get_resource::<crate::structures::Stocked>().map(|s| s.0.clone()).unwrap_or_default()
+}
 
 /// Своя раскопка в туннеле (`old` — заброшенная шахта): уйдёт другим со следующим `collect`.
 pub fn note_cave_dig(old: bool, at: Vec3) {
@@ -184,6 +225,7 @@ fn start(world: &mut World) {
     let placed = placed_now(world).into_iter().map(|(k, (_, _, list))| (k, list)).collect();
     let hay = hay_gone(world);
     let lift = world.resource::<crate::camp::Ride>().stop;
+    let (stocked, barrels) = (stocked_now(world), barrels_now(world));
     let (tables, fires, ovens) = stations_now(world);
     let grass_seen = world.resource::<crate::nature::GrassCuts>().0.iter().map(|(k, v)| (*k, v.len())).collect();
     if let Ok(mut v) = CAVE_DIGS.lock() {
@@ -204,6 +246,8 @@ fn start(world: &mut World) {
         s.placed = placed;
         s.spawning.clear();
         s.hay = hay;
+        s.stocked = stocked;
+        s.barrels = barrels;
         s.lift = lift;
         s.tables = tables;
         s.fires = fires;
@@ -243,6 +287,7 @@ pub fn collect(world: &mut World, now: f64) -> Vec<Change> {
     let placed = placed_now(world);
     let hay = hay_gone(world);
     let lift = world.resource::<crate::camp::Ride>().stop;
+    let (stocked, barrels) = (stocked_now(world), barrels_now(world));
     let (tables, fires, ovens) = stations_now(world);
     let cuts: Vec<(IVec2, usize, Vec<Vec3>)> = {
         let seen = &world.resource::<Synced>().grass_seen;
@@ -259,12 +304,27 @@ pub fn collect(world: &mut World, now: f64) -> Vec<Change> {
     out.extend(crate::farm::collect(world));
     out.extend(crate::farm::trees::collect(world));
     out.extend(crate::bucket::collect(world));
+    out.extend(crate::structures::holo::take_outbox().into_iter().map(|(id, text)| Change::HoloText { id, text }));
     let mut s = world.resource_mut::<Synced>();
     let s = &mut *s;
     for k in hay {
         if s.hay.insert(k) {
             out.push(Change::Hay(k));
         }
+    }
+    for id in stocked {
+        if s.stocked.insert(id) {
+            out.push(Change::Stocked(id));
+        }
+    }
+    for (id, list) in barrels {
+        // Первый раз видим — лут одинаковый у всех (от зерна мира), слать нечего.
+        if let Some(old) = s.barrels.get(&id)
+            && *old != list
+        {
+            out.push(Change::Store { item: id.clone(), at: [0.0; 3], slots: slot_diff(old, &list) });
+        }
+        s.barrels.insert(id, list);
     }
     if s.lift != lift {
         s.lift = lift;
@@ -369,7 +429,8 @@ pub fn changes_ok(list: &[Change]) -> bool {
             Change::FarmAsk { .. } | Change::TreeAsk { .. } | Change::HamTake { .. } => true,
             Change::HamPut { at, .. } | Change::Cloud { at } => at.iter().all(|v| v.is_finite()),
             Change::FarmGive { items, .. } => items.len() <= 4,
-            Change::Build { .. } | Change::Hay(_) | Change::Lift(_) => true,
+            Change::HoloText { text, .. } => crate::structures::holo::text_ok(text),
+            Change::Build { .. } | Change::Hay(_) | Change::Lift(_) | Change::Stocked(_) => true,
             Change::Gone(_) | Change::Mask(..) | Change::Ore(_) => true,
         })
 }
@@ -380,7 +441,7 @@ pub fn apply(world: &mut World, list: Vec<Change>) {
         world.resource_mut::<Synced>().pending.extend(list);
         return;
     }
-    let mut chunks: Vec<IVec2> = Vec::new();
+    let (mut chunks, mut grass): (Vec<IVec2>, Vec<IVec2>) = (Vec::new(), Vec::new());
     for c in list {
         match c {
             Change::Ground { x, z, depth, shaped } => {
@@ -411,6 +472,17 @@ pub fn apply(world: &mut World, list: Vec<Change>) {
             Change::Build { op, cell, block, mask, orient } => {
                 if let Some(op) = change_op(op, cell, &block, mask, orient) {
                     grid::with_mut(|g| g.replay(op));
+                    // Трава и цветы под чужим блоком: у того, кто строил, их убирает `BuildSound`.
+                    if matches!(op, Op::Add(..) | Op::Remove(..) | Op::AddFree(_) | Op::RemoveFree(_)) {
+                        let k = if matches!(op, Op::AddFree(_) | Op::RemoveFree(_)) { grid::CELL / grid::FREE as f32 } else { grid::CELL };
+                        let at = IVec3::from(cell).as_vec3() * k;
+                        for d in [Vec3::ZERO, Vec3::new(grid::CELL, 0.0, 0.0), Vec3::new(0.0, 0.0, grid::CELL), Vec3::new(grid::CELL, 0.0, grid::CELL)] {
+                            let c = crate::nature::grass_chunk_of(at + d);
+                            if !grass.contains(&c) {
+                                grass.push(c);
+                            }
+                        }
+                    }
                 }
             }
             Change::Place { item, at, yaw, store } => place(world, &item, Vec3::from(at), yaw, store),
@@ -467,11 +539,25 @@ pub fn apply(world: &mut World, list: Vec<Change>) {
                     f.remote_lit = lit;
                 }
             }
+            Change::HoloText { id, text } => {
+                if let Some(mut t) = world.get_resource_mut::<crate::structures::holo::Texts>() {
+                    t.0.insert(id, text);
+                }
+            }
+            Change::Stocked(id) => {
+                world.resource_mut::<Synced>().stocked.insert(id);
+                if let Some(mut s) = world.get_resource_mut::<crate::structures::Stocked>() {
+                    s.0.insert(id);
+                }
+            }
             Change::Lift(stop) => {
                 world.resource_mut::<Synced>().lift = stop as usize;
                 crate::camp::remote_lift(world, stop as usize);
             }
         }
+    }
+    if !grass.is_empty() {
+        world.write_message(crate::nature::RegrowGrass(grass));
     }
     if !chunks.is_empty() {
         chunks.sort_by_key(|c| (c.x, c.y));
@@ -546,7 +632,7 @@ fn place(world: &mut World, item: &str, at: Vec3, yaw: f32, list: Vec<(u8, Strin
         return;
     }
     world.resource_mut::<Synced>().spawning.insert(key);
-    let store = matches!(it, Item::Chest | Item::RecordPlayer | Item::Irradiator).then(|| slots_from(&list));
+    let store = matches!(it, Item::Chest | Item::RecordPlayer | Item::Irradiator | Item::Projector).then(|| slots_from(&list));
     world.write_message(SpawnPlaced { item: it, at, yaw, store });
 }
 
@@ -583,6 +669,31 @@ fn stack_of(text: &str) -> Option<Stack> {
 
 /// Клетка сундука сейчас: из открытого окна, если сундук открыт у этого игрока (окно каждый кадр
 /// пишется в сундук, `craft::chest_sync`), иначе из самого сундука.
+/// Бочка постройки `key`: её сущность, если постройка подгружена.
+fn find_barrel(world: &mut World, key: u64) -> Option<Entity> {
+    world.query::<(Entity, &crate::structures::props::Prop)>().iter(world).find(|(_, p)| p.key == key).map(|(e, _)| e)
+}
+
+/// Положить в клетку бочки: в общий список, в саму бочку и в открытое окно.
+fn set_barrel(world: &mut World, item: &str, (key, cart): (u64, bool), i: usize, st: Option<Stack>) {
+    let Some(mut stores) = world.get_resource_mut::<crate::structures::props::BarrelStores>() else { return };
+    let mut slots = crate::structures::props::shared_store(&mut stores, key, cart);
+    let Some(slot) = slots.get_mut(i) else { return };
+    *slot = st;
+    stores.0.insert(key, slots);
+    world.resource_mut::<Synced>().barrels.insert(item.to_string(), slot_list(&slots));
+    let Some(e) = find_barrel(world, key) else { return };
+    let mut view = world.resource_mut::<crate::inventory::ChestView>();
+    if view.open == Some(e)
+        && let Some(slot) = view.slots.get_mut(i)
+    {
+        *slot = st;
+    }
+    if let Some(mut store) = world.get_mut::<ChestStore>(e) {
+        store.0[i] = st;
+    }
+}
+
 fn slot_now(world: &mut World, e: Entity, i: u8) -> Option<Stack> {
     let i = i as usize;
     let view = world.resource::<crate::inventory::ChestView>();
@@ -597,6 +708,10 @@ fn slot_now(world: &mut World, e: Entity, i: u8) -> Option<Stack> {
 
 /// Положить в клетку сундука (и в окно, если он открыт) и запомнить как известное всем.
 fn set_slot(world: &mut World, item: &str, at: Vec3, i: u8, text: Option<String>) {
+    if let Some(b) = barrel_key(item) {
+        set_barrel(world, item, b, i as usize, text.as_deref().and_then(stack_of));
+        return;
+    }
     let key = placed_key(item, at);
     {
         let mut s = world.resource_mut::<Synced>();
@@ -634,10 +749,22 @@ fn set_slot(world: &mut World, item: &str, at: Vec3, i: u8, text: Option<String>
 
 /// Хост: клетка гостя принимается, только если у хоста в ней то же, что было у гостя.
 fn store_ok(world: &mut World, item: &str, at: Vec3, i: u8, before: &Option<String>) -> Result<(), Option<String>> {
-    let Some(e) = find_placed(world, &placed_key(item, at)) else {
-        return Ok(());
+    let now = if let Some((key, cart)) = barrel_key(item) {
+        match find_barrel(world, key) {
+            Some(e) => slot_now(world, e, i),
+            // Хост там ещё не был: лут считается от зерна мира, тот же, что увидел гость.
+            None => match world.get_resource_mut::<crate::structures::props::BarrelStores>() {
+                Some(mut s) => crate::structures::props::shared_store(&mut s, key, cart).get(i as usize).copied().flatten(),
+                None => return Ok(()),
+            },
+        }
+    } else {
+        let Some(e) = find_placed(world, &placed_key(item, at)) else {
+            // Сундука у хоста нет (его сломали): взять из него нечего, иначе вещи раздваивались бы.
+            return if before.is_some() && !world.resource::<Synced>().spawning.contains(&placed_key(item, at)) { Err(None) } else { Ok(()) };
+        };
+        slot_now(world, e, i)
     };
-    let now = slot_now(world, e, i);
     let was = before.as_deref().and_then(stack_of);
     if now == was { Ok(()) } else { Err(now.as_ref().map(crate::save::stack_text)) }
 }
@@ -661,6 +788,13 @@ pub fn apply_from_guest(world: &mut World, list: Vec<Change>) -> (Vec<Change>, V
             continue;
         }
         if matches!(c, Change::Plot { .. } | Change::Tree { .. } | Change::FarmGive { .. }) || crate::bucket::host_ask(world, &c) {
+            continue;
+        }
+        // Лифт у хоста уже едет в другое место: гость получает его остановку, иначе клетки разошлись бы.
+        if let Change::Lift(stop) = c
+            && let Some(mine) = crate::camp::lift_busy(world).filter(|m| *m != stop as usize)
+        {
+            back.push(Change::Lift(mine as u8));
             continue;
         }
         let Change::Store { item, at, slots } = c else {
@@ -1074,6 +1208,30 @@ mod tests {
         let left = host.query::<&ChestStore>().iter(&host).next().unwrap().0[0];
         assert_eq!(left, None);
         assert!(collect(&mut host, 1.0).is_empty(), "хост не шлёт эхо");
+        terrain::track_changes(false);
+    }
+
+    /// Бочка постройки общая: гость взял — у хоста её тоже нет, второй раз не взять. Лут у обоих один.
+    #[test]
+    fn site_barrel_is_shared_even_if_host_never_saw_it() {
+        use crate::structures::props::{BarrelStores, shared_store};
+        let _g = terrain::lock_seed(0);
+        let mut host = world();
+        host.init_resource::<crate::inventory::ChestView>();
+        host.init_resource::<BarrelStores>();
+        collect(&mut host, 0.0);
+        let key = crate::structures::props::key(7, 2);
+        let loot = shared_store(&mut BarrelStores::default(), key, false);
+        let i = loot.iter().position(|s| s.is_some()).unwrap();
+        let was = loot[i].as_ref().map(crate::save::stack_text);
+        let take = || vec![Change::Store { item: barrel_id(key, false), at: [0.0; 3], slots: vec![(i as u8, was.clone(), None)] }];
+        let (pass, back) = apply_from_guest(&mut host, take());
+        assert_eq!((pass.len(), back.len()), (1, 0));
+        assert_eq!(host.resource::<BarrelStores>().0[&key][i], None);
+        assert_eq!(host.resource::<BarrelStores>().0[&key].iter().flatten().count(), loot.iter().flatten().count() - 1, "остальное на месте");
+        let (pass, back) = apply_from_guest(&mut host, take());
+        assert!(pass.is_empty() && matches!(back.as_slice(), [Change::StoreUndo { now: None, .. }]), "{back:?}");
+        assert_eq!(barrel_key(&barrel_id(key, true)), Some((key, true)));
         terrain::track_changes(false);
     }
 

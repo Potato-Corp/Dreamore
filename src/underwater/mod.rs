@@ -32,7 +32,7 @@ pub mod interact;
 mod kelp;
 pub mod placement;
 pub mod vents;
-mod wrecks;
+pub mod wrecks;
 
 use crate::chat::chat_closed;
 use crate::craft::Placed;
@@ -141,7 +141,7 @@ impl Changes {
                     }
                 }
                 ["c", id] => s.crates.extend(id.parse::<u32>()),
-                ["n", id] => s.notes.extend(id.parse::<u8>().ok().filter(|n| (*n as usize) < NOTES.len())),
+                ["n", id] => s.notes.extend(id.parse::<u8>().ok().filter(|n| note_text(*n).is_some())),
                 _ => {}
             }
         }
@@ -291,7 +291,30 @@ fn generate(chunk: IVec2, obstacles: &Obstacles, builds: &[Vec3], avoid: &[(Vec2
             && builds.iter().all(|b| b.distance(p) > BUILD_CLEAR + r)
     };
     let s = Seabed { seed: terrain::world_seed(), height: &|x, z| heights.at(x, z), water: &wet, free: &free, avoid };
-    placement::chunk_instances(&s, chunk)
+    let mut list = placement::chunk_instances(&s, chunk);
+    if let Some(v) = ruin_vent(chunk) {
+        list.retain(|i| i.kind != Kind::Vent && i.pos.distance(v.pos) > 1.4);
+        list.push(v);
+    }
+    list
+}
+
+/// Руины и лодка: внутри дно занято ими, заросли начинаются у края.
+fn sea_sites() -> Vec<(Vec2, f32)> {
+    crate::structures::sites::with(|s| s.list.iter().filter(|x| x.kind.at_sea()).map(|x| (x.pos, 6.8)).collect())
+}
+
+/// Источник воздуха у руин этого чанка (вместо случайного): к ним плывут надолго.
+fn ruin_vent(chunk: IVec2) -> Option<Inst> {
+    let pos = crate::structures::sites::with(|s| {
+        s.list
+            .iter()
+            .filter(|x| x.kind == crate::structures::sites::Kind::Ruins)
+            .map(|x| x.to_world(crate::structures::sunken::VENT))
+            .find(|p| (p / CHUNK as f32).floor().as_ivec2() == chunk)
+    })?;
+    let y = natural(pos.x, pos.y);
+    (y < WATER_Y - 2.0).then_some(Inst { id: 0xFF_0000, kind: Kind::Vent, variant: 0, pos: Vec3::new(pos.x, y, pos.y), normal: Vec3::Y, yaw: 0.0, size: 1.0 })
 }
 
 /// Места обломков мира: один раз на зерно.
@@ -305,7 +328,9 @@ fn find_sites(mut sites: ResMut<Sites>, mut obstacles: ResMut<Obstacles>) {
         let free = |p: Vec3, r: f32| obstacles.push_out_at(p.xz(), r, p.y) == p.xz() && obstacles.rock_top(p.xz()).is_none_or(|t| t < p.y + 0.02);
         // Места ищутся на весь мир сразу: вода по природному рельефу (без масок моря, они дорогие).
         let water = |x: f32, z: f32| crate::water::natural_sea(x, z).then_some(WATER_Y);
-        let s = Seabed { seed: terrain::world_seed(), height: &natural, water: &water, free: &free, avoid: &[] };
+        // На руинах кораблей нет.
+        let avoid = sea_sites();
+        let s = Seabed { seed: terrain::world_seed(), height: &natural, water: &water, free: &free, avoid: &avoid };
         let side = (WRECK_REGION * CHUNK) as f32;
         (-n..n)
             .flat_map(|z| (-n..n).map(move |x| IVec2::new(x, z)))
@@ -375,7 +400,7 @@ fn stream(
     }
     let start = std::time::Instant::now();
     let spots: Vec<Vec3> = builds.iter().map(|t| t.translation).collect();
-    let avoid: Vec<(Vec2, f32)> = sites.list.iter().map(|s| (s.pos.xz(), WRECK_RADIUS)).collect();
+    let avoid: Vec<(Vec2, f32)> = sites.list.iter().map(|s| (s.pos.xz(), WRECK_RADIUS)).chain(sea_sites()).collect();
     let mut built = 0;
     loop {
         let next = chunks.stale.pop().or_else(|| chunks.queue.pop());

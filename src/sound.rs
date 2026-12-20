@@ -36,6 +36,8 @@ pub enum SfxId {
     CrystalHeavy,
     CaveIn,
     Leaves,
+    /// Тихий звон споры у Царь-Древа (Update 6.2).
+    Spore,
     FishCast,
     FishReel,
     LiftStop,
@@ -57,8 +59,7 @@ pub enum SfxId {
     Eerie,
     /// Порыв ветра по шахте после шума.
     Gust,
-    /// Правки 2026-12-12: пчела рядом (очень тихо) и её укус.
-    BeeBuzz,
+    /// Правки 2026-12-12: укус пчелы (жужжание — петля `Loop::Bees`).
     BeeSting,
     /// Шаги других игроков в мультиплеере (`net::visible`): тихий звук приземления.
     Step,
@@ -81,10 +82,13 @@ pub enum SfxId {
     GemBreak,
     CreativeBreak,
     MeteorStep,
+    /// Update 6.2, этап 5: хомячок пискнул.
+    Hamster,
 }
 
 impl SfxId {
-    const ALL: [SfxId; 52] = [
+    const ALL: [SfxId; 53] = [
+        SfxId::Spore,
         SfxId::Jump,
         SfxId::Land,
         SfxId::PickRock,
@@ -120,7 +124,6 @@ impl SfxId {
         SfxId::KevinBurrow,
         SfxId::Eerie,
         SfxId::Gust,
-        SfxId::BeeBuzz,
         SfxId::BeeSting,
         SfxId::Step,
         SfxId::ChestOpen,
@@ -137,12 +140,13 @@ impl SfxId {
         SfxId::GemBreak,
         SfxId::CreativeBreak,
         SfxId::MeteorStep,
+        SfxId::Hamster,
     ];
 
     /// Имя файла, число вариантов, громкость.
     fn spec(self) -> (&'static str, u32, f32) {
         match self {
-            SfxId::Jump => ("jump", 4, 0.35),
+            SfxId::Jump => ("jump", 3, 0.2),
             SfxId::Land => ("land", 3, 0.6),
             SfxId::PickRock => ("pick_rock", 4, 0.6),
             SfxId::PickWood => ("pick_wood", 4, 0.6),
@@ -160,6 +164,7 @@ impl SfxId {
             SfxId::CrystalHeavy => ("crystal_heavy", 3, 0.6),
             SfxId::CaveIn => ("cave_in", 1, 0.9),
             SfxId::Leaves => ("leaves", 3, 0.45),
+            SfxId::Spore => ("spore", 4, 0.22),
             SfxId::FishCast => ("fish_cast", 4, 0.5),
             SfxId::FishReel => ("fish_reel", 3, 0.35),
             SfxId::LiftStop => ("lift_stop", 1, 0.6),
@@ -178,8 +183,6 @@ impl SfxId {
             SfxId::KevinBurrow => ("kevin_burrow", 2, 0.9),
             SfxId::Eerie => ("eerie", 2, 0.9),
             SfxId::Gust => ("gust", 2, 0.75),
-            // Пчёлы маленькие: еле слышно (просьба 2026-12-12).
-            SfxId::BeeBuzz => ("bee_buzz", 2, 0.07),
             SfxId::BeeSting => ("bee_sting", 2, 0.14),
             // Отдельных файлов шагов нет: мягкие варианты приземления, тихо.
             SfxId::Step => ("land", 3, 0.16),
@@ -197,6 +200,7 @@ impl SfxId {
             SfxId::GemBreak => ("gem_break", 3, 0.5),
             SfxId::CreativeBreak => ("creative_break", 2, 0.35),
             SfxId::MeteorStep => ("meteor_step", 4, 0.22),
+            SfxId::Hamster => ("hamster", 3, 0.16),
         }
     }
 
@@ -221,6 +225,7 @@ impl SfxId {
             SfxId::CrystalHeavy => "Грохнул кристалл",
             SfxId::CaveIn => "Обвал",
             SfxId::Leaves => "Шелест листвы",
+            SfxId::Spore => "Звенят споры",
             SfxId::FishCast => "Заброс удочки",
             SfxId::FishReel => "Трещит катушка",
             SfxId::LiftStop => "Лифт остановился",
@@ -238,7 +243,6 @@ impl SfxId {
             SfxId::KevinBurrow => "Кевин зарылся в песок",
             SfxId::Eerie => "Жуткий шум",
             SfxId::Gust => "Порыв ветра",
-            SfxId::BeeBuzz => "Жужжит пчела",
             SfxId::BeeSting => "Укус пчелы",
             SfxId::Step => "Шаги",
             SfxId::ChestOpen => "Сундук открылся",
@@ -255,6 +259,7 @@ impl SfxId {
             SfxId::GemBreak => "Раскололся камень",
             SfxId::CreativeBreak => "Блок исчез",
             SfxId::MeteorStep => "Шаги по меторию",
+            SfxId::Hamster => "Пискнул хомяк",
         }
     }
 }
@@ -404,11 +409,12 @@ impl Plugin for SoundPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<Sfx>()
             .init_resource::<Bank>()
+            .init_resource::<Hum>()
             .add_systems(Startup, load)
             .add_systems(Startup, start_loops)
             .insert_resource(FastOut(None))
             .add_systems(Startup, |mut out: ResMut<FastOut>| out.0 = open_fast())
-            .add_systems(Update, (body, swings, hits, gains, doors, blocks, meteor_steps, chests, damage, vitals, fishing, foliage, play, ambient, reap).chain());
+            .add_systems(Update, (body, swings, hits, gains, doors, blocks, meteor_steps, chests, damage, vitals, fishing, foliage, chimes, play, ambient, reap).chain());
     }
 }
 
@@ -504,6 +510,7 @@ fn body(
     player: Query<(&crate::player::Player, &Transform)>,
     mut out: MessageWriter<Sfx>,
     mut last: Local<Option<(bool, f32, f32, Vec3)>>,
+    mut jumped: Local<f32>,
 ) {
     let Ok((p, tf)) = player.single() else {
         *last = None;
@@ -515,7 +522,9 @@ fn body(
     if let Some((was_ground, vy, was_depth, was_pos)) = *last {
         // Телепорт (команда, лифт, загрузка) — не звук.
         if pos.distance(was_pos) < 3.0 {
-            if was_ground && !p.on_ground && p.velocity.y > 4.0 {
+            // Не чаще раза в 0,2 с: дрожь «на земле — в воздухе» на кромке не даёт двойной звук.
+            if was_ground && !p.on_ground && p.velocity.y > 4.0 && time.elapsed_secs() - *jumped > 0.2 {
+                *jumped = time.elapsed_secs();
                 out.write(Sfx::here(SfxId::Jump));
             }
             // Без звука — только посадка из полёта в креативе; с любой высоты приземление слышно.
@@ -685,6 +694,62 @@ mod tests {
         }
     }
 
+    /// Куст слышно везде, где видно его листья, и не слышно в стороне; над кустом и под кроной — тишина.
+    #[test]
+    fn leaves_are_heard_where_they_are_seen() {
+        use crate::nature::{Body, Kind, Solid};
+        let bush = Solid { kind: Kind::Bush, body: Body::Sphere { lift: 0.45, r: 0.95 }, obstacle: None, hp: 2.0, max_hp: 2.0, color: 0 };
+        let heard = |x: f32, y: f32| leaf_touch(&bush, Vec3::ZERO, Vec3::new(x, y, 0.0)).is_some();
+        assert!(heard(0.0, 0.0) && heard(1.3, 0.0));
+        assert!(!heard(2.0, 0.0) && !heard(0.0, 2.0));
+        let palm = Solid { kind: Kind::Palm, body: Body::Trunk { lean: Vec3::X, height: 6.0, r0: 0.3, r1: 0.2, rings: 8.0 }, color: 0, ..bush };
+        assert!(leaf_touch(&palm, Vec3::ZERO, Vec3::new(1.0, 0.0, 0.0)).is_none(), "под пальмой листьев нет");
+        assert!(leaf_touch(&palm, Vec3::ZERO, Vec3::new(1.0, 5.5, 0.0)).is_some());
+    }
+
+    /// Сквозь заросли: звук есть при любой скорости, в густых кустах не чаще `RUSTLE_GAP`, в стороне тихо.
+    #[test]
+    fn foliage_rustles_at_any_speed_without_spam() {
+        use crate::nature::{Body, Kind, Solid};
+        let run = |speed: f32, bushes: usize, off: f32| {
+            let mut app = App::new();
+            app.add_message::<Sfx>().init_resource::<Time>().init_resource::<crate::farm::trees::Trees>().add_systems(Update, foliage);
+            for i in 0..bushes {
+                app.world_mut().spawn((
+                    Solid { kind: Kind::Bush, body: Body::Sphere { lift: 0.45, r: 0.95 }, obstacle: None, hp: 2.0, max_hp: 2.0, color: 0 },
+                    GlobalTransform::from_xyz(20.0 + i as f32 * 1.2, 0.0, off),
+                ));
+            }
+            let me = app.world_mut().spawn((crate::player::Player::at_rest(), Transform::default())).id();
+            let (dt, mut n, mut t) = (1.0 / 60.0, 0, 0.0);
+            while t * speed < 50.0 {
+                app.world_mut().resource_mut::<Time>().advance_by(std::time::Duration::from_secs_f32(dt));
+                app.world_mut().get_mut::<Transform>(me).unwrap().translation.x = t * speed;
+                app.update();
+                n += app.world_mut().resource_mut::<Messages<Sfx>>().drain().count();
+                t += dt;
+            }
+            n
+        };
+        for speed in [2.0, 7.0, 25.0] {
+            assert!(run(speed, 1, 0.0) >= 1, "один куст, {speed} м/с");
+            assert_eq!(run(speed, 1, 4.0), 0, "мимо, {speed} м/с");
+        }
+        // 12 кустов подряд — 16 м листвы, 2,3 с бега.
+        let n = run(7.0, 12, 0.0);
+        assert!((5..=12).contains(&n), "густые кусты: {n}");
+    }
+
+    /// Ветер: прыжок молчит, чем дольше падаешь — тем громче, медленный спуск молчит.
+    #[test]
+    fn wind_grows_with_the_fall() {
+        assert_eq!(fall_wind(2.0, 10.0), 0.0);
+        assert_eq!(fall_wind(30.0, 3.0), 0.0);
+        assert!(fall_wind(8.0, 20.0) > 0.2);
+        assert!(fall_wind(20.0, 30.0) > fall_wind(8.0, 20.0));
+        assert_eq!(fall_wind(60.0, 50.0), 1.0);
+    }
+
     /// Число вариантов в `spec` совпадает с файлами в assets/sfx (после замены звуков легко забыть).
     #[test]
     fn every_variant_file_exists() {
@@ -752,6 +817,26 @@ enum Loop {
     Steam,
     /// Треск горящего костра рядом (правки 2026-12-11b, этап E).
     Fire,
+    /// Update 6.2, этап 5: пчёлы рядом (`Hum` от `critters::bees`) и свист ветра при падении.
+    Bees,
+    Wind,
+    /// Update 6.2, этап 8: листва и тихий гул Царь-Древа.
+    Grove,
+}
+
+/// Насколько слышно ближайшую пчелу: громкость 0..1, злая ли и где она. Пишет `critters::bees::buzz`.
+#[derive(Resource, Default)]
+pub struct Hum {
+    pub level: f32,
+    pub angry: bool,
+    pub at: Option<Vec3>,
+}
+
+/// Свист ветра при падении 0..1: растёт с пройденной высотой, у маленьких прыжков его нет.
+fn fall_wind(fallen: f32, speed: f32) -> f32 {
+    let k = ((fallen - 3.0) / 37.0).clamp(0.0, 1.0);
+    // Корень: слышно уже с 5–6 м, дальше крепнет до 40 м. Медленный спуск (вода, лестница) молчит.
+    k.sqrt() * ((speed - 8.0) / 6.0).clamp(0.0, 1.0)
 }
 
 impl Loop {
@@ -762,6 +847,9 @@ impl Loop {
             Loop::Lift => (&["sfx/lift_1.ogg"], 0.55),
             Loop::Steam => (&["sfx/hatch_smoke_1.ogg"], 0.6),
             Loop::Fire => (&["sfx/fire_1.ogg"], 0.7),
+            Loop::Bees => (&["sfx/bees_1.ogg"], 0.28),
+            Loop::Wind => (&["sfx/fall_wind_1.ogg"], 0.6),
+            Loop::Grove => (&["sfx/king_tree_1.ogg"], 0.5),
         }
     }
 
@@ -773,6 +861,9 @@ impl Loop {
             Loop::Lift => "Гудит лифт",
             Loop::Steam => "Шипит пар",
             Loop::Fire => "Трещит костёр",
+            Loop::Bees => "Жужжит пчела",
+            Loop::Wind => "Свистит ветер",
+            Loop::Grove => "Шелестит Царь-Древо",
         }
     }
 }
@@ -783,7 +874,7 @@ struct LoopLevel(f32);
 
 fn start_loops(mut commands: Commands, assets: Res<AssetServer>) {
     let pick = (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos())) as usize;
-    for l in [Loop::Waves, Loop::Underwater, Loop::Lift, Loop::Steam, Loop::Fire] {
+    for l in [Loop::Waves, Loop::Underwater, Loop::Lift, Loop::Steam, Loop::Fire, Loop::Bees, Loop::Wind, Loop::Grove] {
         let (files, _) = l.spec();
         commands.spawn((
             l,
@@ -813,25 +904,33 @@ fn shore(at: Vec3) -> f32 {
     (f * 2.5).min(1.0) * (1.0 - 0.5 * f)
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn ambient(
     time: Res<Time>,
     settings: Res<crate::save::Settings>,
     screen: Res<crate::menu::Screen>,
     under: Option<Res<crate::water::Underwater>>,
-    player: Query<&Transform, With<crate::player::Player>>,
+    player: Query<(&Transform, &crate::player::Player)>,
     cages: Query<&GlobalTransform, With<crate::camp::Cage>>,
     fires: Query<(&GlobalTransform, &crate::qol::campfire::Campfire)>,
     mut loops: Query<(&Loop, &mut LoopLevel, Option<&mut AudioSink>)>,
-    (descent, record): (Option<Res<crate::sector::ride::Descent>>, Option<Res<crate::records::RecordOn>>),
+    (descent, record, hum, rules, fly): (
+        Option<Res<crate::sector::ride::Descent>>,
+        Option<Res<crate::records::RecordOn>>,
+        Res<Hum>,
+        Res<crate::rules::Rules>,
+        Res<crate::rules::Fly>,
+    ),
     mut lift: Local<(Option<f32>, f32)>,
     mut shore_cache: Local<(f32, f32)>,
+    mut drop: Local<(f32, f32)>,
     mut captions: ResMut<crate::subtitles::Captions>,
 ) {
     let dt = time.delta_secs();
     let playing = *screen == crate::menu::Screen::Playing;
     let master = if crate::music::muted() || !playing || crate::death_system::hushed() { 0.0 } else { settings.sfx_volume() * record.map_or(1.0, |r| r.others()) };
-    let me = player.single().ok().map(|t| t.translation);
+    let body = player.single().ok();
+    let me = body.map(|(t, _)| t.translation);
     let wet = under.is_some_and(|u| u.active());
     // Лифт: едет — гул у клетки, встал после езды — лязг.
     let mut lift_level = 0.0;
@@ -851,6 +950,20 @@ fn ambient(
             }
             lift.1 = 0.0;
         }
+    }
+    // Падение: сколько пролетел вниз без опоры. Вода, полёт в креативе и скачок места сбрасывают счёт.
+    let (fallen, was_y) = &mut *drop;
+    let mut wind = 0.0;
+    if let Some((tf, p)) = body {
+        let down = *was_y - tf.translation.y;
+        *was_y = tf.translation.y;
+        let flying = rules.spectator() || rules.creative() && fly.0;
+        if p.on_ground || p.swimming || wet || flying || p.velocity.y > -1.0 || down.abs() > 8.0 {
+            *fallen = 0.0;
+        } else {
+            *fallen += down.max(0.0);
+        }
+        wind = fall_wind(*fallen, -p.velocity.y);
     }
     // Костёр: громче всего у ближайшего горящего, слышно до 14 м, у догорающего тише.
     let mut fire_level = 0.0f32;
@@ -876,6 +989,7 @@ fn ambient(
         shore_cache.1 = 0.5;
         shore_cache.0 = me.map_or(0.0, shore);
     }
+    let grove = me.map_or(0.0, crate::structures::king::closeness);
     for (l, mut level, sink) in &mut loops {
         let want = match l {
             Loop::Waves if !wet => shore_cache.0,
@@ -884,18 +998,35 @@ fn ambient(
             Loop::Lift => lift_level,
             Loop::Steam => f32::from(u8::from(descent.as_ref().is_some_and(|d| d.steaming()))),
             Loop::Fire => fire_level,
+            Loop::Bees => hum.level,
+            Loop::Wind => wind,
+            Loop::Grove if wet => 0.0,
+            Loop::Grove => grove,
         };
-        let rate = if *l == Loop::Lift { 4.0 } else { 1.2 };
+        let rate = match l {
+            Loop::Lift => 4.0,
+            // Ветер крепнет плавно, а на земле и в воде стихает сразу.
+            Loop::Wind if want < level.0 => 9.0,
+            Loop::Wind | Loop::Bees => 3.0,
+            _ => 1.2,
+        };
         level.0 += (want - level.0).clamp(-rate * dt, rate * dt);
         let volume = level.0 * l.spec().1 * master * LOOP_BOOST;
         if let Some(mut sink) = sink {
             sink.set_volume(Volume::Linear(volume));
+            // Злая пчела звенит выше, быстрый ветер свистит тоньше.
+            match l {
+                Loop::Bees => sink.set_speed(if hum.angry { 1.22 } else { 1.0 }),
+                Loop::Wind => sink.set_speed(0.85 + 0.35 * level.0),
+                _ => {}
+            }
         }
         // Субтитр держится, пока петлю слышно; потом гаснет сам.
-        if settings.subtitles && volume > 0.05 {
+        if settings.subtitles && volume > if *l == Loop::Bees { 0.02 } else { 0.05 } {
             let at = match l {
                 Loop::Lift => lift_at,
                 Loop::Fire => fire_at,
+                Loop::Bees => hum.at,
                 _ => None,
             };
             captions.hold(l.caption(), at);
@@ -903,37 +1034,74 @@ fn ambient(
     }
 }
 
-/// Внутри ли игрок листвы: куст (шар) или крона клёна Янтарного Леса (как в `amber::leaves`).
-fn in_leaves(s: &crate::nature::Solid, at: Vec3, feet: Vec3) -> bool {
-    use crate::nature::{Body, Kind, MAPLE_COLOR};
-    match (s.kind, &s.body) {
-        (Kind::Bush, Body::Sphere { lift, r, .. }) => {
-            let c = at + Vec3::Y * *lift;
-            feet.xz().distance(c.xz()) < r * 0.95 && feet.y < c.y + r && feet.y + 1.7 > c.y - r
-        }
-        (Kind::Palm, Body::Trunk { lean, height, .. }) if s.color == MAPLE_COLOR => {
-            let eye = feet + Vec3::Y * 1.6;
-            let r = 1.0 + height * 0.22;
-            let y = eye.y - at.y;
-            eye.xz().distance((at + *lean).xz()) < r && y > height * 0.7 && y < height * 1.15
-        }
-        _ => false,
+/// Изредка рядом с игроком в святилище Царь-Древа тихо звенит спора.
+fn chimes(time: Res<Time>, player: Query<&Transform, With<crate::player::Player>>, mut out: MessageWriter<Sfx>, mut wait: Local<f32>) {
+    *wait -= time.delta_secs();
+    if *wait > 0.0 {
+        return;
+    }
+    let Ok(tf) = player.single() else {
+        return;
+    };
+    // Без внешнего случая: дробная часть времени гуляет сама.
+    let roll = (time.elapsed_secs() * 7.31).fract();
+    *wait = 5.0 + 7.0 * roll;
+    if crate::structures::king::peaceful(tf.translation) {
+        out.write(Sfx { id: SfxId::Spore, at: Some(tf.translation + Quat::from_rotation_y(roll * 43.0) * Vec3::new(0.0, 2.5, 4.0)) });
     }
 }
 
-/// Шорох листвы: вошёл в куст или в крону клёна, и пока идёшь внутри — каждые полсекунды.
+/// Полуширина тела: лист задевает не середина игрока, а бок.
+const SHOULDER: f32 = 0.3;
+
+/// Каких листьев касается тело (ноги в `feet`, рост 1,7 м): точка касания или `None`.
+/// Куст — шар по настоящим комкам модели (они шире шара для ударов), крона клёна и пальмы — приплюснутый шар.
+fn leaf_touch(s: &crate::nature::Solid, at: Vec3, feet: Vec3) -> Option<Vec3> {
+    use crate::nature::{Body, Kind, MAPLE_COLOR};
+    let (c, r, half) = match (s.kind, &s.body) {
+        (Kind::Bush, Body::Sphere { lift, r, .. }) => (at + Vec3::Y * *lift, r * 1.25, r * 0.95),
+        (Kind::Palm, Body::Trunk { lean, height, .. }) if s.color == MAPLE_COLOR => {
+            (at + *lean + Vec3::Y * (height * 0.85), 1.0 + height * 0.22, height * 0.35)
+        }
+        (Kind::Palm, Body::Trunk { lean, height, .. }) => (at + *lean + Vec3::Y * *height, 2.2, 0.9),
+        _ => return None,
+    };
+    touch(c, r, half, feet)
+}
+
+/// Тело касается приплюснутого шара (радиус `r`, полувысота `half`): ближайшая к его середине точка тела.
+fn touch(c: Vec3, r: f32, half: f32, feet: Vec3) -> Option<Vec3> {
+    let p = Vec3::new(feet.x, c.y.clamp(feet.y, feet.y + 1.7), feet.z);
+    let side = (p.xz().distance(c.xz()) - SHOULDER).max(0.0) / r;
+    let up = (p.y - c.y) / half;
+    (side * side + up * up < 1.0).then_some(p)
+}
+
+/// Не чаще: шорохи в густых зарослях не сливаются в треск.
+const RUSTLE_GAP: f32 = 0.32;
+/// Через столько метров пути внутри листвы — новый шорох.
+const RUSTLE_STEP: f32 = 1.5;
+/// Шаг проверки пути: быстрый бег и полёт не проскакивают куст между проверками.
+const RUSTLE_SCAN: f32 = 0.5;
+
+/// Шорох листвы: задел куст, крону или саженец — сразу, дальше через каждые `RUSTLE_STEP` пути внутри.
+///
+/// Раньше звук терялся: куст считался уже, чем нарисован, тело — точкой, у пальм и саженцев листвы не было
+/// вовсе, а положение проверялось раз в 0,08 с без пути между проверками.
 fn foliage(
     time: Res<Time>,
-    player: Query<(&crate::player::Player, &Transform)>,
+    player: Query<&Transform, With<crate::player::Player>>,
     solids: Query<(&crate::nature::Solid, &GlobalTransform)>,
+    trees: Res<crate::farm::trees::Trees>,
     mut out: MessageWriter<Sfx>,
-    mut state: Local<(bool, f32, f32)>,
+    // Был ли внутри, ждать до следующего звука, до проверки, путь с прошлого звука, прошлое место.
+    mut state: Local<(bool, f32, f32, f32, Vec3)>,
 ) {
-    let Ok((p, tf)) = player.single() else {
+    let Ok(tf) = player.single() else {
         return;
     };
     let dt = time.delta_secs();
-    let (was_in, ref mut wait, ref mut check) = *state;
+    let (was_in, wait, check, walked, from) = &mut *state;
     *wait -= dt;
     *check -= dt;
     if *check > 0.0 {
@@ -941,13 +1109,29 @@ fn foliage(
     }
     *check = 0.08;
     let feet = tf.translation;
-    let inside = solids
+    let path = from.distance(feet);
+    // Телепорт — не путь сквозь листву.
+    let start = if path > 8.0 { feet } else { *from };
+    *from = feet;
+    let near: Vec<_> = solids
         .iter()
-        .any(|(s, g)| g.translation().xz().distance(feet.xz()) < 8.0 && in_leaves(s, g.translation(), feet));
-    let moving = p.velocity.xz().length() > 1.2 || p.velocity.y.abs() > 2.0;
-    if inside && (!was_in || (moving && *wait <= 0.0)) {
-        out.write(Sfx::here(SfxId::Leaves));
-        *wait = 0.5;
+        .map(|(s, g)| (s, g.translation()))
+        .filter(|(s, at)| s.kind != crate::nature::Kind::Rock && at.xz().distance(feet.xz()) < 16.0)
+        .collect();
+    let steps = (start.distance(feet) / RUSTLE_SCAN).ceil().max(1.0) as usize;
+    let hit = (0..=steps).rev().find_map(|i| {
+        let at = start.lerp(feet, i as f32 / steps as f32);
+        near.iter().find_map(|(s, g)| leaf_touch(s, *g, at)).or_else(|| trees.leaves_at(at).and_then(|(c, r, half)| touch(c, r, half, at)))
+    });
+    let Some(at) = hit else {
+        *was_in = false;
+        return;
+    };
+    *walked += start.distance(feet);
+    if *wait <= 0.0 && (!*was_in || *walked >= RUSTLE_STEP) {
+        out.write(Sfx { id: SfxId::Leaves, at: Some(at) });
+        *wait = RUSTLE_GAP;
+        *walked = 0.0;
+        *was_in = true;
     }
-    state.0 = inside;
 }

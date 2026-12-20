@@ -690,8 +690,26 @@ pub fn grass_color(x: i32, z: i32) -> [f32; 3] {
     mix(green, mix([0.80, 0.42, 0.12], [0.93, 0.58, 0.17], variation), amber)
 }
 
-/// Цвет поверхности в узле: трава, песок у воды, камень на крутых склонах.
+/// Мох в саду Царь-Древа: приглушённый, с бирюзой и тёплыми пятнами.
+fn moss_color(x: i32, z: i32) -> [f32; 3] {
+    let n = fbm(x as f32 * 0.16, z as f32 * 0.16, 2, 41);
+    mix([0.28, 0.52, 0.38], [0.56, 0.66, 0.34], n)
+}
+
+/// Трава сада: обычная, уходящая в цвет мха на долю `k`.
+pub fn moss_mix(x: i32, z: i32, k: f32) -> [f32; 3] {
+    mix(grass_color(x, z), moss_color(x, z), k)
+}
+
+/// Цвет поверхности в узле; в саду Царь-Древа земля мшистая.
 pub fn node_color(x: i32, z: i32, h: f32, normal_y: f32) -> [f32; 3] {
+    let c = ground_color(x, z, h, normal_y);
+    let k = if h > SEA_LEVEL as f32 + 0.8 { crate::structures::king::garden_at(x as f32, z as f32) } else { 0.0 };
+    if k > 0.0 { mix(c, moss_color(x, z), k) } else { c }
+}
+
+/// Трава, песок у воды, камень на крутых склонах.
+fn ground_color(x: i32, z: i32, h: f32, normal_y: f32) -> [f32; 3] {
     if crate::testworld::active() && (h - crate::testworld::PLATFORM_Y).abs() < 0.3 {
         return crate::testworld::color(x, z);
     }
@@ -699,9 +717,9 @@ pub fn node_color(x: i32, z: i32, h: f32, normal_y: f32) -> [f32; 3] {
         At::Normal => {}
         At::Platform if (h - crate::patchworld::PLATFORM_Y).abs() < 0.3 => return crate::patchworld::color(x, z),
         // Выкопанная платформа: обычные цвета земли и камня.
-        At::Platform => return crate::patchworld::real(|| node_color(x, z, h, normal_y)),
+        At::Platform => return crate::patchworld::real(|| ground_color(x, z, h, normal_y)),
         At::Window(w) => {
-            let c = crate::patchworld::real(|| node_color(x + w.dx, z + w.dz, h + w.lift, normal_y));
+            let c = crate::patchworld::real(|| ground_color(x + w.dx, z + w.dz, h + w.lift, normal_y));
             return mix(crate::patchworld::color(x, z), c, w.edge);
         }
     }

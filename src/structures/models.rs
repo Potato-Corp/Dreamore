@@ -41,6 +41,8 @@ pub struct Model {
     pub glass: Geo,
     /// Огонь: точка, цвет, сила.
     pub lights: Vec<(Vec3, Color, f32)>,
+    /// Живой огонь (языки по кадрам, `structures::HearthFire`): низ языка и размер.
+    pub fires: Vec<(Vec3, f32)>,
     /// Сундук с вещами: точка, поворот, содержимое.
     pub chests: Vec<ChestSpec>,
     /// Тёмная завеса в проходе (видна только снаружи): слои с прозрачностью.
@@ -53,6 +55,14 @@ pub struct Model {
     pub beds: Vec<(Vec3, Vec3)>,
     /// Настоящие двери (открываются на E, `sdoor`): ось петель внизу, поворот закрытой, ширина и высота.
     pub doors: Vec<(Vec3, f32, Vec2)>,
+    /// Записи и надписи (E — прочитать): точка, номер записки (`underwater::data::note_text`), подсказка.
+    pub reads: Vec<(Vec3, u8, &'static str)>,
+    /// Капсулы с голограммой (`holo`): точка на полу.
+    pub holos: Vec<Vec3>,
+    /// Секретные жемчужины (`pearls`): середина, какая, радиус.
+    pub pearls: Vec<(Vec3, Item, f32)>,
+    /// Внутренность крепости: меш и свет, видимые только рядом (`fort::Inner`).
+    pub inner: Option<Box<Model>>,
 }
 
 /// Вещь постройки, которая живёт отдельно от общего меша.
@@ -84,7 +94,7 @@ pub struct PropSpec {
 }
 
 impl PropSpec {
-    fn new(kind: PropKind, at: Vec3, yaw: f32, size: Vec3) -> Self {
+    pub(super) fn new(kind: PropKind, at: Vec3, yaw: f32, size: Vec3) -> Self {
         PropSpec { kind, at, yaw, size, ore: None, track: None }
     }
 }
@@ -131,6 +141,10 @@ pub fn build(site: &Site) -> Model {
         Kind::Storage => storage(&mut m, &mut d, site),
         Kind::Outpost => outpost(&mut m, &mut d, site),
         Kind::Hq => super::hq::build(&mut m, &mut d, site),
+        Kind::Ruins => super::sunken::build(&mut m, &mut d, site),
+        Kind::Boat => super::boat::build(&mut m, &mut d, site),
+        Kind::Fort => super::fort::build(&mut m, &mut d, site),
+        Kind::King => super::king::build(&mut m, &mut d, site),
     }
     m
 }
@@ -138,7 +152,7 @@ pub fn build(site: &Site) -> Model {
 // ---------- мелкие части, общие для построек ----------
 
 /// Бочка: выпуклые клёпки и два обруча.
-fn barrel(g: &mut Geo, d: &mut Dice, at: Vec3, h: f32) {
+pub(super) fn barrel(g: &mut Geo, d: &mut Dice, at: Vec3, h: f32) {
     let c = wood(d);
     let r = h * 0.36;
     let prof: Vec<(f32, f32)> = (0..=8).map(|i| {
@@ -155,7 +169,7 @@ fn barrel(g: &mut Geo, d: &mut Dice, at: Vec3, h: f32) {
 }
 
 /// Ящик из досок: корпус, рейки по бокам и крышка.
-fn crate_box(g: &mut Geo, d: &mut Dice, at: Vec3, half: Vec3, yaw: f32) {
+pub(super) fn crate_box(g: &mut Geo, d: &mut Dice, at: Vec3, half: Vec3, yaw: f32) {
     let c = wood(d);
     g.at(Transform::from_translation(at).with_rotation(Quat::from_rotation_y(yaw)), |g| {
         g.rbox_ex(Vec3::Y * half.y, half - Vec3::splat(0.02), 0.03, |_, n| shade(c, 0.86 + 0.12 * n.y.max(0.0)), 0.0, None);

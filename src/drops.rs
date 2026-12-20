@@ -645,6 +645,16 @@ fn spawn_drops(
                             ));
                             return;
                         }
+                        if crate::structures::pearls::is_pearl(m.stack.item) {
+                            s.spawn((crate::structures::pearls::PearlLook { item: m.stack.item, r: half.y * scale, layer: None }, Transform::default(), Visibility::Inherited)).with_child(PointLight {
+                                color: crate::structures::pearls::light(m.stack.item),
+                                intensity: 14_000.0,
+                                range: 7.0,
+                                shadow_maps_enabled: false,
+                                ..default()
+                            });
+                            return;
+                        }
                         let mut e = s.spawn((
                             Mesh3d(mesh),
                             MeshMaterial3d(mat),

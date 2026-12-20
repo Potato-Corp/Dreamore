@@ -55,7 +55,7 @@ fn wanted(eye: Vec3, day: f32, underwater: bool) -> Option<Kind> {
     if underwater {
         return (!crate::seacave::inside(eye) && day > 0.15).then_some(Kind::Plankton);
     }
-    if eye.y < crate::camp::mine::MINE_TOP || terrain::biome_at(eye.x, eye.z) == terrain::Biome::Dunes || crate::sector::in_hq(eye) {
+    if eye.y < crate::camp::mine::MINE_TOP || terrain::biome_at(eye.x, eye.z) == terrain::Biome::Dunes || crate::sector::in_hq(eye) || crate::structures::king::peaceful(eye) {
         return None;
     }
     if day > 0.55 {

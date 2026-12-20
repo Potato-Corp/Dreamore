@@ -606,8 +606,8 @@ Enter — чат, / — команда, /help — список команд
 = join a world over the network
 выгнать
 = kick
-убить
-= kill
+убить: без имени — себя
+= kill: no name means yourself
 открыть мир для сети или закрыть
 = open or close the world to the network
 отключиться от сети
@@ -668,8 +668,8 @@ Enter — чат, / — команда, /help — список команд
 = Needs: {}
 Готово: {} ×{}. Shift — сделать всё
 = Ready: {} ×{}. Shift — craft all
-Рецепты стекла появятся позже
-= Glass recipes are coming later
+Разложи стекло или нажми на рецепт. Стекло плавится из песка в обычной печи
+= Lay out glass or click a recipe. Glass is smelted from sand in a regular furnace
 Разложи материалы или нажми на рецепт
 = Lay out materials or click a recipe
 V — другой угол · ЛКМ — отмена
@@ -1020,6 +1020,8 @@ Shift + ПКМ — поставить блок
 = Record “Nubs”
 Пластинка «Room»
 = Record “Room”
+Пластинка «Built By Hand»
+= Record “Built By Hand”
 Пластинка
 = Record
 [E] Поставить: {}

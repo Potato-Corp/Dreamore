@@ -59,6 +59,8 @@ struct Acts {
     /// Доля идущего взмаха; `None` — не машет.
     swing_k: Option<f32>,
     phase: f32,
+    /// Был на ногах в прошлом кадре: оторвался вверх — звук прыжка.
+    ground: bool,
     /// Последний увиденный счётчик ударов и сколько ещё светиться красным, с.
     hurt: u8,
     flash: f32,
@@ -559,6 +561,12 @@ fn sync(
         if body::footfall(acts.phase, drive.phase) && drive.speed > 0.8 && drive.air < 0.3 && drive.swim < 0.3 {
             crate::sound::play_at(SfxId::Step, tf.translation);
         }
+        // Прыгнул: только что стоял и летит вверх (падение с края и полёт в креативе — нет).
+        let ground = !s.air && !s.swim;
+        if acts.ground && s.air && !s.fly && s.vel.is_some_and(|v| v[1] > 2.0) {
+            crate::sound::play_at(SfxId::Jump, tf.translation);
+        }
+        acts.ground = ground;
         acts.phase = drive.phase;
     }
     for (id, p) in peers.others() {

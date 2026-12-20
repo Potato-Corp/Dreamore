@@ -1606,7 +1606,7 @@ fn main_screen(commands: &mut Commands, assets: &MenuAssets, net: &crate::net::S
             ));
             // Версия в углу.
             root.spawn((
-                Text::new(concat!("Dreamore v", "0.9.6.2-beta.1")),
+                Text::new(concat!("Dreamore v", "0.9.6.2")),
                 tfont(f, 16.0),
                 TextColor(Color::srgba(1.0, 1.0, 1.0, 0.75)),
                 shadow(),

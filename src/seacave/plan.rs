@@ -313,11 +313,13 @@ pub fn sites(seed: u32) -> Vec<IVec2> {
         if c.as_vec2().distance(camp) < FROM_CAMP || out.iter().any(|o| o.as_vec2().distance(c.as_vec2()) < APART) {
             continue;
         }
-        if WATER_Y - terrain::natural_height(c.x, c.y) < CENTRE_DEPTH {
+        // Без руин на дне: они появились позже и туннели старых миров сдвигать не должны.
+        let height = |x: i32, z: i32| crate::structures::sites::without_sea(|| terrain::natural_height(x, z));
+        if WATER_Y - height(c.x, c.y) < CENTRE_DEPTH {
             continue;
         }
         let fits = |h: f32| h < WATER_Y - MIN_DEPTH && h > FLOOR as f32 + ROOM;
-        let deep = (-HALF..=HALF).step_by(6).all(|dx| (-HALF..=HALF).step_by(6).all(|dz| fits(terrain::natural_height(c.x + dx, c.y + dz))));
+        let deep = (-HALF..=HALF).step_by(6).all(|dx| (-HALF..=HALF).step_by(6).all(|dz| fits(height(c.x + dx, c.y + dz))));
         if deep && crate::water::is_sea(c.x as f32, c.y as f32) {
             out.push(c);
         }

@@ -1,19 +1,28 @@
 //! Постройки мира (Structures Update): старый колодец, заброшенная шахта, лагерь, вышка,
-//! хижина, мост, склад шахтёров, станция Velora.
+//! хижина, мост, склад шахтёров, станция Velora, руины на дне моря (`sunken.rs`), лодка (`boat.rs`).
 //!
 //! Места — от зерна мира (`sites.rs`), модели — кодом из гладких частей (`models.rs`, `geo.rs`).
 //! Постройка ставится, когда её чанк подгружен (`world::stream`), и убирается вместе с ним;
 //! одна на место, при новой подгрузке встаёт туда же. Сохраняется только, какие сундуки
 //! построек уже выданы (`stocked`): сами сундуки дальше живут как обычные (`craft::SpawnPlaced`).
 
+pub mod boat;
 pub mod cabin;
 pub mod collide;
+pub mod fort;
 pub mod geo;
+pub mod holo;
 pub mod hq;
+pub mod king;
 pub mod models;
+pub mod pearls;
 pub mod props;
+pub mod reads;
+pub mod rune_ui;
+pub mod runes;
 pub mod sdoor;
 pub mod sites;
+pub mod sunken;
 
 use crate::craft::SpawnPlaced;
 use crate::drops::{Aiming, Interact};
@@ -38,7 +47,8 @@ pub struct StructuresPlugin;
 /// Узор материала поверх цвета вершин (structure_surface.wesl): дерево, ткань, металл, камень, верёвка.
 #[derive(Asset, AsBindGroup, TypePath, Clone, Debug, Default)]
 pub struct StructureSurface {
-    /// x: дизеринг света в ходах шахты (0 — нет, 1 — полный), ставит `mine_dither`.
+    /// x: дизеринг света в ходах шахты (0 — нет, 1 — полный), yzw: начало ходов — направление вглубь
+    /// (x, z мира) и сдвиг; снаружи этой плоскости дизеринга нет. Ставит `mine_dither`.
     #[uniform(100)]
     pub mine: Vec4,
 }
@@ -141,7 +151,7 @@ fn window_uniform(
 
 impl Plugin for StructuresPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((MaterialPlugin::<StructureMat>::default(), MaterialPlugin::<WindowMat>::default()))
+        app.add_plugins((MaterialPlugin::<StructureMat>::default(), MaterialPlugin::<WindowMat>::default(), MaterialPlugin::<holo::HoloMat>::default()))
             .add_systems(PostUpdate, window_uniform)
             .init_resource::<Spawned>()
             .init_resource::<Stocked>()
@@ -162,7 +172,7 @@ impl Plugin for StructuresPlugin {
                     // До загрузки сохранения метки «уже выдано» пустые: вещи построек вставали бы второй раз.
                     stock.after(sync).run_if(crate::menu::playing).run_if(crate::save::world_ready),
                     flicker,
-                    veil,
+                    (veil, fort::show),
                     aim_well.in_set(Aiming),
                     throw_coin.run_if(crate::menu::playing).run_if(crate::chat::chat_closed).run_if(crate::inventory::inventory_closed).after(Aiming),
                     falling_coins,
@@ -170,7 +180,7 @@ impl Plugin for StructuresPlugin {
                     props::hit.run_if(crate::menu::playing),
                     props::push.run_if(crate::menu::playing),
                     props::roll.run_if(crate::menu::playing).after(crate::player::PlayerSystems::Move),
-                    mine_dither,
+                    (mine_dither, hearth_fire),
                     props::wobble,
                     props::sleep.run_if(crate::menu::playing).after(Aiming),
                     props::sleep_fade,
@@ -182,6 +192,27 @@ impl Plugin for StructuresPlugin {
                 ),
             )
             .add_systems(Update, props::sparks.after(props::roll).after(props::ride))
+            .add_systems(Update, (reads::command, reads::aim.in_set(Aiming), reads::act.run_if(crate::menu::playing).run_if(crate::chat::chat_closed).run_if(crate::inventory::inventory_closed).after(Aiming)))
+            .init_resource::<holo::Texts>()
+            .init_resource::<holo::Editor>()
+            .add_systems(PreUpdate, holo::type_text.after(bevy::input::InputSystems))
+            .add_systems(Update, (holo::finish.run_if(crate::menu::playing), holo::draw_editor))
+            .add_systems(Startup, (holo::setup, king::setup, pearls::setup))
+            .add_systems(Update, (rune_ui::open, rune_ui::animate).chain())
+            .add_systems(Update, (pearls::dress, pearls::spin, pearls::vanish, pearls::hand_light, pearls::hit.run_if(crate::menu::playing)))
+            .add_systems(Update, (king::dress, king::breathe, king::spores.run_if(crate::menu::in_world), king::alive.run_if(crate::menu::in_world)))
+            .add_systems(
+                Update,
+                (
+                    holo::aim.in_set(Aiming),
+                    holo::act.run_if(crate::menu::playing).run_if(crate::inventory::inventory_closed).after(Aiming),
+                    holo::run.after(holo::act),
+                    holo::dress,
+                    holo::blink,
+                    holo::vanish,
+                    holo::hit.run_if(crate::menu::playing),
+                ),
+            )
             .add_systems(Update, props::bed_grass)
             .add_systems(Update, (sdoor::aim.in_set(Aiming), sdoor::toggle.run_if(crate::menu::playing).after(Aiming), sdoor::swing))
             .add_systems(
@@ -372,9 +403,16 @@ struct Cached {
     veil: Option<Handle<Mesh>>,
     props: Vec<(models::PropSpec, Handle<Mesh>, Vec3)>,
     lights: Vec<(Vec3, Color, f32)>,
+    fires: Vec<(Vec3, f32)>,
     chests: Vec<models::ChestSpec>,
     placed: Vec<(Item, Vec3, f32)>,
     beds: Vec<(Vec3, Vec3)>,
+    reads: Vec<(Vec3, u8, &'static str)>,
+    holos: Vec<Vec3>,
+    pearls: Vec<(Vec3, Item, f32)>,
+    /// Внутренность крепости: меш, свечение, огни.
+    #[allow(clippy::type_complexity)]
+    inner: Option<(Handle<Mesh>, Handle<Mesh>, Vec<(Vec3, Color, f32)>)>,
     /// Двери: полотно, ось петель, поворот, размер.
     doors: Vec<(Handle<Mesh>, Vec3, f32, Vec2)>,
 }
@@ -450,7 +488,7 @@ fn sync(
         .map
         .keys()
         .copied()
-        .filter(|id| list.get(*id as usize).is_none_or(|s| s.pos.distance(at) > HIDE || !stream.loaded(chunk_of(s.pos))))
+        .filter(|id| sites::by_id(&list, *id).is_none_or(|s| s.pos.distance(at) > HIDE || !stream.loaded(chunk_of(s.pos))))
         .collect();
     for id in gone {
         if let Some(e) = sp.map.remove(&id)
@@ -503,7 +541,8 @@ fn sync(
             })
             .collect();
         let doors = m.doors.iter().map(|(at, yaw, size)| (meshes.add(sdoor::mesh(*size)), *at, *yaw, *size)).collect();
-        slot.insert(Cached { body: meshes.add(m.body.build()), glow, glass, veil, props, lights: m.lights, chests: m.chests, placed: m.placed, beds: m.beds, doors });
+        let inner = m.inner.map(|i| (meshes.add(i.body.build()), meshes.add(i.glow.build()), i.lights));
+        slot.insert(Cached { inner, holos: m.holos, pearls: m.pearls, body: meshes.add(m.body.build()), glow, glass, veil, props, lights: m.lights, fires: m.fires, chests: m.chests, placed: m.placed, beds: m.beds, reads: m.reads, doors });
     }
     let (body_mat, glow_mat) = sp.mats.clone().expect("материалы есть");
     let veil_mat = sp
@@ -543,6 +582,30 @@ fn sync(
             for (at, half) in &c.beds {
                 p.spawn((props::Bed { half: *half }, Transform::from_translation(*at), Visibility::default()));
             }
+            if let Some((body, glow, lights)) = &c.inner {
+                p.spawn((fort::Inner(site), Transform::default(), Visibility::Hidden)).with_children(|p| {
+                    p.spawn((Mesh3d(body.clone()), MeshMaterial3d(body_mat.clone()), bevy::light::NotShadowCaster));
+                    p.spawn((Mesh3d(glow.clone()), MeshMaterial3d(glow_mat.clone()), bevy::light::NotShadowCaster));
+                    for (i, (at, color, k)) in lights.iter().enumerate() {
+                        let base = 26_000.0 * k;
+                        // Сильный свет и достаёт дальше.
+                        let range = 10.0 + k * 1.6;
+                        p.spawn((PointLight { color: *color, intensity: base, range, shadow_maps_enabled: false, ..default() }, Transform::from_translation(*at), Flicker { base, phase: i as f32 * 1.7 }));
+                    }
+                });
+            }
+            for at in &c.holos {
+                p.spawn((holo::Projector(holo::Source::Site { site: site.id, kind: site.kind }), Transform::from_translation(*at), Visibility::default()));
+            }
+            for (at, item, r) in &c.pearls {
+                p.spawn((pearls::at(*item, site.id), pearls::PearlLook { item: *item, r: *r, layer: None }, Transform::from_translation(*at), Visibility::default())).with_child((
+                    PointLight { color: pearls::light(*item), intensity: 52_000.0, range: 11.0, shadow_maps_enabled: false, ..default() },
+                    Transform::from_xyz(0.0, *r + 0.35, 0.0),
+                ));
+            }
+            for (at, note, prompt) in &c.reads {
+                p.spawn((reads::Read { note: *note, prompt }, Transform::from_translation(*at)));
+            }
             for (i, (mesh, at, yaw, size)) in c.doors.iter().enumerate() {
                 let key = sdoor::key(site.id, i);
                 let rot = Quat::from_rotation_y(*yaw);
@@ -555,6 +618,15 @@ fn sync(
                     MeshMaterial3d(body_mat.clone()),
                     Transform::from_translation(*at).with_rotation(Quat::from_rotation_y(*yaw - if is_open { std::f32::consts::FRAC_PI_2 } else { 0.0 })),
                     sdoor::SDoor { key, closed, yaw: *yaw, size: *size, t: if is_open { 1.0 } else { 0.0 } },
+                ));
+            }
+            for (i, (at, s)) in c.fires.iter().enumerate() {
+                p.spawn((
+                    HearthFire(i as f32 * 2.3 + site.id as f32),
+                    Mesh3d(Handle::default()),
+                    MeshMaterial3d(glow_mat.clone()),
+                    Transform::from_translation(*at).with_scale(Vec3::splat(*s)),
+                    bevy::light::NotShadowCaster,
                 ));
             }
             for (i, (at, color, k)) in c.lights.iter().enumerate() {
@@ -579,7 +651,7 @@ fn sync(
 fn stock(sp: Res<Spawned>, mut stocked: ResMut<Stocked>, mut place: MessageWriter<SpawnPlaced>) {
     let list = sites::all();
     for id in sp.map.keys() {
-        let (Some(c), Some(site)) = (sp.cache.get(id), list.get(*id as usize)) else { continue };
+        let (Some(c), Some(site)) = (sp.cache.get(id), sites::by_id(&list, *id)) else { continue };
         // Костёр и прочее — своим ключом: в старых мирах сундуки уже выданы, а костра ещё не было.
         if !c.placed.is_empty() && stocked.0.insert(*id | PLACED_BIT) {
             for (item, local, yaw) in &c.placed {
@@ -647,10 +719,37 @@ fn scatter_into(slots: &mut [Option<Stack>; CHEST_SLOTS], stacks: impl IntoItera
 fn mine_dither(camera: Query<&GlobalTransform, With<PlayerCamera>>, mut smats: ResMut<Assets<StructureMat>>) {
     let Ok(cam) = camera.single() else { return };
     let want = (crate::camp::oldmine::darkness(cam.translation()) * 10.0).round() / 10.0;
-    let ids: Vec<_> = smats.iter().filter(|(_, m)| (m.extension.mine.x - want).abs() > 0.01).map(|(id, _)| id).collect();
+    let gate = if want > 0.0 { crate::camp::oldmine::portal(cam.translation()) } else { Vec3::ZERO };
+    let want = gate.extend(want).wxyz();
+    let ids: Vec<_> = smats.iter().filter(|(_, m)| m.extension.mine.distance(want) > 0.01).map(|(id, _)| id).collect();
     for id in ids {
         if let Some(mut m) = smats.get_mut(id) {
-            m.extension.mine.x = want;
+            m.extension.mine = want;
+        }
+    }
+}
+
+/// Язык огня в камине, у каждого своя фаза.
+#[derive(Component)]
+struct HearthFire(f32);
+
+/// Огонь в камине: кадры живого огня, как у факелов шахты. Меняется только тот, что на экране.
+fn hearth_fire(time: Res<Time>, mut frames: Local<Vec<Handle<Mesh>>>, mut meshes: ResMut<Assets<Mesh>>, mut q: Query<(&HearthFire, &ViewVisibility, &mut Mesh3d)>) {
+    if q.is_empty() {
+        return;
+    }
+    if frames.is_empty() {
+        *frames = (0..crate::camp::smooth::FIRE_FRAMES).map(|f| meshes.add(crate::camp::smooth::torch_fire(f, Vec3::ZERO, 0.1, 0.42))).collect();
+    }
+    let t = time.elapsed_secs();
+    for (f, seen, mut mesh) in &mut q {
+        // Первый меш ставится и невидимому: без него у огня нет границ и он не станет видимым.
+        if !seen.get() && mesh.0 != Handle::default() {
+            continue;
+        }
+        let k = ((t / 0.07 + f.0 * 4.0) as i64).rem_euclid(frames.len() as i64) as usize;
+        if mesh.0 != frames[k] {
+            mesh.0 = frames[k].clone();
         }
     }
 }
@@ -791,6 +890,7 @@ pub fn save_lines(world: &World) -> Vec<String> {
     let mut out: Vec<String> = ids.into_iter().map(|i| format!("stocked {i}")).collect();
     out.extend(sites::placed_lines());
     out.extend(props::save_lines(world));
+    out.extend(holo::save_lines(world));
     // Сделанные деревянные инструменты (открывают каменные) — тоже здесь, чтобы не менять формат.
     out.extend(crate::craft::log_lines(world));
     out
@@ -799,6 +899,7 @@ pub fn save_lines(world: &World) -> Vec<String> {
 pub fn load(world: &mut World, lines: &[String]) {
     let set = lines.iter().filter_map(|l| l.trim().strip_prefix("stocked ")).filter_map(|v| v.trim().parse().ok()).collect();
     world.resource_mut::<Stocked>().0 = set;
+    holo::load(world, lines);
     sites::load_placed(crate::world::terrain::world_seed(), lines);
     props::load(world, lines);
     crate::craft::load_log(world, lines);
@@ -808,6 +909,7 @@ pub fn load(world: &mut World, lines: &[String]) {
 pub fn reset(world: &mut World) {
     sites::load_placed(crate::world::terrain::world_seed(), &[]);
     world.resource_mut::<Stocked>().0.clear();
+    holo::load(world, &[]);
     world.resource_mut::<props::BrokenProps>().0.clear();
     world.resource_mut::<props::Ride>().0 = None;
     props::reset(world);
@@ -836,7 +938,7 @@ pub fn foot(s: &Site, from: Vec2) -> Vec3 {
     }
     let (c, h) = s.kind.pad();
     let local = s.to_local(from) - c;
-    let dir = if s.kind == Kind::Mine { Vec2::NEG_Y } else { local.normalize_or(Vec2::NEG_Y) };
+    let dir = if matches!(s.kind, Kind::Mine | Kind::Fort) { Vec2::NEG_Y } else { local.normalize_or(Vec2::NEG_Y) };
     // Луч из центра площадки до её края.
     let t = (h.x / dir.x.abs().max(1e-4)).min(h.y / dir.y.abs().max(1e-4));
     let mut out = t + 2.5;
@@ -969,7 +1071,14 @@ mod tests {
                 let pair = matches!((s.kind, o.kind), (Kind::Mine, Kind::Storage) | (Kind::Storage, Kind::Mine));
                 assert!(s.pos.distance(o.pos) > if pair { 12.0 } else { 20.0 }, "{:?} и {:?} слишком близко", s.kind, o.kind);
             }
-            assert!(s.level > crate::water::WATER_Y + 0.5, "{:?} у воды", s.kind);
+            if s.kind == Kind::Fort {
+                continue;
+            }
+            if s.kind.at_sea() {
+                assert!(s.level < crate::water::WATER_Y, "{:?} не в воде", s.kind);
+            } else {
+                assert!(s.level > crate::water::WATER_Y + 0.5, "{:?} у воды", s.kind);
+            }
             // Площадка ровная после выравнивания.
             for (c, h, level) in s.pads() {
                 let probes: &[Vec2] = if s.kind == Kind::Bridge { &[Vec2::ZERO] } else { &[Vec2::ZERO, Vec2::new(0.6, 0.6), Vec2::new(-0.6, 0.5), Vec2::new(0.5, -0.6)] };
@@ -1150,7 +1259,81 @@ mod tests {
             _ => (o, h),
         });
         assert_eq!(first.map(|s| (s.id, s.pos)), Some((3, Vec2::new(134.0, 358.0))));
+        assert!(sites::all().iter().filter(|s| s.kind.late()).all(|s| s.id >= sites::SEA_ID));
         assert_eq!(hq.map(|s| (s.id, s.pos)), Some((27, Vec2::new(-294.0, 1543.0))));
+    }
+
+    /// Руины и лодка: есть в каждом мире, под водой (лодка на мели), не на туннелях, номера свои.
+    #[test]
+    fn sea_sites_exist_in_every_world() {
+        use crate::water::WATER_Y;
+        for seed in [0u32, 1, 7, 12345, 1545077405, 99] {
+            let _seed = terrain::lock_seed(seed);
+            let t = std::time::Instant::now();
+            let all = sites::all();
+            let took = t.elapsed();
+            let ruins: Vec<_> = all.iter().filter(|s| s.kind == Kind::Ruins).collect();
+            let boats: Vec<_> = all.iter().filter(|s| s.kind == Kind::Boat).collect();
+            println!("зерно {seed}: руин {}, {:?}, лодка {:?}, {took:?}", ruins.len(), ruins.iter().map(|s| (s.pos, s.level, s.variant())).collect::<Vec<_>>(), boats.first().map(|s| (s.pos, s.turn)));
+            assert!((2..=4).contains(&ruins.len()) && boats.len() == 1, "зерно {seed}");
+            let caves = crate::seacave::plan::sites(seed);
+            for s in &ruins {
+                assert!(s.level <= WATER_Y - 8.0 && crate::water::is_sea(s.pos.x, s.pos.y));
+                assert!(caves.iter().all(|c| c.as_vec2().distance(s.pos) > 60.0));
+            }
+            assert!(crate::water::is_sea(boats[0].pos.x, boats[0].pos.y), "лодка не в воде");
+            for (i, s) in all.iter().enumerate() {
+                assert_eq!(s.id, if s.kind.late() { s.id.max(sites::SEA_ID) } else { i as u32 });
+                assert_eq!(sites::by_id(&all, s.id).map(|x| x.pos), Some(s.pos));
+            }
+        }
+    }
+
+    /// В лодку входят через пробоину, по лестнице — на палубу и в рубку; сквозь целый борт не пройти.
+    #[test]
+    fn boat_is_walkable_from_the_hole_to_the_cabin() {
+        let site = sites::Site { id: 9200, kind: Kind::Boat, pos: Vec2::ZERO, turn: 0, level: 0.0, span: 0.0, seed: 5 };
+        let m = models::build(&site);
+        collide::register(9200, m.body.solids.clone());
+        let start = Vec3::new(4.0, 0.0, -2.45);
+        let hold = walk_fall(start, Vec2::NEG_X, 60);
+        let deck = walk_fall(hold, Vec2::Y, 82);
+        // Из-за крена дверь рубки правее люка.
+        let cabin = walk_fall(walk_fall(deck, Vec2::X, 8), Vec2::Y, 40);
+        // Целый борт правее пробоины и левый борт.
+        let wall = walk_fall(Vec3::new(4.5, 0.0, 1.0), Vec2::NEG_X, 120);
+        let left = walk_fall(hold, Vec2::NEG_X, 120);
+        collide::register(9200, vec![(Vec3::splat(-1e6), Vec3::splat(-1e6 + 0.1))]);
+        assert!(hold.x.abs() < 0.3 && hold.y > 0.2, "в трюм не вошёл: {hold}");
+        assert!(deck.y > 2.4 && deck.z > 2.4, "на палубу не поднялся: {hold} -> {deck}");
+        assert!(cabin.y > 2.2 && cabin.z > 4.2, "в рубку не вошёл: {deck} -> {cabin}");
+        assert!(wall.x > 2.0, "прошёл сквозь борт: {wall}");
+        assert!(left.x > -2.9, "вышел сквозь левый борт: {left}");
+    }
+
+    /// Сундуки и надписи руин и лодки не замурованы, руины не торчат из воды.
+    #[test]
+    fn sea_chests_are_free_and_ruins_stay_low() {
+        for (kind, v) in [(Kind::Ruins, 0u64), (Kind::Ruins, 1), (Kind::Ruins, 2), (Kind::Boat, 0)] {
+            let site = sites::Site { id: 9300, kind, pos: Vec2::ZERO, turn: 0, level: 0.0, span: 0.0, seed: (v << 33) | 7 };
+            let m = models::build(&site);
+            assert!(!m.chests.is_empty() && !m.reads.is_empty());
+            for (at, _, loot) in &m.chests {
+                let (lo, hi) = (*at + Vec3::new(-0.32, 0.18, -0.26), *at + Vec3::new(0.32, 0.6, 0.26));
+                let hit = m.body.solids.iter().find(|b| b.0.cmplt(hi).all() && b.1.cmpgt(lo).all());
+                assert!(hit.is_none(), "{kind:?} {v}: сундук {at} в коробке {hit:?}");
+                assert!(loot.len() >= 4);
+                // Под ним есть опора.
+                assert!(at.y < 0.05 || m.body.solids.iter().any(|b| b.0.x <= at.x && b.1.x >= at.x && b.0.z <= at.z && b.1.z >= at.z && (b.1.y - at.y).abs() < 0.2), "{kind:?} {v}: сундук {at} висит");
+            }
+            for (_, n, _) in &m.reads {
+                assert!(crate::underwater::data::note_text(*n).is_some() && crate::pda::entries().iter().any(|e| e.when == crate::pda::When::Wreck(*n)), "записка {n}");
+            }
+            if kind == Kind::Ruins {
+                let top = m.body.solids.iter().map(|b| b.1.y).fold(0.0f32, f32::max);
+                assert!(top < 7.4, "вид {v}: верх {top}");
+            }
+        }
     }
 
     /// Крыши держат тело: сверху не провалиться, снизу не пролететь (обычным прыжком и полётом креатива).

@@ -652,10 +652,20 @@ fn movement(
     }
     // Камень: если его верх выше колен — это стена, если ниже — на него можно шагнуть или запрыгнуть.
     // Вдоль камня скользим; уже внутри него (выступ открылся рядом) — выйти можно.
-    let blocked = |q: Vec2| obstacles.rock_top_at(q, Some(feet_before)).is_some_and(|top| feet_before < top - STEP_UP);
     let from = tf.translation.xz();
-    if blocked(pos.xz()) && !blocked(from) {
-        let slide = [Vec2::new(pos.x, from.y), Vec2::new(from.x, pos.z)].into_iter().find(|q| !blocked(*q)).unwrap_or(from);
+    // Сначала с запасом на тело; если уже стоим вплотную (камень опустился, появились рядом) — хотя бы серединой.
+    let body = [BODY_RADIUS - 0.05, 0.0].into_iter().find(|r| !obstacles.rock_wall(from, *r, feet_before, STEP_UP));
+    if let Some(r) = body
+        && obstacles.rock_wall(pos.xz(), r, feet_before, STEP_UP)
+    {
+        let blocked = |q: Vec2| obstacles.rock_wall(q, r, feet_before, STEP_UP);
+        let go = pos.xz() - from;
+        // Скользим вдоль грани: чем меньше отклонение от хода, тем раньше проверяем.
+        let slide = [0.4f32, -0.4, 0.8, -0.8, 1.2, -1.2]
+            .into_iter()
+            .map(|a| from + Vec2::from_angle(a).rotate(go) * a.cos())
+            .find(|q| !blocked(*q))
+            .unwrap_or(from);
         pos.x = slide.x;
         pos.z = slide.y;
     }
@@ -672,8 +682,10 @@ fn movement(
     // Лифт едет: за борта клетки не выйти.
     if crate::camp::mine::riding() {
         let c = crate::camp::layout::MINE;
-        pos.x = pos.x.clamp(c.x - 0.7, c.x + 0.7);
-        pos.z = pos.z.clamp(c.y - 0.7, c.y + 0.7);
+        // Стоял ближе к борту — остаётся где был: рывка к середине на старте нет.
+        let h = (tf.translation.xz() - c).abs().max(Vec2::splat(0.7));
+        pos.x = pos.x.clamp(c.x - h.x, c.x + h.x);
+        pos.z = pos.z.clamp(c.y - h.y, c.y + h.y);
     }
     // Шахта: стены-клетки и потолок (над лифтом в потолке ствол).
     if feet_before < crate::camp::mine::MINE_TOP && !in_sector && !crate::camp::layout::in_shaft(pos.x, pos.z) {
@@ -707,6 +719,17 @@ fn movement(
     if crate::camp::oldmine::inside(tf.translation) {
         pos = crate::camp::oldmine::collide_step(tf.translation, pos, BODY_RADIUS);
         if let Some(c) = crate::camp::oldmine::ceiling(pos.with_y(feet_before)) {
+            let top = c - EYE_CLEARANCE;
+            if pos.y > top {
+                pos.y = top.max(feet_before.min(pos.y));
+                p.velocity.y = p.velocity.y.min(0.0);
+            }
+        }
+    }
+    // Подземная крепость: круглые стены и своды.
+    if crate::structures::fort::inside(tf.translation) {
+        pos = crate::structures::fort::collide(tf.translation, pos, BODY_RADIUS);
+        if let Some(c) = crate::structures::fort::ceiling(pos.with_y(feet_before)) {
             let top = c - EYE_CLEARANCE;
             if pos.y > top {
                 pos.y = top.max(feet_before.min(pos.y));

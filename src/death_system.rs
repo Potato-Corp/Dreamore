@@ -763,10 +763,11 @@ impl Revive<'_, '_> {
     fn apply(&mut self) {
         if let Ok((mut p, mut tf)) = self.player.single_mut() {
             // Кровать игрока (E по кровати) — точка возрождения, иначе беседка.
-            let at = self.bed.stand().unwrap_or_else(|| gazebo_spawn(&self.obstacles));
+            let at = self.bed.stand(&self.obstacles).unwrap_or_else(|| gazebo_spawn(&self.obstacles));
             tf.translation = at;
             p.reset_motion();
-            let to = crate::camp::layout::GAZEBO - at.xz();
+            // У кровати — лицом к ней, в беседке — к середине.
+            let to = self.bed.0.filter(|b| b.0.distance(at) < 4.0).map_or(crate::camp::layout::GAZEBO, |b| b.0.xz()) - at.xz();
             if to.length_squared() > 0.01 {
                 p.yaw = (-to.x).atan2(-to.y);
             }

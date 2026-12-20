@@ -48,6 +48,9 @@ fn all() -> Vec<(String, Mesh)> {
             v.push((format!("{it:?} {m:?}"), crate::hands::models::item_with(it, parts)));
         }
     }
+    for (b, h) in [(2, 0), (2, 2), (2, 3), (2, 5), (2, 10), (7, 0), (7, 7), (8, 0), (8, 8), (9, 0), (9, 9)] {
+        v.push((format!("Shovel лезвие {b} рукоять {h}"), crate::hands::models::item_with(Item::Shovel, [b, h, 0])));
+    }
     v.extend(world());
     v
 }
@@ -180,7 +183,10 @@ fn tile(t: &[Tri], from: Vec3, out: &mut [[u8; 3]]) {
 #[test]
 #[ignore]
 fn model_sheets() {
-    let list = all();
+    // `DREAMORE_SHEET=<часть имени>` — только эти модели.
+    let only = std::env::var("DREAMORE_SHEET").unwrap_or_default();
+    let mut list = all();
+    list.retain(|(n, _)| n.contains(&only));
     let mut names = String::new();
     let (w, h) = (COLS * 2 * TILE, ROWS * TILE);
     for (n, page) in list.chunks(COLS * ROWS).enumerate() {

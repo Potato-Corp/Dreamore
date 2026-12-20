@@ -106,7 +106,7 @@ fn tab_of(item: Item) -> usize {
         "Еда" | "Питьё" => 5,
         "Рыба" | "Морское животное" => 6,
         "Минерал" => 7,
-        "Артефакт" => 9,
+        "Артефакт" | "Секретный предмет" => 9,
         _ => 8,
     }
 }
@@ -539,7 +539,7 @@ mod tests {
             assert!(e[i + 1..].iter().all(|b| !(a.item == b.item && a.name() == b.name())), "{} повторяется", a.name());
         }
         for item in Item::all() {
-            assert!(e.iter().any(|s| s.item == item));
+            assert!(e.iter().any(|s| s.item == item), "{item:?}");
             assert!((1..TABS.len()).contains(&tab_of(item)));
         }
     }

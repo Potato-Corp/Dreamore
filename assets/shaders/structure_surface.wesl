@@ -275,14 +275,16 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let s = sheen(pbr_input.N, pbr_input.V, m.base_color.rgb, m.metallic, m.perceptual_roughness);
         color = vec4<f32>(color.rgb + s * pbr_input.diffuse_occlusion, color.a);
     }
-    if (mine.x > 0.0) {
+    // Только на том, что само в ходах: камни на улице за порталом остаются без сетки.
+    let deep = mine.x * clamp((dot(in.world_position.xz, mine.yz) - mine.w) / 4.0, 0.0, 1.0);
+    if (deep > 0.0) {
         // Яркость ступенями (корень — ровнее по глазу), между ступенями — сетка Байера.
         let peak = max(color.r, max(color.g, color.b));
         if (peak > 1e-4) {
             let steps = 5.0;
             let q = floor(sqrt(peak) * steps + bayer4(in.position.xy)) / steps;
             let banded = color.rgb * (q * q / peak);
-            color = vec4<f32>(mix(color.rgb, banded, mine.x), color.a);
+            color = vec4<f32>(mix(color.rgb, banded, deep), color.a);
         }
     }
     color = main_pass_post_lighting_processing(pbr_input, color);

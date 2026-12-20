@@ -48,7 +48,7 @@ const SPEED: f32 = 0.05;
 /// к игроку тянуть, ширина (на единицу масштаба).
 const TRAIL_LIFE: f32 = 30.0;
 const TRAIL_STEP: f32 = 0.012;
-const TRAIL_REFRESH: f32 = 1.0;
+const TRAIL_REFRESH: f32 = 0.5;
 const TRAIL_NEAR: f32 = 35.0;
 const TRAIL_WIDTH: f32 = 0.05;
 /// Прозрачность свежего следа.
@@ -675,6 +675,14 @@ fn age_trails(
             continue;
         }
         t.refresh -= dt;
+        // Опору под следом убрали (сломали блок, выкопали): полоса сходит на нет в этом месте.
+        if t.refresh <= 0.0 {
+            for p in t.pts.iter_mut().filter(|p| p.w > 0.0) {
+                if crate::camp::mine::ground(p.p + Vec3::Y * 0.12) < p.p.y - 0.12 {
+                    p.w = 0.0;
+                }
+            }
+        }
         // Пустую ленту пересобирать незачем: меш уже пуст, Bevy писал бы об этом каждую секунду.
         if t.pts.len() != before || (t.refresh <= 0.0 && !t.pts.is_empty()) {
             t.refresh = TRAIL_REFRESH;

@@ -148,6 +148,8 @@ pub struct Activity {
     pub head_under: bool,
     /// Кислорода в секунду от пузырей источника (0 — их нет).
     pub plume: f32,
+    /// Здоровья в секунду от места (святилище Царь-Древа): лечит и голодного.
+    pub heal: f32,
     /// Хардкор: жажда и стамина.
     pub hardcore: bool,
 }
@@ -222,6 +224,10 @@ pub fn step(cfg: &SurvivalConfig, v: &mut Vitals, a: Activity, clock: &mut Clock
         }
     }
 
+    if a.heal > 0.0 && v.health > 0.0 {
+        v.health = (v.health + a.heal * a.dt).min(v.max_health);
+    }
+
     if a.hardcore {
         hardcore(v, &a, clock, cfg.starve_every.max(0.1), cfg.starve_damage, &mut out);
     }
@@ -256,6 +262,7 @@ fn tick(
     mut damage: MessageWriter<Damage>,
     mut clock: Local<Clock>,
     rules: Res<crate::rules::Rules>,
+    me: Query<&Transform, With<crate::player::Player>>,
 ) {
     let strikes = strikes.read().count() as u32;
     let immune = ex.fall_immune > 0.0;
@@ -269,6 +276,7 @@ fn tick(
         landed: landing(ex.landed.take(), immune),
         head_under: water.active(),
         plume: plume.0,
+        heal: me.single().map_or(0.0, |t| crate::structures::king::heal(t.translation)),
         hardcore: rules.hardcore(),
     };
     if rules.creative() {
@@ -308,7 +316,8 @@ fn apply_damage(
 ) {
     for d in damage.read() {
         // Пока идёт смерть и возрождение, игрок неуязвим.
-        if rules.creative() || !dead.alive() || v.health <= 0.0 || d.amount <= 0.0 {
+        // Бесконечный урон — команда /kill: она берёт и в креативе.
+        if (rules.creative() && d.amount.is_finite()) || !dead.alive() || v.health <= 0.0 || d.amount <= 0.0 {
             continue;
         }
         v.health = (v.health - d.amount * rules.harm()).max(0.0);
@@ -320,10 +329,13 @@ fn apply_damage(
     }
 }
 
-/// /hurt <n> [причина]: урон для проверки (причины: fall, starve, drown, cavein, hit).
+/// /kill — смерть (и в креативе). /hurt <n> [причина]: урон для проверки (причины: fall, starve, drown, cavein, hit).
 fn commands_in(mut cmds: MessageReader<crate::chat::ChatCommand>, mut damage: MessageWriter<Damage>) {
     for crate::chat::ChatCommand(c) in cmds.read() {
         let parts: Vec<&str> = c.split_whitespace().collect();
+        if parts.first() == Some(&"kill") {
+            damage.write(Damage { amount: f32::INFINITY, cause: DamageCause::Other });
+        }
         if let ["hurt", n, rest @ ..] = parts.as_slice() {
             let cause = match rest.first().copied() {
                 Some("fall") => DamageCause::Fall,
@@ -383,6 +395,19 @@ mod tests {
         let mut v = Vitals { health: 50.0, hunger: 60.0, ..default() };
         step(&c, &mut v, act(10.0), &mut Clock::default());
         assert_eq!(v.health, 50.0);
+    }
+
+    /// Святилище лечит и голодного, но не мёртвого и не выше полного.
+    #[test]
+    fn sanctuary_heals_the_hungry_but_not_the_dead() {
+        let heal = |health: f32| {
+            let mut v = Vitals { health, hunger: 40.0, ..default() };
+            step(&cfg(), &mut v, Activity { heal: 1.2, ..act(1.0) }, &mut Clock::default());
+            v.health
+        };
+        assert!((heal(50.0) - 51.2).abs() < 1e-3);
+        assert_eq!(heal(0.0), 0.0);
+        assert_eq!(heal(99.9), 100.0);
     }
 
     #[test]

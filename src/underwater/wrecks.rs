@@ -433,6 +433,11 @@ pub struct NoteUi {
 }
 
 impl NoteUi {
+    /// Какая записка открыта.
+    pub fn shown(&self) -> Option<u8> {
+        self.open
+    }
+
     pub fn show(&mut self, n: u8) {
         self.open = Some(n);
         self.swallow.insert(KeyCode::KeyE);
@@ -483,10 +488,11 @@ pub fn draw_note(ui: Res<NoteUi>, mut panel: Query<&mut Visibility, With<NotePan
         return;
     }
     for mut v in &mut panel {
-        v.set_if_neq(if ui.open.is_some() { Visibility::Visible } else { Visibility::Hidden });
+        // Знаки на плитах показывает `rune_ui`.
+        v.set_if_neq(if ui.open.is_some_and(|n| !crate::structures::rune_ui::carved(n)) { Visibility::Visible } else { Visibility::Hidden });
     }
     if let (Some(n), Ok(mut t)) = (ui.open, text.single_mut()) {
-        t.0 = NOTES[n as usize % NOTES.len()].into();
+        t.0 = note_text(n).unwrap_or_default().into();
     }
 }
 

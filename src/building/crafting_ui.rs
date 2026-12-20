@@ -83,7 +83,9 @@ pub(crate) fn spawn(
                         .with_child((Node { width: Val::Px(30.0), height: Val::Px(30.0), ..default() }, ImageNode::new(icons.0[&r.out].clone())));
                     }
                 });
-                col.spawn(Node { padding: UiRect::axes(Val::Px(12.0), Val::Px(6.0)), min_height: Val::Px(52.0), ..default() }).with_children(|b| {
+                // Высота постоянная, на четыре строки. Раньше длинная подсказка растила окно, список уезжал из-под
+                // курсора, подсказка пропадала, список возвращался — и окно мерцало каждый кадр (правки 2026-12-19).
+                col.spawn(Node { padding: UiRect::axes(Val::Px(12.0), Val::Px(6.0)), height: Val::Px(84.0), flex_shrink: 0.0, overflow: Overflow::clip(), ..default() }).with_children(|b| {
                     b.spawn(plate_img(skin.button.clone()));
                     b.spawn((BenchHint, Text::new(""), fonts.text(14.0), TextColor(Color::WHITE)));
                 });
@@ -252,7 +254,7 @@ fn show(
         }
         (None, Some(s)) => format!("Готово: {} ×{}. Shift — сделать всё", s.name(), s.count),
         _ if rules.creative() => "Креатив: нажми на рецепт, материалы не нужны. Shift — стопка".into(),
-        _ if at == Block::Kiln => "Рецепты стекла появятся позже".into(),
+        _ if at == Block::Kiln => "Разложи стекло или нажми на рецепт. Стекло плавится из песка в обычной печи".into(),
         _ => "Разложи материалы или нажми на рецепт".into(),
     };
     for (mut q, want) in title.iter_mut().zip([at.name().to_string()]).chain(hint.iter_mut().zip([text])) {

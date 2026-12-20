@@ -250,6 +250,12 @@ pub fn tr(s: &str) -> String {
     screen_tr(s)
 }
 
+/// Английский текст независимо от выбранного языка.
+#[cfg(test)]
+pub fn translate_for_test(s: &str) -> String {
+    screen_tr(s)
+}
+
 /// Есть ли английский перевод (для проверки непереведённого).
 #[allow(dead_code)]
 pub fn has_en(s: &str) -> bool {
@@ -398,6 +404,31 @@ mod tests {
         assert_eq!(lookup(d, "Размер пикселя: 2").as_deref(), Some("Pixel size: 2"));
         for (parts, _) in &d.templates {
             assert!(parts.len() >= 2);
+        }
+    }
+
+    /// Строки Update 6.2: саженцы и капсула голограммы.
+    #[test]
+    fn lang_update_6_2_lines() {
+        for ru in [
+            "Росток клёна, стадия 1 из 4, 12 %, осталось 25 мин · E — выкопать",
+            "Молодая пальма, стадия 3 из 4, 90 %, осталось меньше минуты · E — выкопать",
+            "Капсулу снимает кирка",
+            "[E] Коснуться линзы",
+            "Капсула с голограммой",
+            "Не поддаётся. Нужна рубиновая кирка или лучше",
+            "Царь-Древо",
+            crate::inventory::Item::Projector.name(),
+            crate::inventory::Item::SeaHeart.name(),
+            crate::inventory::Item::SeaEye.name(),
+        ] {
+            let out = screen_tr(ru);
+            assert!(!out.contains(|c: char| matches!(c, 'А'..='я' | 'ё' | 'Ё')), "{ru} → {out}");
+        }
+        // Все предметы называются и по-английски.
+        for i in crate::inventory::Item::all() {
+            let out = screen_tr(i.name());
+            assert!(!out.contains(|c: char| matches!(c, 'А'..='я')), "{} → {out}", i.name());
         }
     }
 

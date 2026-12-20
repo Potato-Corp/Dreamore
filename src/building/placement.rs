@@ -639,7 +639,7 @@ type Held<'a> = Local<'a, (f32, Option<IVec3>)>;
 /// ПКМ (или клавиша второй руки) ставит блок; зажатая — следующий, но только в новую клетку.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn place(
-    (time, mouse, keys, settings): (Res<Time>, Res<ButtonInput<MouseButton>>, Res<ButtonInput<KeyCode>>, Res<crate::save::Settings>),
+    (time, mouse, keys, settings, rules): (Res<Time>, Res<ButtonInput<MouseButton>>, Res<ButtonInput<KeyCode>>, Res<crate::save::Settings>, Res<crate::rules::Rules>),
     mut aim: ResMut<Aim>,
     mut inv: ResMut<Inventory>,
     mut notice: ResMut<Notice>,
@@ -686,7 +686,10 @@ fn place(
         return;
     }
     tool.first = None;
-    inv.use_one(aim.hand);
+    // В креативе блоки не кончаются.
+    if !rules.creative() {
+        inv.use_one(aim.hand);
+    }
     *last = (0.0, Some(t.cell));
     // Призрак в занятой клетке не мелькает: следующий кадр найдёт новую цель.
     aim.target = None;

@@ -35,7 +35,10 @@ pub struct OldLiftPlugin;
 
 impl Plugin for OldLiftPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Trip>().add_systems(Update, (call, ride, cages).chain());
+        app.init_resource::<Trip>().add_systems(
+            Update,
+            (call.after(crate::drops::Aiming), ride, cages).chain().before(crate::player::PlayerSystems::Move).run_if(crate::menu::playing),
+        );
     }
 }
 
@@ -46,7 +49,7 @@ fn ease(t: f32) -> f32 {
 /// E на площадке — поехать; у ствола на другом этаже — позвать площадку.
 fn call(
     keys: Res<ButtonInput<KeyCode>>,
-    chat: Res<crate::chat::ChatState>,
+    (chat, ui, interact): (Res<crate::chat::ChatState>, Res<crate::inventory::InventoryUi>, Res<crate::drops::Interact>),
     player: Query<&Transform, With<Player>>,
     mut trip: ResMut<Trip>,
     mut notice: ResMut<crate::inventory::Notice>,
@@ -72,7 +75,8 @@ fn call(
             *hinted = Some(site.id);
             notice.0 = Some(format!("Лифт: этаж {} из {n}. E — {}", here + 1, if here + 1 < n { "вниз" } else { "наверх" }));
         }
-        if keys.just_pressed(KeyCode::KeyE) && !chat.open {
+        // E по предмету или сундуку под прицелом лифт не отправляет.
+        if keys.just_pressed(KeyCode::KeyE) && !chat.open && !ui.open && interact.target.is_none() {
             let next = if here + 1 < n { here + 1 } else { 0 };
             start(&mut trip, level_floor(next), true);
         }
@@ -98,7 +102,6 @@ fn ride(time: Res<Time>, mut trip: ResMut<Trip>, mut kick: ResMut<ViewKick>, mut
         match player.single_mut() {
             Ok(mut ptf) if oldmine::lift_near(ptf.translation, 3.4).is_some_and(|(s, l)| s.id == trip.id && oldmine::in_shaft(l)) => {
                 ptf.translation.y = trip.level + y;
-                kick.power = kick.power.max(0.05 * (t * std::f32::consts::PI).sin() * (time.elapsed_secs() * 29.0).sin().abs());
             }
             // Сошёл с площадки или перенесло командой — дальше едет пустая.
             _ => trip.carry = false,

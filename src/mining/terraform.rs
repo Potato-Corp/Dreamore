@@ -111,7 +111,7 @@ pub fn plan(mode: Mode, c: Vec3, dt: f32) -> Vec<(i32, i32, f32)> {
 fn aim_point(cam: &GlobalTransform) -> Option<Vec3> {
     let (o, d) = (cam.translation(), cam.forward().as_vec3());
     // Из шахты и ствола лифта рельеф наверху не меняем.
-    if o.y < crate::camp::mine::MINE_TOP || crate::camp::layout::in_shaft(o.x, o.z) || crate::seacave::under_bed(o) > 0.3 {
+    if o.y < crate::camp::mine::MINE_TOP || crate::camp::layout::in_shaft(o.x, o.z) || crate::seacave::under_bed(o) > 0.3 || crate::structures::fort::inside(o) {
         return None;
     }
     let mut t = 0.3;

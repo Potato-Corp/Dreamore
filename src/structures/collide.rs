@@ -180,6 +180,20 @@ pub fn covered(p: Vec3, up: f32) -> bool {
     map.values().any(|(r, list)| above(r) && list.iter().any(|b| above(b) && b.0.y > p.y))
 }
 
+/// Ближайшая коробка на луче: расстояние и вещь ли это (бочка, кровать — не стена).
+/// Луч, начатый внутри коробки, её не видит.
+pub fn ray(o: Vec3, d: Vec3, reach: f32) -> Option<(f32, bool)> {
+    let end = o + d * reach;
+    let hit = |b: &Box3| {
+        let (a, c) = ((b.0 - o) / d, (b.1 - o) / d);
+        let (t0, t1) = (a.min(c).max_element(), a.max(c).min_element());
+        (t0 > 0.0 && t0 <= t1 && t0 <= reach).then_some(t0)
+    };
+    let t = near(o.min(end), o.max(end)).iter().filter_map(hit).reduce(f32::min)?;
+    let prop = PROPS.read().ok().and_then(|g| g.as_ref().map(|m| m.values().filter_map(hit).any(|p| p <= t + 1e-3))).unwrap_or(false);
+    Some((t, prop))
+}
+
 /// Точка внутри коробки постройки или вещи (с запасом `r` по бокам): для брошенных предметов.
 pub fn solid_at(p: Vec3, r: f32) -> bool {
     let e = Vec3::new(r, 0.0, r);

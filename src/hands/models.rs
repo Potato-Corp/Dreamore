@@ -519,6 +519,9 @@ pub fn item_vox(item: Item, parts: [u8; 3]) -> Vox {
                 }
             });
         }
+        // Настоящие модели — гладкие (`element_smooth`), здесь запасные клетки.
+        Item::Projector => m.block(iv(-3, 0, -3), iv(3, 2, 3), |p| if p.y == 2 && p.x.abs() < 2 && p.z.abs() < 2 { [0.16, 0.95, 0.38] } else { [0.10, 0.11, 0.13] }),
+        Item::SeaHeart | Item::SeaEye => m.capsule(v(0.0, 3.0, 0.0), v(0.0, 3.0, 0.0), 3.4, |_, _| if item == Item::SeaEye { [1.0, 0.66, 0.2] } else { [0.2, 0.9, 0.85] }),
         Item::Coin => {
             m.capsule(v(0.0, 2.0, 0.0), v(0.0, 2.0, 0.0), 1.6, |_, p| if p.y > 2 { [1.0, 0.86, 0.42] } else { [0.86, 0.64, 0.22] });
         }
@@ -605,6 +608,9 @@ pub fn item_vox(item: Item, parts: [u8; 3]) -> Vox {
                 }
             });
         }
+        if item == Item::Shovel && made_shaft(parts) {
+            shovel_shaft(&mut m, parts);
+        }
     } else if item == Item::FishingRod {
         tint_rod(&mut m, parts);
     }
@@ -672,6 +678,59 @@ fn shovel(m: &mut Vox) {
             }
         }
     }
+}
+
+/// Точёная рукоять вместо палки (Update 6.2, этап 5): у лопаты с перекованной рукоятью и у лопат
+/// с тремя верхними лезвиями. Обычная лопата с деревянной рукоятью остаётся прежней.
+fn made_shaft(parts: [u8; 3]) -> bool {
+    use crate::inventory::mods::{BLADE, HANDLE, Material};
+    parts[HANDLE] > 0 || matches!(Material::of(parts[BLADE]), Material::Tanzanite | Material::Benitoite | Material::Painite)
+}
+
+/// Рукоять лопаты фабричного вида: гладкое лакированное древко, муфты, рифлёный хват и D-образная ручка
+/// из материала рукояти (у деревянной — из тёмной стали с кожей).
+fn shovel_shaft(m: &mut Vox, parts: [u8; 3]) {
+    use crate::inventory::mods::{HANDLE, Material, recolor, top_pattern};
+    const LACQUER: [Rgb; 3] = [[0.62, 0.34, 0.16], [0.46, 0.24, 0.11], [0.33, 0.16, 0.08]];
+    let level = parts[HANDLE];
+    let plain = level == 0;
+    let shell = Material::of(level) == Material::SnailShell;
+    // `l` — светлота клетки материала.
+    let mat = |p: IVec3, l: f32| -> Rgb {
+        if plain {
+            [0.42 * l + 0.04, 0.44 * l + 0.04, 0.50 * l + 0.04]
+        } else if shell && (p.y * 2 + p.x - p.z).rem_euclid(5) == 0 {
+            [0.46, 0.28, 0.16]
+        } else {
+            top_pattern(level, p, [l.min(0.9); 3]).unwrap_or_else(|| recolor([l; 3], part_color(level)))
+        }
+    };
+    *m = m.retain(|p| p.y > 15);
+    // Древко: ровный блик по одному ребру, тень по другому — без сучков и волокон.
+    m.block(iv(-1, -11, -1), iv(0, 15, 0), |p| LACQUER[(p.x + 1 + p.z + 1) as usize]);
+    // Муфта у ковша и две тонкие вокруг хвата.
+    m.block(iv(-2, 11, -2), iv(1, 15, 1), |p| mat(p, if p.y == 11 || p.y == 15 { 0.92 } else { 0.55 }));
+    for y in [-7, 5] {
+        m.block(iv(-2, y, -2), iv(1, y, 1), |p| mat(p, 0.85));
+    }
+    // Хват: поперечные рёбра.
+    m.block(iv(-1, -6, -1), iv(0, 4, 0), |p| match (plain, p.y.rem_euclid(2) == 0) {
+        (true, true) => LEATHER_DARK,
+        (true, false) => LEATHER,
+        (false, rib) => mat(p, if rib { 0.42 } else { 0.72 }),
+    });
+    // D-ручка: развилка, две дужки и перекладина.
+    m.block(iv(-2, -12, -1), iv(1, -11, 0), |p| mat(p, 0.6));
+    for (y, x) in [(-13, 2), (-14, 3), (-15, 4), (-16, 4), (-17, 4)] {
+        for x in [-x - 1, -x, x - 1, x] {
+            m.block(iv(x, y, -1), iv(x, y, 0), |p| mat(p, 0.6));
+        }
+    }
+    m.block(iv(-5, -19, -1), iv(4, -18, 0), |p| match p.x {
+        -5 | 4 => mat(p, 0.85),
+        _ if (p.x + 20) % 3 == 0 => LACQUER[2],
+        _ => LACQUER[(p.z + 1) as usize],
+    });
 }
 
 /// Посох земли: длинное древко, кольцо, развилка и земляной камень с зелёными прожилками.
@@ -1358,6 +1417,21 @@ mod tests {
             }
         }
         std::fs::write("shots/rod_sheet.raw", out).unwrap();
+    }
+
+    /// Новая рукоять — один кусок с ковшом; обычная лопата не изменилась.
+    #[test]
+    fn made_shovel_shaft_is_attached_and_default_is_kept() {
+        use crate::inventory::mods::Material;
+        for blade in Material::BLADES {
+            for shaft in Material::ALL {
+                let parts = [blade.level(), shaft.level(), 0];
+                let v = item_vox(Item::Shovel, parts);
+                assert_eq!(v.connected(Vec3::ZERO).len(), v.len(), "{blade:?} {shaft:?}");
+                assert_eq!(v.bounds().0.y < -18, made_shaft(parts), "{blade:?} {shaft:?}");
+            }
+        }
+        assert!(!made_shaft([Material::Iron.level(), 0, 0]));
     }
 
     #[test]

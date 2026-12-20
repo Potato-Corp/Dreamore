@@ -561,26 +561,33 @@ fn fly(
     }
 }
 
-/// Жужжание: только у самого уха (пчёлы маленькие), ближайшая пчела, не чаще длины звука;
-/// злые слышны чуть дальше и чаще.
-fn buzz(time: Res<Time>, mut next: Local<f32>, camera: Query<&GlobalTransform, With<PlayerCamera>>, bees: Query<(&Bee, &Transform)>) {
-    *next -= time.delta_secs();
-    if *next > 0.0 {
-        return;
-    }
-    let Ok(cam) = camera.single() else { return };
-    let eyes = cam.translation();
-    let near = bees
-        .iter()
-        .map(|(b, tf)| (b.mood == Mood::Angry, tf.translation, tf.translation.distance(eyes)))
-        .filter(|(angry, _, d)| *d < if *angry { 7.0 } else { 3.5 })
-        .min_by(|a, b| a.2.total_cmp(&b.2));
-    match near {
-        Some((angry, at, _)) => {
-            crate::sound::play_at(crate::sound::SfxId::BeeBuzz, at);
-            *next = if angry { 1.0 } else { 1.7 };
-        }
-        None => *next = 0.3,
+/// С какого расстояния слышно спокойную и злую пчелу, м.
+const HEAR: f32 = 8.0;
+const HEAR_ANGRY: f32 = 13.0;
+
+/// Жужжание: ровная петля, громкость — по ближайшей пчеле (Update 6.2: отдельные короткие звуки в 3,5 м
+/// было почти не слышно). Злые слышны дальше и звенят выше.
+fn buzz(mut hum: ResMut<crate::sound::Hum>, camera: Query<&GlobalTransform, With<PlayerCamera>>, bees: Query<(&Bee, &Transform)>) {
+    let eyes = camera.single().ok().map(GlobalTransform::translation);
+    let loudest = eyes.and_then(|eyes| {
+        bees.iter()
+            .map(|(b, tf)| {
+                let angry = b.mood == Mood::Angry;
+                let k = (1.0 - tf.translation.distance(eyes) / if angry { HEAR_ANGRY } else { HEAR }).clamp(0.0, 1.0);
+                (k * k, angry, tf.translation)
+            })
+            .max_by(|a, b| a.0.total_cmp(&b.0))
+    });
+    *hum = match loudest {
+        Some((level, angry, at)) if level > 0.0 => crate::sound::Hum { level, angry, at: Some(at) },
+        _ => default(),
+    };
+}
+
+/// Пчёл не считают (пауза, меню) — они и не жужжат.
+fn hush(mut hum: ResMut<crate::sound::Hum>) {
+    if hum.level > 0.0 {
+        *hum = default();
     }
 }
 
@@ -920,6 +927,7 @@ impl Plugin for BeesPlugin {
                 (swarms, drop_hives, forget).run_if(crate::menu::playing),
                 (fall, fly, puppet, net_sting, flap, buzz).chain().run_if(crate::sky::ticking).run_if(crate::menu::playing),
                 net_spawn,
+                hush.run_if(not(crate::menu::playing)),
             ),
         );
     }

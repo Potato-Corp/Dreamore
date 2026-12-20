@@ -1,6 +1,6 @@
 //! Изба (переделка 2026-12-10, docs/FIXES_2026-12-10.md, этап «картинки»): просторный сруб
 //! 8,4 × 6,6 м, цоколь и труба — кладка из тёсаных камней (не гладкие «облизанные» шары),
-//! камин внутри у той же стены, что труба (топка уходит в основание трубы), окна со стеклом
+//! камин внутри у той же стены, что труба (`hearth`: арка, полка, живой огонь; топка уходит в основание трубы), окна со стеклом
 //! Velora Center (`Model::glass`), пол заходит под нижний венец (без просветов), крыльцо на
 //! сплошном настиле с юбкой и каменными ступенями, настоящая дверь (`Model::doors`).
 //! Вариант 2 — зеркально, 3 — дыра в крыше, холодный камин, разгром.
@@ -99,6 +99,168 @@ const SOOT: Rgb = [0.13, 0.12, 0.11];
 fn fill(g: &mut Geo, mx: f32, lo: Vec3, hi: Vec3, c: Rgb) {
     let (a, b) = mbox(mx, lo, hi);
     g.rbox_ex((a + b) * 0.5, (b - a) * 0.5, 0.01, |_, _| c, 0.0, None);
+}
+
+/// Насколько камин выступает от стены в комнату, полуширина портала, радиус арки топки.
+const HEARTH_D: f32 = 0.44;
+const HEARTH_W: f32 = 1.05;
+const ARCH_R: f32 = 0.5;
+
+/// Камин изнутри (переделан 2026-12-19): каменный выступ с арочной топкой, дубовая полка на
+/// камнях-консолях, над ней грудь трубы до конька, приподнятый под, кованая решётка с поленьями,
+/// живой огонь (`Model::fires`), поленница сбоку. У разгромленной избы холодный, с выпавшими камнями.
+fn hearth(m: &mut Model, d: &mut Dice, mx: f32, fl: f32, wall_top: f32, ruined: bool) {
+    let wall = HX - R;
+    let front = wall - HEARTH_D;
+    let x = |v: f32| v * mx;
+    let room = Vec3::new(-mx, 0.0, 0.0);
+    // Центр арки и верх портала (под полкой).
+    let (cy, top) = (fl + 0.46, fl + 1.22);
+    let g = &mut m.body;
+
+    // Раствор внутри: бока, верх; сама топка — сажа.
+    for s in [-1.0f32, 1.0] {
+        let (z0, z1) = if s < 0.0 { (-HEARTH_W + 0.05, -ARCH_R - 0.03) } else { (ARCH_R + 0.03, HEARTH_W - 0.05) };
+        fill(g, mx, Vec3::new(front + 0.05, fl, z0), Vec3::new(wall + 0.1, top, z1), MORTAR);
+        let (z0, z1) = if s < 0.0 { (-ARCH_R - 0.05, -ARCH_R) } else { (ARCH_R, ARCH_R + 0.05) };
+        fill(g, mx, Vec3::new(front + 0.06, fl, z0), Vec3::new(wall + 0.2, top - 0.1, z1), SOOT);
+    }
+    fill(g, mx, Vec3::new(front + 0.07, cy + ARCH_R + 0.02, -HEARTH_W + 0.06), Vec3::new(wall + 0.1, top, HEARTH_W - 0.06), SOOT);
+
+    // Стойки портала: лицо и боковые грани.
+    for z0 in [-HEARTH_W, ARCH_R] {
+        ashlar(g, d, Vec3::new(x(front), 0.0, z0), Vec3::Z, HEARTH_W - ARCH_R, fl, cy, room, 0.2);
+    }
+    for s in [-1.0f32, 1.0] {
+        ashlar(g, d, Vec3::new(x(front), 0.0, s * HEARTH_W), Vec3::new(mx, 0.0, 0.0), HEARTH_D, fl, top, Vec3::Z * s, 0.2);
+    }
+    // Клинчатая арка: девять камней веером, замковый крупнее.
+    let n = 9;
+    for k in 0..n {
+        let a = (k as f32 + 0.5) / n as f32 * PI;
+        let key = k == n / 2;
+        let (len, out) = if key { (0.15, 0.05) } else { (0.115, d.range(0.0, 0.02)) };
+        let half_w = (ARCH_R + 0.11) * PI / n as f32 * 0.5 - 0.012;
+        let r = ARCH_R + len;
+        let c = cut_stone(d);
+        let at = Vec3::new(x(front + 0.08 - out), cy + a.sin() * r, a.cos() * r);
+        // Длинная сторона — от центра арки.
+        g.at(Transform::from_translation(at).with_rotation(Quat::from_rotation_x(FRAC_PI_2 - a)), |g| block(g, Vec3::ZERO, Vec3::new(0.12, len, half_w), c));
+    }
+    // Плечи арки: ряды камней от её края до угла.
+    let ro = ARCH_R + 0.23;
+    let rows = 4;
+    let h = (top - cy) / rows as f32;
+    for r in 0..rows {
+        let y = cy + (r as f32 + 0.5) * h;
+        // По нижнему краю ряда арка шире всего: камень не лезет на клинья.
+        let dy = y - h * 0.5 - cy;
+        let edge = if dy < ro { (ro * ro - dy * dy).sqrt() } else { 0.0 };
+        for s in [-1.0f32, 1.0] {
+            let w = HEARTH_W - edge;
+            if w < 0.08 {
+                continue;
+            }
+            let parts = (w / 0.36).ceil().max(1.0);
+            for j in 0..parts as usize {
+                let z = edge + w * (j as f32 + 0.5) / parts;
+                block(g, Vec3::new(x(front + 0.09 - d.range(0.0, 0.02)), y, s * z), Vec3::new(0.1, h * 0.5 - 0.01, w / parts * 0.5 - 0.01), cut_stone(d));
+            }
+        }
+    }
+
+    // Полка: дубовый брус на двух консолях.
+    for s in [-0.82f32, 0.82] {
+        block(g, Vec3::new(x(front - 0.08), top - 0.1, s), Vec3::new(0.1, 0.1, 0.11), cut_stone(d));
+    }
+    let shelf = top + 0.07;
+    let old = g.kind.replace(BARK);
+    g.rbox_ex(Vec3::new(x(front + 0.1), shelf, 0.0), Vec3::new(0.34, 0.075, HEARTH_W + 0.14), 0.03, |_, n| shade(WOOD_DARK, 1.0 + 0.16 * n.y.max(0.0)), 0.0, None);
+    g.kind = old;
+
+    // Грудь трубы над полкой, уже портала; у разгромленной обвалилась до половины.
+    let (bx, bz) = (wall - 0.27, 0.68);
+    let cap = if ruined { wall_top - 0.9 } else { wall_top + 1.0 };
+    let y0 = shelf + 0.07;
+    fill(g, mx, Vec3::new(bx + 0.05, y0, -bz + 0.05), Vec3::new(wall + 0.1, cap - 0.03, bz - 0.05), MORTAR);
+    ashlar(g, d, Vec3::new(x(bx), 0.0, -bz), Vec3::Z, 2.0 * bz, y0, cap, room, 0.2);
+    for s in [-1.0f32, 1.0] {
+        ashlar(g, d, Vec3::new(x(bx), 0.0, s * bz), Vec3::new(mx, 0.0, 0.0), wall - bx, y0, cap, Vec3::Z * s, 0.2);
+    }
+    if !ruined {
+        block(g, Vec3::new(x((bx + wall) * 0.5 - 0.02), cap + 0.05, 0.0), Vec3::new((wall - bx) * 0.5 + 0.06, 0.06, bz + 0.05), cut_stone(d));
+    }
+
+    // Приподнятый под перед топкой из трёх плит и сама топка: зола, решётка.
+    let lip = front - 0.42;
+    for (k, w) in [(-1.0f32, 0.37), (0.0, 0.40), (1.0, 0.37)] {
+        block(g, Vec3::new(x((lip + front) * 0.5 + 0.02), fl + 0.035, k * 0.78), Vec3::new((front - lip) * 0.5 + 0.02, 0.045, w), cut_stone(d));
+    }
+    fill(g, mx, Vec3::new(front - 0.01, fl - 0.04, -ARCH_R - 0.02), Vec3::new(HX + 0.8, fl + 0.07, ARCH_R + 0.02), shade(STONE, 0.45));
+    let fire = Vec3::new(x(wall + 0.06), fl + 0.07, 0.0);
+    g.blob(fire + Vec3::Y * 0.005, Vec3::new(0.3, 0.035, 0.34), [0.34, 0.33, 0.32], 0.3, 5);
+    let iron = [0.17, 0.17, 0.19];
+    for s in [-0.24f32, 0.24] {
+        // Козлы: стойка с шаром спереди и лежень вглубь.
+        let f = Vec3::new(x(front + 0.14), fl + 0.07, s);
+        g.tube(f, f + Vec3::Y * 0.3, 0.018, 0.018, 8, iron, Some(iron));
+        g.blob(f + Vec3::Y * 0.32, Vec3::splat(0.035), iron, 0.0, 1);
+        g.tube(f + Vec3::Y * 0.1, f + Vec3::new(x(0.5), 0.1, 0.0), 0.015, 0.015, 8, iron, Some(iron));
+    }
+    let bark = if ruined { SOOT } else { [0.24, 0.16, 0.10] };
+    for (dx, y, r, tilt) in [(-0.09f32, 0.17, 0.065, 0.04f32), (0.09, 0.17, 0.06, -0.05), (0.0, 0.275, 0.055, 0.12)] {
+        let c = fire + Vec3::new(x(dx), y, 0.0);
+        blog(g, c + Vec3::new(x(tilt), 0.0, -0.36), c + Vec3::new(x(-tilt), 0.0, 0.36), r, bark);
+    }
+
+    // На полке: кувшин, книги, подсвечник.
+    let on = Vec3::new(x(front - 0.02), shelf + 0.075, 0.0);
+    if !ruined {
+        g.lathe(on + Vec3::Z * -0.8, &[(0.0, 0.0), (0.07, 0.0), (0.1, 0.08), (0.09, 0.17), (0.045, 0.23), (0.06, 0.27), (0.0, 0.27)], 14, |_| [0.56, 0.32, 0.20]);
+        for (k, c) in [[0.46, 0.16, 0.14], [0.18, 0.28, 0.40], [0.26, 0.36, 0.20]].into_iter().enumerate() {
+            let h = [0.12, 0.10, 0.135][k];
+            g.rbox_ex(on + Vec3::new(0.0, h, 0.5 + k as f32 * 0.062), Vec3::new(0.085, h, 0.027), 0.008, move |_, _| c, 0.0, None);
+        }
+        let z = Vec3::Z * 0.9;
+        g.lathe(on + z, &[(0.0, 0.0), (0.06, 0.0), (0.06, 0.015), (0.018, 0.03), (0.018, 0.09), (0.035, 0.1), (0.0, 0.1)], 12, |_| [0.62, 0.48, 0.22]);
+        g.lathe(on + z + Vec3::Y * 0.1, &[(0.0, 0.0), (0.02, 0.0), (0.02, 0.13), (0.0, 0.135)], 10, |_| [0.92, 0.88, 0.76]);
+        // Поленница между камином и задней стеной.
+        for (row, count) in [(0, 3), (1, 2), (2, 1)] {
+            for k in 0..count {
+                let r = 0.075;
+                let z = HEARTH_W + 0.22 + (k as f32 + row as f32 * 0.5) * r * 2.05;
+                let p = Vec3::new(x(wall - 0.3), fl + r + row as f32 * r * 1.75, z);
+                blog(g, p - Vec3::X * 0.24, p + Vec3::X * 0.24, r, wood(d));
+            }
+        }
+        for j in 0..9u32 {
+            let off = Vec3::new(d.range(-0.16, 0.16), d.range(0.045, 0.09), d.range(-0.24, 0.24));
+            m.glow.blob(fire + off, Vec3::new(0.05, 0.03, 0.05), if j % 3 == 0 { [1.0, 0.62, 0.2] } else { [1.0, 0.36, 0.08] }, 0.25, j);
+        }
+        m.glow.blob(on + z + Vec3::Y * 0.265, Vec3::new(0.012, 0.03, 0.012), [1.0, 0.8, 0.4], 0.0, 3);
+        for (z, s) in [(-0.19f32, 1.05f32), (0.02, 1.45), (0.2, 0.95)] {
+            m.fires.push((fire + Vec3::new(x(-0.04), 0.2, z), s));
+        }
+        m.lights.push((Vec3::new(x(front - 0.25), fl + 0.6, 0.0), Color::srgb(1.0, 0.55, 0.25), 0.8));
+    } else {
+        // Выпавшие камни на полу перед камином.
+        for (px, pz, a) in [(0.75f32, -0.5f32, 0.4f32), (0.95, 0.15, 1.1), (0.6, 0.7, 0.2), (1.2, -0.15, 0.8)] {
+            let c = cut_stone(d);
+            let half = Vec3::new(d.range(0.1, 0.16), 0.09, d.range(0.12, 0.2));
+            g.at(Transform::from_xyz(x(front - px), fl + 0.085, pz).with_rotation(Quat::from_rotation_y(a)), |g| block(g, Vec3::ZERO, half, c));
+        }
+    }
+
+    // Столкновения: портал с топкой (в огонь не войти), грудь трубы, порог пода.
+    let g = &mut m.body;
+    for (lo, hi) in [
+        (Vec3::new(front, fl, -HEARTH_W), Vec3::new(wall, shelf + 0.08, HEARTH_W)),
+        (Vec3::new(bx, shelf, -bz), Vec3::new(wall, cap, bz)),
+        (Vec3::new(lip, fl, -HEARTH_W - 0.1), Vec3::new(front, fl + 0.08, HEARTH_W + 0.1)),
+    ] {
+        let (lo, hi) = mbox(mx, lo, hi);
+        g.solid(lo, hi);
+    }
 }
 
 pub fn build(m: &mut Model, d: &mut Dice, site: &Site) {
@@ -421,40 +583,8 @@ pub fn build(m: &mut Model, d: &mut Dice, site: &Site) {
         g.solid(lo, hi);
         let (lo, hi) = mbox(mx, Vec3::new(sx0, shoulder, -sz), Vec3::new(sx1, top, sz));
         g.solid(lo, hi);
-
-        // Внутри: портал из камней вокруг топки, полка-брус, плита перед топкой.
-        let ix = fx - R; // внутренняя плоскость стены
-        for (z0, z1) in [(-0.95f32, -0.5f32), (0.5, 0.95)] {
-            let c = cut_stone(d);
-            let mut y = fl;
-            while y < fire_top - 0.02 {
-                let h = (fire_top - y).min(d.range(0.2, 0.28));
-                block(g, Vec3::new((ix - 0.11) * mx, y + h * 0.5, (z0 + z1) * 0.5), Vec3::new(0.12, h * 0.5 - 0.01, (z1 - z0) * 0.5 - 0.01), shade(c, d.range(0.9, 1.08)));
-                y += h;
-            }
-        }
-        let c = cut_stone(d);
-        block(g, Vec3::new((ix - 0.12) * mx, fire_top + 0.13, 0.0), Vec3::new(0.13, 0.13, 0.95), c);
-        g.rbox_ex(Vec3::new((ix - 0.17) * mx, fire_top + 0.31, 0.0), Vec3::new(0.18, 0.05, 1.1), 0.02, |_, n| shade(WOOD_DARK, 0.9 + 0.1 * n.y.max(0.0)), 0.0, None);
-        let c = cut_stone(d);
-        block(g, Vec3::new((ix - 0.3) * mx, fl + 0.025, 0.0), Vec3::new(0.3, 0.03, 0.98), c);
-        // Под топки (камень на уровне пола) и дрова.
-        block(g, Vec3::new((fx + 0.33) * mx, fl - 0.02, 0.0), Vec3::new(0.48, 0.03, 0.5), shade(STONE, 0.6));
-        for (k, z) in [(0, -0.12f32), (1, 0.1)] {
-            let p = Vec3::new((fx + 0.35) * mx, fl + 0.07 + k as f32 * 0.02, z);
-            blog(g, p - Vec3::X * 0.25, p + Vec3::X * 0.25, 0.055, if ruined { SOOT } else { [0.22, 0.15, 0.10] });
-        }
-        let (lo, hi) = mbox(mx, Vec3::new(ix - 0.24, fl, -0.95), Vec3::new(ix, fire_top + 0.26, 0.95));
-        // Бока портала — препятствие; проём топки закрыт той же коробкой (в огонь не войти).
-        g.solid(lo, hi);
     }
-    let hearth = Vec3::new((fx + 0.3) * mx, fl, 0.0);
-    if !ruined {
-        for j in 0..5 {
-            m.glow.blob(hearth + Vec3::new(((j % 2) as f32 - 0.5) * 0.14, 0.12, (j as f32 - 2.0) * 0.08), Vec3::new(0.06, 0.035, 0.05), [1.0, 0.45, 0.12], 0.2, j);
-        }
-        m.lights.push((Vec3::new((fx - 0.9) * mx, fl + 0.6, 0.0), Color::srgb(1.0, 0.55, 0.25), 0.7));
-    }
+    hearth(m, d, mx, fl, wall_top, ruined);
 
     // ---------- Обстановка ----------
     let g = &mut m.body;
@@ -491,7 +621,7 @@ pub fn build(m: &mut Model, d: &mut Dice, site: &Site) {
     // Коврик перед камином: овал с каймой.
     g.surface(24, 4, false, |u, vv| {
         let a = u * TAU;
-        let p = Vec3::new((hx - 1.6) * mx + a.cos() * 0.8 * vv, fl + 0.006, a.sin() * 1.1 * vv);
+        let p = Vec3::new((hx - 2.05) * mx + a.cos() * 0.8 * vv, fl + 0.006, a.sin() * 1.1 * vv);
         let c = if vv > 0.75 { [0.52, 0.22, 0.18] } else if vv > 0.45 { [0.82, 0.74, 0.56] } else { [0.62, 0.30, 0.22] };
         (p, c)
     });

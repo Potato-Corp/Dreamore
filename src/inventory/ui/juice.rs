@@ -169,7 +169,8 @@ fn drag_juice(
             rotation: Rot2::radians(*angle),
             ..default()
         };
-        if *tf != want {
+        // Пружина затихает бесконечно долго: доли меньше видимых не будят раскладку (`ui_idle`).
+        if (tf.scale - want.scale).abs().max_element() > 1e-3 || tf.rotation.angle_to(want.rotation).abs() > 2e-3 {
             *tf = want;
         }
     }

@@ -169,12 +169,12 @@ fn clump(b: &mut Builder, at: Vec3, r: f32, rng: &mut Rng) {
         let d = Vec3::new(own.range(-1.0, 1.0), own.range(-0.8, 1.0), own.range(-1.0, 1.0)).normalize_or(Vec3::Y);
         (d, own.range(-0.16, 0.24))
     });
-    leaf_ball(b, at, Vec3::new(r, r * 0.78, r), &bumps, &mut own, leaf_palette(tone));
+    leaf_ball(b, 2, at, Vec3::new(r, r * 0.78, r), &bumps, &mut own, leaf_palette(tone));
 }
 
-/// Гранёный ком листвы: мелкая икосфера, бугры `bumps` (куда, насколько) и мелкая дрожь.
-fn leaf_ball(b: &mut Builder, at: Vec3, scale: Vec3, bumps: &[(Vec3, f32)], rng: &mut Rng, palette: impl Fn(f32, f32) -> [f32; 3]) {
-    let (verts, tris) = super::models::ico(2);
+/// Гранёный ком листвы: икосфера (`sub` — мелкость граней), бугры `bumps` (куда, насколько) и мелкая дрожь.
+pub fn leaf_ball(b: &mut Builder, sub: u32, at: Vec3, scale: Vec3, bumps: &[(Vec3, f32)], rng: &mut Rng, palette: impl Fn(f32, f32) -> [f32; 3]) {
+    let (verts, tris) = super::models::ico(sub);
     let moved: Vec<Vec3> = verts
         .iter()
         .map(|v| {

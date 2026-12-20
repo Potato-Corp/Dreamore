@@ -48,7 +48,7 @@ pub const COMMANDS: &[Command] = &[
     free("help", "", "список команд"),
     free("join", "<адрес>", "подключиться к миру по сети"),
     later("kick", "<player>", "выгнать"),
-    later("kill", "<target>", "убить"),
+    cmd("kill", "[player]", "убить: без имени — себя"),
     free("lan", "[port|stop]", "открыть мир для сети или закрыть"),
     free("leave", "", "отключиться от сети"),
     cmd("locate", "<biome|structure> <name>", "найти биом или постройку"),
@@ -112,7 +112,7 @@ pub fn scope(name: &str) -> Scope {
     match name.to_lowercase().as_str() {
         "op" | "deop" | "console" | "gamerule" => Scope::Admin,
         "time" | "tick" | "speed" | "weather" => Scope::Host,
-        "give" | "effect" | "gamemode" | "tp" => Scope::Players,
+        "give" | "effect" | "gamemode" | "kill" | "tp" => Scope::Players,
         n if find(n).is_some_and(|c| c.free) => Scope::Local,
         _ => Scope::Sender,
     }
@@ -123,6 +123,7 @@ pub fn target_arg(name: &str, args: &[&str]) -> Option<usize> {
     match name.to_lowercase().as_str() {
         "give" => Some(0),
         "effect" => Some(1),
+        "kill" if !args.is_empty() => Some(0),
         "gamemode" if args.len() >= 2 => Some(1),
         _ => None,
     }
@@ -599,6 +600,7 @@ mod tests {
         assert_eq!(target_arg("give", &["Bob", "wood"]), Some(0));
         assert_eq!(target_arg("effect", &["give", "Bob", "speed"]), Some(1));
         assert_eq!((target_arg("gamemode", &["creative"]), target_arg("gamemode", &["creative", "Bob"])), (None, Some(1)));
+        assert_eq!((target_arg("kill", &[]), target_arg("kill", &["Bob"])), (None, Some(0)));
         assert_eq!(gamemode(&["creative", "@s"]), Ok(Mode::Creative));
         assert!(gamemode(&["creative", "@x"]).is_err());
     }

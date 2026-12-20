@@ -82,6 +82,21 @@ impl Builder {
     }
 
     /// Меш растительности: `f(позиция, uv)` даёт (качание на ветру в метрах, сила приминания).
+    /// Развёртка по плоскости грани: рисунок одного размера в метрах на любых комьях (`scale` — повторов на метр).
+    pub fn planar_uv(&mut self, scale: f32) {
+        for ((p, n), uv) in self.positions.iter().zip(&self.normals).zip(&mut self.uvs) {
+            let a = n.map(f32::abs);
+            let (u, v) = if a[1] >= a[0] && a[1] >= a[2] {
+                (p[0], p[2])
+            } else if a[0] >= a[2] {
+                (p[2], p[1])
+            } else {
+                (p[0], p[1])
+            };
+            *uv = [u * scale, v * scale];
+        }
+    }
+
     pub fn build_sway(self, f: impl Fn(Vec3, [f32; 2]) -> [f32; 2]) -> Mesh {
         let sway: Vec<[f32; 2]> = self
             .positions

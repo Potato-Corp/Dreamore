@@ -329,7 +329,24 @@ pub fn held_geo(s: Species) -> Geo {
     g
 }
 
+/// Меш полянки для мира: в UV1 — качание на ветру и приминание под ногами (`foliage.wesl`), у земли ноль.
+fn patch_mesh(p: &Patch) -> Mesh {
+    let mut g = Geo::default();
+    let mut sway: Vec<[f32; 2]> = Vec::new();
+    for f in &p.flowers {
+        let base = f.at - p.center;
+        g.at(Transform::from_translation(base), |g| flower_geo(g, f));
+        let from = sway.len();
+        sway.extend(g.points().skip(from).map(|q| {
+            let h = (q.y - base.y).max(0.0);
+            [0.07 * h * h, (h * 1.15).clamp(0.002, 1.6)]
+        }));
+    }
+    g.build().with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, sway)
+}
+
 /// Меш полянки в осях её середины.
+#[cfg(test)]
 pub fn patch_geo(p: &Patch) -> Geo {
     let mut g = Geo::default();
     g.kind = Some(8);
@@ -360,21 +377,30 @@ struct Picked(std::collections::HashMap<IVec2, std::collections::HashSet<usize>>
 pub struct ForcedPatch(pub Vec2);
 
 #[derive(Resource)]
-struct FlowerMat(Handle<StandardMaterial>);
+struct FlowerMat(Handle<super::FoliageMaterial>);
 
-fn setup(mut commands: Commands, mut materials: ResMut<Assets<StandardMaterial>>) {
-    let mat = materials.add(StandardMaterial { perceptual_roughness: 0.8, reflectance: 0.15, double_sided: true, cull_mode: None, ..default() });
+fn setup(mut commands: Commands, mut materials: ResMut<Assets<super::FoliageMaterial>>, mut wind: ResMut<super::WindDriven>) {
+    let mat = materials.add(super::foliage(StandardMaterial { perceptual_roughness: 0.8, reflectance: 0.15, double_sided: true, cull_mode: None, ..default() }));
+    wind.1.push(mat.clone());
     commands.insert_resource(FlowerMat(mat));
+}
+
+/// Номера цветов полянки, которые сейчас видны: не срезаны и не под блоками.
+fn growing(p: &Patch, gone: Option<&std::collections::HashSet<usize>>) -> Vec<usize> {
+    (0..p.flowers.len())
+        .filter(|i| gone.is_none_or(|g| !g.contains(i)))
+        .filter(|&i| !super::built_over(p.flowers[i].at, 0.12, p.flowers[i].height + 0.1))
+        .collect()
 }
 
 fn spawn_patch(commands: &mut Commands, meshes: &mut Assets<Mesh>, mat: &FlowerMat, mut p: Patch, cell: Option<IVec2>, picked: &Picked) {
     let gone = cell.and_then(|c| picked.0.get(&c));
-    let idx: Vec<usize> = (0..p.flowers.len()).filter(|i| gone.is_none_or(|g| !g.contains(i))).collect();
+    let idx = growing(&p, gone);
     p.flowers = idx.iter().map(|&i| p.flowers[i]).collect();
     if p.flowers.is_empty() {
         return;
     }
-    let mesh = meshes.add(patch_geo(&p).build());
+    let mesh = meshes.add(patch_mesh(&p));
     let spots = p.flowers.iter().map(|f| f.top()).collect();
     commands.spawn((
         FlowerPatch { cell, center: p.center, flowers: p.flowers.clone(), idx },
@@ -396,7 +422,7 @@ fn stream(
     mut meshes: ResMut<Assets<Mesh>>,
     mat: Res<FlowerMat>,
     player: Query<&Transform, With<Player>>,
-    patches: Query<(Entity, &FlowerPatch, &Transform)>,
+    (patches, mut built): (Query<(Entity, &FlowerPatch, &Transform)>, (MessageReader<super::RegrowGrass>, MessageReader<crate::building::BuildSound>)),
     mut forced: MessageReader<ForcedPatch>,
     picked: Res<Picked>,
 ) {
@@ -408,15 +434,34 @@ fn stream(
             spawn_patch(&mut commands, &mut meshes, &mat, Patch { center, flowers, bees: true, lone: false }, None, &picked);
         }
     }
+    // Рядом строили: полянка собирается заново — без цветов под блоками, а после сноса они возвращаются.
+    let mut again = std::collections::HashSet::new();
+    let own: Vec<IVec2> = built.1.read().map(|b| super::grass_chunk_of(b.at)).collect();
+    let chunks: Vec<IVec2> = built.0.read().flat_map(|m| m.0.iter().copied()).chain(own).collect();
+    if !chunks.is_empty() {
+        for (e, fp, tf) in &patches {
+            let near = chunks.iter().any(|c| {
+                let lo = (*c * crate::world::CHUNK).as_vec2();
+                let q = tf.translation.xz();
+                q.distance(q.clamp(lo, lo + crate::world::CHUNK as f32)) < SPREAD + 1.0
+            });
+            // Трогаем, только если набор видных цветов поменялся: иначе пчёлы улетали бы от каждого блока рядом.
+            let Some(cell) = fp.cell.filter(|_| near) else { continue };
+            let Some(plan) = patch_at(cell) else { continue };
+            if growing(&plan, picked.0.get(&cell)) != fp.idx && again.insert(e) {
+                commands.entity(e).despawn();
+            }
+        }
+    }
     *clock -= time.delta_secs();
-    if *clock > 0.0 {
+    if *clock > 0.0 && again.is_empty() {
         return;
     }
     *clock = 0.5;
     let Ok(p) = player.single() else { return };
     let at = p.translation.xz();
     let mut have = std::collections::HashSet::new();
-    for (e, fp, tf) in &patches {
+    for (e, fp, tf) in patches.iter().filter(|p| !again.contains(&p.0)) {
         if tf.translation.xz().distance(at) > HIDE {
             commands.entity(e).despawn();
         } else if let Some(c) = fp.cell {
@@ -485,7 +530,7 @@ fn harvest(
                 continue;
             }
             let p = Patch { center: fp.center, flowers: fp.flowers.clone(), bees: home.bees, lone: false };
-            mesh.0 = meshes.add(patch_geo(&p).build());
+            mesh.0 = meshes.add(patch_mesh(&p));
             home.spots = p.flowers.iter().map(|f| f.top()).collect();
         }
     }
