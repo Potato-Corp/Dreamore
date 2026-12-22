@@ -27,6 +27,44 @@ pub enum Kind {
     Weed,
     Tower,
     Lily,
+    // Update 6.3: кораллы шести видов и камни-основы кластеров (`coral.rs`, `rock.rs`).
+    CoralBranch,
+    CoralBrain,
+    CoralPlate,
+    CoralFan,
+    CoralTube,
+    CoralSoft,
+    Rock,
+}
+
+impl Kind {
+    /// Виды флоры 6.3 (для витрины `/uw garden` и проверок).
+    pub const FLORA: [Kind; 8] = [Kind::CoralBranch, Kind::CoralBrain, Kind::CoralPlate, Kind::CoralFan, Kind::CoralTube, Kind::CoralSoft, Kind::Rock, Kind::Kelp];
+
+    /// Имя вида в `kind_palettes` настроек.
+    pub fn palette_key(self) -> &'static str {
+        match self {
+            Kind::CoralBranch => "branch",
+            Kind::CoralBrain => "brain",
+            Kind::CoralPlate => "plate",
+            Kind::CoralFan => "fan",
+            Kind::CoralTube => "tube",
+            Kind::CoralSoft => "soft",
+            Kind::Rock => "rock",
+            _ => "kelp",
+        }
+    }
+}
+
+/// Кластер зарослей: камни, кораллы, по краю ламинария, в просветах трава. Хранится в `FloraMap`
+/// для будущих рыб (поиск пути): вне кластеров — открытая вода над песком.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Cluster {
+    pub center: Vec2,
+    pub radius: f32,
+    /// Дно в центре и верх самых высоких растений.
+    pub floor: f32,
+    pub top: f32,
 }
 
 /// Один предмет дна. `size`: масштаб; у ламинарии — высота стебля в метрах.
@@ -122,6 +160,11 @@ fn fits(s: &Seabed, x: f32, z: f32, radius: f32, height: f32, slope: f32) -> Opt
 type K2<'a> = (usize, &'a Rule);
 
 pub fn chunk_instances(s: &Seabed, chunk: IVec2) -> Vec<Inst> {
+    chunk_content(s, chunk).0
+}
+
+/// Предметы чанка и кластеры флоры, задевающие его (для `FloraMap`).
+pub fn chunk_content(s: &Seabed, chunk: IVec2) -> (Vec<Inst>, Vec<Cluster>) {
     let mut out: Vec<(Inst, f32)> = Vec::new();
     let size = CHUNK as f32;
     let org = chunk.as_vec2() * size;
@@ -141,6 +184,8 @@ pub fn chunk_instances(s: &Seabed, chunk: IVec2) -> Vec<Inst> {
             }
         }
     }
+    // Кластеры флоры 6.3 занимают место раньше мелочи.
+    let clusters = flora(s, chunk, &mut out);
     // Крупные водоросли занимают место раньше травы и мелочи; номера правил при этом прежние.
     let big = |k: &K2| matches!(k.1.kind, Kind::Weed | Kind::Tower);
     let order = RULES.iter().enumerate().take(2).chain(RULES.iter().enumerate().filter(big)).chain(RULES.iter().enumerate().skip(2).filter(|k| !big(k)));
@@ -189,7 +234,151 @@ pub fn chunk_instances(s: &Seabed, chunk: IVec2) -> Vec<Inst> {
             }
         }
     }
-    out.into_iter().map(|(i, _)| i).collect()
+    (out.into_iter().map(|(i, _)| i).collect(), clusters)
+}
+
+// ---------- флора 6.3: кластеры ----------
+
+/// Номера предметов флоры: `FLORA_ID | клетка << 8 | номер`. Старые правила — ниже 16 << 16.
+pub const FLORA_ID: u32 = 16 << 16;
+
+/// Доля зоны глубины (lo..hi) с плавными краями.
+pub fn zone(depth: f32, range: (f32, f32), blend: f32) -> f32 {
+    smooth(range.0 - blend, range.0 + blend, depth) * (1.0 - smooth(range.1 - blend, range.1 + blend, depth))
+}
+
+/// Кластер клетки сетки `cell` (шаг `cluster_spacing`): центр, радиус. Отступ от края клетки
+/// `радиус + коридор/2`, поэтому между соседями всегда песок шириной не меньше коридора.
+fn cluster_at(s: &Seabed, cell: IVec2) -> Option<Cluster> {
+    let f = super::config::cfg();
+    let step = f.cluster_spacing;
+    let mut r = rng(&[s.seed as u64, f.seed_salt, key(cell.x), key(cell.y), 1]);
+    let org = cell.as_vec2() * step;
+    // Шум делает заросли гуще в одних местах и реже в других.
+    let dense = noise(org.x * 0.02, org.y * 0.02, s.seed, f.seed_salt + 3);
+    if r.next() > f.cluster_chance * (0.55 + 0.9 * dense) {
+        return None;
+    }
+    let radius = r.range(f.cluster_radius.0, f.cluster_radius.1).min(step / 2.0 - f.corridor_width / 2.0).max(1.0);
+    let m = radius + f.corridor_width / 2.0;
+    let c = org + Vec2::new(r.range(m, (step - m).max(m)), r.range(m, (step - m).max(m)));
+    let top = (s.water)(c.x, c.y)?;
+    let floor = (s.height)(c.x, c.y);
+    let depth = top - floor;
+    if depth < f.shore_clear_depth || r.next() > zone(depth, f.coral_depth, f.depth_blend) {
+        return None;
+    }
+    // Кластер целиком в воде и не на постройках/обломках: проверка по кругу.
+    let ok = (0..8).all(|k| {
+        let d = Vec2::from_angle(k as f32 * FRAC_PI_4) * radius;
+        (s.water)(c.x + d.x, c.y + d.y).is_some_and(|t| t - (s.height)(c.x + d.x, c.y + d.y) > f.shore_clear_depth)
+    }) && s.avoid.iter().all(|(a, ar)| a.distance(c) > ar + radius);
+    ok.then_some(Cluster { center: c, radius, floor, top: floor + depth.min(radius + 1.5) })
+}
+
+/// Кластеры, задевающие чанк, и их предметы, лежащие в чанке.
+fn flora(s: &Seabed, chunk: IVec2, out: &mut Vec<(Inst, f32)>) -> Vec<Cluster> {
+    let f = super::config::cfg();
+    let size = CHUNK as f32;
+    let org = chunk.as_vec2() * size;
+    let step = f.cluster_spacing;
+    let lo = ((org - step) / step).floor().as_ivec2();
+    let hi = ((org + size + step) / step).floor().as_ivec2();
+    let inside = |p: Vec2| p.x >= org.x && p.y >= org.y && p.x < org.x + size && p.y < org.y + size;
+    let free_at = |out: &Vec<(Inst, f32)>, p: Vec3, r: f32| !out.iter().any(|(o, or)| o.pos.xz().distance(p.xz()) < (or + r) * 0.7);
+    let mut clusters = Vec::new();
+    for cz in lo.y..=hi.y {
+        for cx in lo.x..=hi.x {
+            let cell = IVec2::new(cx, cz);
+            let Some(cl) = cluster_at(s, cell) else { continue };
+            if cl.center.clamp(org, org + size).distance(cl.center) > cl.radius + 2.0 {
+                continue;
+            }
+            clusters.push(cl);
+            let local = ((cz - lo.y) * 8 + (cx - lo.x)) as u32 & 0xFF;
+            let mut r = rng(&[s.seed as u64, f.seed_salt, key(cx), key(cz), 2]);
+            let mut member = 0u32;
+            let mut push = |out: &mut Vec<(Inst, f32)>, kind: Kind, at: Vec2, size: f32, radius: f32, r: &mut crate::nature::models::Rng| {
+                member += 1;
+                let id = FLORA_ID | local << 8 | (member & 0xFF);
+                let variant = (r.next() * 4096.0) as u32;
+                let yaw = r.range(0.0, TAU);
+                if !inside(at) {
+                    return None;
+                }
+                let (pos, normal, depth) = fits(s, at.x, at.y, radius * 0.5, 0.3, 1.1)?;
+                if !free_at(out, pos, radius) {
+                    return None;
+                }
+                let size = if kind == Kind::Kelp { size.min(depth - 0.4) } else { size };
+                if size <= 0.3 {
+                    return None;
+                }
+                out.push((Inst { id, kind, variant, pos, normal, yaw, size }, radius));
+                Some(pos)
+            };
+            // Камни у центра: на них и вокруг растут кораллы.
+            let rocks = r.range(f.rocks_per_cluster.0 as f32, f.rocks_per_cluster.1 as f32 + 0.99) as u32;
+            let mut stones: Vec<(Vec2, f32)> = Vec::new();
+            for _ in 0..rocks {
+                let at = cl.center + Vec2::from_angle(r.range(0.0, TAU)) * r.next().sqrt() * cl.radius * 0.45;
+                let sz = r.range(0.8, 1.5);
+                push(out, Kind::Rock, at, sz, 0.8 * sz, &mut r);
+                stones.push((at, 0.8 * sz));
+            }
+            // Кораллы: половина вплотную к камням (будто растут на них), остальные по кругу.
+            let w = f.coral_weights;
+            let total: f32 = w.iter().sum::<f32>().max(1e-3);
+            let kinds = [Kind::CoralBranch, Kind::CoralBrain, Kind::CoralPlate, Kind::CoralFan, Kind::CoralTube, Kind::CoralSoft];
+            let n = r.range(f.coral_per_cluster.0 as f32, f.coral_per_cluster.1 as f32 + 0.99) as u32;
+            for k in 0..n {
+                let mut pick = r.next() * total;
+                let kind = kinds.iter().zip(w).find(|(_, wk)| { pick -= wk; pick <= 0.0 }).map_or(Kind::CoralBranch, |(k, _)| *k);
+                let at = match stones.get(k as usize % stones.len().max(1)).filter(|_| k % 2 == 0) {
+                    Some((c, sr)) => *c + Vec2::from_angle(r.range(0.0, TAU)) * sr * r.range(0.7, 1.15),
+                    None => cl.center + Vec2::from_angle(r.range(0.0, TAU)) * r.next().sqrt() * cl.radius * 0.9,
+                };
+                let sz = r.range(f.coral_size.0, f.coral_size.1);
+                push(out, kind, at, sz, 0.35 * sz, &mut r);
+            }
+            // Ламинария пучками по краю кластера.
+            let tufts = r.range(f.kelp_tufts_per_cluster.0 as f32, f.kelp_tufts_per_cluster.1 as f32 + 0.99) as u32;
+            for _ in 0..tufts {
+                let at = cl.center + Vec2::from_angle(r.range(0.0, TAU)) * cl.radius * r.range(0.85, 1.15);
+                let Some(top) = (s.water)(at.x, at.y) else { continue };
+                if r.next() > zone(top - (s.height)(at.x, at.y), f.kelp_depth, f.depth_blend) {
+                    continue;
+                }
+                let h = r.range(f.kelp_height.0, f.kelp_height.1);
+                push(out, Kind::Kelp, at, h, 0.3, &mut r);
+            }
+        }
+    }
+    // Одиночные заросли ламинарии на глубине, вне кластеров (по 1–3 пучка).
+    let mut r = rng(&[s.seed as u64, f.seed_salt, key(chunk.x), key(chunk.y), 3]);
+    let mut member = 0u32;
+    for _ in 0..f.deep_kelp_per_chunk {
+        let c = org + Vec2::new(r.next(), r.next()) * size;
+        let n = 1 + (r.next() * 3.0) as u32;
+        for _ in 0..n {
+            member += 1;
+            let at = c + Vec2::from_angle(r.range(0.0, TAU)) * r.range(0.0, 1.2);
+            let (h, variant, yaw) = (r.range(f.kelp_height.0, f.kelp_height.1), (r.next() * 4096.0) as u32, r.range(0.0, TAU));
+            if !inside(at) || clusters.iter().any(|k| k.center.distance(at) < k.radius + f.corridor_width * 0.5) {
+                continue;
+            }
+            let Some((pos, normal, depth)) = fits(s, at.x, at.y, 0.15, 0.3, 1.0) else { continue };
+            // Глубже середины зоны ламинарии — гуще.
+            let deep = zone(depth, (f.kelp_depth.0 + 1.5, f.kelp_depth.1), f.depth_blend);
+            if r.next() > deep || !free_at(out, pos, 0.3) {
+                continue;
+            }
+            let id = FLORA_ID | 0xF0 << 8 | (member & 0xFF);
+            out.push((Inst { id, kind: Kind::Kelp, variant, pos, normal, yaw, size: h.min(depth - 0.4) }, 0.3));
+        }
+    }
+    out.retain(|(i, _)| i.kind != Kind::Kelp || i.size > 0.3);
+    clusters
 }
 
 /// Место обломков области: самое глубокое из ровных среди случайных точек.
@@ -256,11 +445,16 @@ mod tests {
             assert!((bands(d as f32 * 0.1, 0.0).iter().sum::<f32>() - 1.0).abs() < 1e-5);
         }
         let has = |l: &[Inst], k| l.iter().any(|i| i.kind == k);
+        let coral = |l: &[Inst]| l.iter().any(|i| Kind::FLORA[..6].contains(&i.kind));
         let (shallow, mid, deep) = (run(5, 1.2, true, true, 0.0), run(5, 3.9, true, true, 0.0), run(5, 7.5, true, true, 0.0));
-        assert!(has(&shallow, Kind::Starfish) && !has(&shallow, Kind::Coral) && !has(&shallow, Kind::Kelp));
-        assert!(has(&mid, Kind::Kelp));
-        assert!(has(&deep, Kind::Coral) && has(&deep, Kind::Vent) && !has(&deep, Kind::Starfish));
+        assert!(has(&shallow, Kind::Starfish) && !coral(&shallow) && !has(&shallow, Kind::Kelp) && !has(&shallow, Kind::Rock));
+        assert!(has(&mid, Kind::Kelp) && coral(&mid) && has(&mid, Kind::Rock));
+        assert!(has(&deep, Kind::Kelp) && has(&deep, Kind::Vent) && !has(&deep, Kind::Starfish));
         assert!(mid.iter().filter(|i| i.kind == Kind::Kelp).all(|i| i.size <= 3.9 - 0.39));
+        // Старые примитивные виды больше не ставятся.
+        for old in [Kind::Coral, Kind::Grass, Kind::Anemone, Kind::Sponge, Kind::Fan, Kind::Bulb, Kind::Plate, Kind::Weed, Kind::Tower] {
+            assert!(!has(&mid, old) && !has(&deep, old), "{old:?}");
+        }
     }
 
     #[test]
@@ -277,6 +471,43 @@ mod tests {
             let s = Seabed { seed: c, height: &h, water: &w, free: &free, avoid: &[(Vec2::new(5.0, 5.0), 4.0)] };
             for i in chunk_instances(&s, IVec2::ZERO) {
                 assert!(i.pos.distance(build) > BUILD_CLEAR && i.pos.xz().distance(Vec2::splat(5.0)) > 4.0);
+            }
+        }
+    }
+
+    #[test]
+    fn clusters_keep_sand_corridors_and_agree_across_chunks() {
+        let f = crate::underwater::config::cfg();
+        let h = |_: f32, _: f32| TOP - 3.9;
+        let w = |_: f32, _: f32| Some(TOP);
+        let s = Seabed { seed: 11, height: &h, water: &w, free: &|_, _| true, avoid: &[] };
+        let mut all: Vec<Cluster> = Vec::new();
+        let mut items = Vec::new();
+        for k in 0..16 {
+            let (list, cl) = chunk_content(&s, IVec2::new(k % 4, k / 4));
+            items.extend(list);
+            for c in cl {
+                // Тот же кластер из соседнего чанка — точно такой же.
+                match all.iter().find(|a| a.center.distance(c.center) < 0.01) {
+                    Some(a) => assert_eq!(*a, c),
+                    None => all.push(c),
+                }
+            }
+        }
+        assert!(all.len() > 8, "{}", all.len());
+        for (i, a) in all.iter().enumerate() {
+            for b in &all[..i] {
+                let gap = a.center.distance(b.center) - a.radius - b.radius;
+                assert!(gap >= f.corridor_width - 0.01, "песок между кластерами {gap}");
+            }
+        }
+        // Номера флоры не повторяются в чанке, кораллы и камни — внутри своего кластера.
+        let mut seen = std::collections::HashSet::new();
+        for i in &items {
+            let c = (i.pos.xz() / CHUNK as f32).floor().as_ivec2();
+            assert!(seen.insert((c, i.id)), "{i:?}");
+            if i.id >= FLORA_ID && i.kind != Kind::Kelp {
+                assert!(all.iter().any(|k| k.center.distance(i.pos.xz()) <= k.radius * 1.3), "{i:?}");
             }
         }
     }

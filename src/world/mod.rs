@@ -4,6 +4,7 @@
 pub mod brooks;
 pub mod cull;
 pub mod edge;
+pub mod seabed;
 pub mod stream;
 pub mod terrain;
 
@@ -105,9 +106,10 @@ pub struct TerrainChunk(pub IVec2);
 #[derive(Component, Clone, Copy, Debug)]
 pub struct ChunkOf(pub IVec2);
 
-/// Материал рельефа, общий для всех чанков.
+/// Материал рельефа: 0 — обычный (кромки, комья, пещеры берут его вид), 1 — чанки рельефа,
+/// тот же вид плюс каустики на морском дне (`seabed`).
 #[derive(Resource)]
-pub struct TerrainMat(pub Handle<StandardMaterial>);
+pub struct TerrainMat(pub Handle<StandardMaterial>, pub Handle<seabed::TerrainMaterial>);
 
 /// Рельеф в этих чанках изменился (копание): пересобрать сетку, траву, воду.
 #[derive(Message, Clone)]
@@ -130,7 +132,7 @@ pub struct WorldPlugin;
 
 impl Plugin for WorldPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(edge::EdgePlugin)
+        app.add_plugins((edge::EdgePlugin, seabed::SeabedPlugin))
             .add_message::<GroundChanged>()
             .init_resource::<stream::Stream>()
             .add_systems(Startup, (brooks::setup_material, build_world))
@@ -222,6 +224,8 @@ fn build_chunk_mesh(chunk: IVec2) -> Mesh {
     let mut normals = Vec::with_capacity(n * n);
     let mut uvs = Vec::with_capacity(n * n);
     let mut colors = Vec::with_capacity(n * n);
+    // Над узлом море (1) или нет (0): по нему шейдер рельефа рисует каустики только на дне.
+    let mut sea = Vec::with_capacity(n * n);
 
     let ox = chunk.x * CHUNK;
     let oz = chunk.y * CHUNK;
@@ -236,6 +240,8 @@ fn build_chunk_mesh(chunk: IVec2) -> Mesh {
             normals.push(normal.to_array());
             uvs.push([wx as f32 / TEXTURE_METERS, wz as f32 / TEXTURE_METERS]);
             colors.push(Color::srgb(c[0], c[1], c[2]).to_linear().to_f32_array());
+            let wet = h < crate::water::WATER_Y && crate::water::is_sea(wx as f32 + 0.5, wz as f32 + 0.5);
+            sea.push([if wet { 1.0f32 } else { 0.0 }, 0.0]);
         }
     }
 
@@ -264,6 +270,7 @@ fn build_chunk_mesh(chunk: IVec2) -> Mesh {
     .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
     .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
     .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uvs)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, sea)
     .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
     .with_inserted_indices(Indices::U32(indices))
 }
@@ -273,14 +280,16 @@ fn build_world(
     mut commands: Commands,
     mut images: ResMut<Assets<Image>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    mut seabed: ResMut<Assets<seabed::TerrainMaterial>>,
 ) {
-    let terrain_mat = materials.add(StandardMaterial {
+    let base = StandardMaterial {
         base_color_texture: Some(images.add(detail_texture())),
         perceptual_roughness: 1.0,
         reflectance: 0.0,
         ..default()
-    });
-    commands.insert_resource(TerrainMat(terrain_mat));
+    };
+    let chunks = seabed.add(seabed::TerrainMaterial { base: base.clone(), extension: seabed::Seabed { u: seabed::uniform(16.0, 0.0) } });
+    commands.insert_resource(TerrainMat(materials.add(base), chunks));
 }
 
 /// Пересобирает сетки чанков, где копали.

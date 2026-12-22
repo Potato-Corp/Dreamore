@@ -14,8 +14,7 @@ pub const BAND_BLEND: f32 = 0.7;
 pub const BAND_JITTER: f32 = 0.6;
 
 // ---------- подгрузка ----------
-pub const DECOR_DIST: f32 = 64.0;
-pub const KELP_DIST: f32 = 80.0;
+// Дальность декора и ламинарии — `lod` в assets/config/underwater_flora.ron.
 /// Сколько мс в кадр можно тратить на расстановку (хотя бы один чанк) и пересборок мешей за кадр.
 pub const GEN_BUDGET_MS: f32 = 1.5;
 pub const REBUILDS_PER_FRAME: usize = 1;
@@ -78,22 +77,24 @@ pub struct Rule {
 
 /// Порядок важен: кто раньше, тот занимает место.
 /// Номер правила входит в номер предмета сохранения: новые — только в конец.
+/// С Update 6.3 кораллы, ламинария и старые водоросли выключены (patches 0, места в списке те же):
+/// их ставят кластеры флоры (`placement::flora`, номера с `FLORA_ID`).
 pub const RULES: [Rule; 16] = [
     Rule { kind: K::Oyster, bands: [0.6, 1.0, 0.0], patches: 2, need: 0.58, members: (1, 3), spread: 1.6, radius: 0.35, height: 0.8, slope: 0.6 },
-    Rule { kind: K::Coral, bands: [0.0, 0.15, 1.0], patches: 24, need: 0.26, members: (2, 6), spread: 2.6, radius: 0.4, height: 1.2, slope: 1.0 },
-    Rule { kind: K::Kelp, bands: [0.0, 1.0, 0.3], patches: 13, need: 0.32, members: (3, 12), spread: 2.2, radius: 0.22, height: 2.4, slope: 0.9 },
+    Rule { kind: K::Coral, bands: [0.0, 0.15, 1.0], patches: 0, need: 0.26, members: (2, 6), spread: 2.6, radius: 0.4, height: 1.2, slope: 1.0 },
+    Rule { kind: K::Kelp, bands: [0.0, 1.0, 0.3], patches: 0, need: 0.32, members: (3, 12), spread: 2.2, radius: 0.22, height: 2.4, slope: 0.9 },
     Rule { kind: K::Starfish, bands: [1.0, 0.25, 0.0], patches: 3, need: 0.46, members: (2, 6), spread: 1.8, radius: 0.22, height: 0.4, slope: 0.6 },
     Rule { kind: K::Shell, bands: [1.0, 0.3, 0.0], patches: 4, need: 0.4, members: (2, 5), spread: 2.2, radius: 0.13, height: 0.35, slope: 0.7 },
     Rule { kind: K::Pebble, bands: [1.0, 0.5, 0.1], patches: 5, need: 0.38, members: (2, 10), spread: 2.4, radius: 0.12, height: 0.35, slope: 0.8 },
-    Rule { kind: K::Plate, bands: [0.1, 0.8, 1.0], patches: 11, need: 0.28, members: (2, 4), spread: 2.0, radius: 0.5, height: 1.4, slope: 1.2 },
-    Rule { kind: K::Sponge, bands: [0.3, 1.0, 0.8], patches: 13, need: 0.26, members: (1, 4), spread: 1.6, radius: 0.35, height: 1.3, slope: 1.0 },
-    Rule { kind: K::Fan, bands: [0.2, 1.0, 0.8], patches: 14, need: 0.26, members: (2, 5), spread: 1.8, radius: 0.3, height: 1.5, slope: 1.2 },
-    Rule { kind: K::Bulb, bands: [0.0, 0.35, 1.0], patches: 14, need: 0.24, members: (3, 7), spread: 1.7, radius: 0.22, height: 1.6, slope: 1.0 },
-    Rule { kind: K::Anemone, bands: [0.8, 1.0, 0.5], patches: 14, need: 0.25, members: (1, 5), spread: 1.2, radius: 0.2, height: 0.7, slope: 1.0 },
-    Rule { kind: K::Grass, bands: [1.0, 1.0, 0.4], patches: 20, need: 0.34, members: (8, 26), spread: 2.8, radius: 0.1, height: 0.8, slope: 1.0 },
+    Rule { kind: K::Plate, bands: [0.1, 0.8, 1.0], patches: 0, need: 0.28, members: (2, 4), spread: 2.0, radius: 0.5, height: 1.4, slope: 1.2 },
+    Rule { kind: K::Sponge, bands: [0.3, 1.0, 0.8], patches: 0, need: 0.26, members: (1, 4), spread: 1.6, radius: 0.35, height: 1.3, slope: 1.0 },
+    Rule { kind: K::Fan, bands: [0.2, 1.0, 0.8], patches: 0, need: 0.26, members: (2, 5), spread: 1.8, radius: 0.3, height: 1.5, slope: 1.2 },
+    Rule { kind: K::Bulb, bands: [0.0, 0.35, 1.0], patches: 0, need: 0.24, members: (3, 7), spread: 1.7, radius: 0.22, height: 1.6, slope: 1.0 },
+    Rule { kind: K::Anemone, bands: [0.8, 1.0, 0.5], patches: 0, need: 0.25, members: (1, 5), spread: 1.2, radius: 0.2, height: 0.7, slope: 1.0 },
+    Rule { kind: K::Grass, bands: [1.0, 1.0, 0.4], patches: 0, need: 0.34, members: (8, 26), spread: 2.8, radius: 0.1, height: 0.8, slope: 1.0 },
     Rule { kind: K::Jelly, bands: [0.0, 0.6, 1.0], patches: 7, need: 0.2, members: (1, 4), spread: 4.0, radius: 0.1, height: 2.6, slope: 1.0 },
-    Rule { kind: K::Weed, bands: [0.35, 1.0, 1.0], patches: 26, need: 0.2, members: (2, 5), spread: 2.8, radius: 0.5, height: 1.4, slope: 1.1 },
-    Rule { kind: K::Tower, bands: [0.0, 1.0, 1.0], patches: 14, need: 0.24, members: (2, 6), spread: 3.0, radius: 0.45, height: 3.0, slope: 1.1 },
+    Rule { kind: K::Weed, bands: [0.35, 1.0, 1.0], patches: 0, need: 0.2, members: (2, 5), spread: 2.8, radius: 0.5, height: 1.4, slope: 1.1 },
+    Rule { kind: K::Tower, bands: [0.0, 1.0, 1.0], patches: 0, need: 0.24, members: (2, 6), spread: 3.0, radius: 0.45, height: 3.0, slope: 1.1 },
     Rule { kind: K::Lily, bands: [1.0, 0.5, 0.0], patches: 1, need: 0.5, members: (2, 5), spread: 2.2, radius: 0.5, height: 0.7, slope: 1.0 },
 ];
 

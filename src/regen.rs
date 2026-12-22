@@ -6,7 +6,7 @@ use crate::drops::Dropped;
 use crate::fishing::{Basket, Fishing, LiveFish};
 use crate::inventory::Inventory;
 use crate::mining::Cross;
-use crate::nature::{CoralChunk, GrassChunk, Obstacles, Solid, spawn_nature};
+use crate::nature::{GrassChunk, Obstacles, Solid, spawn_nature};
 use crate::world::edge::{EdgePiece, build_edge};
 use crate::world::{CHUNK, WORLD_RADIUS, terrain};
 use bevy::ecs::system::RunSystemOnce;
@@ -43,7 +43,6 @@ pub fn regenerate(world: &mut World, seed: u32) {
     *world.resource_mut::<crate::nature::NatureEdits>() = crate::nature::NatureEdits::default();
     despawn_all::<With<Solid>>(world);
     despawn_all::<With<GrassChunk>>(world);
-    despawn_all::<With<CoralChunk>>(world);
     despawn_all::<With<EdgePiece>>(world);
     despawn_all::<With<Dropped>>(world);
     despawn_all::<With<Basket>>(world);

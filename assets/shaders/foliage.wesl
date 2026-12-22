@@ -11,6 +11,46 @@ import bevy_pbr::render::pbr_fragment::pbr_input_from_standard_material;
 import bevy_pbr::render::pbr_functions::{alpha_discard, apply_pbr_lighting, main_pass_post_lighting_processing};
 import bevy_pbr::render::pbr_types::STANDARD_MATERIAL_FLAGS_UNLIT_BIT;
 
+// Уровень моря (water.rs WATER_Y) и морская трава (underwater_flora.ron: seagrass.sway_speed,
+// look.caustics). Размах морской травы приходит в uv_b.x из меша (nature/models.rs grass_sway).
+const WATER_Y: f32 = 14.6;
+// Над сколькими метрами под гладью ветер сменяется течением (models.rs SEA_SWAY_BLEND).
+const SEA_BLEND: f32 = 0.3;
+const SEA_SPEED: f32 = 0.5;
+// Направление течения — то же, что у ламинарии (underwater/decor_mesh.rs, s.b.yz).
+const CURRENT: vec2<f32> = vec2<f32>(0.8, 0.6);
+// Каустики: размер ячейки, скорость, сила, глубина затухания; сетка пикселей мира (pixel.ron).
+const CAUSTIC: vec4<f32> = vec4<f32>(1.3, 0.9, 0.45, 9.0);
+const TEXELS: f32 = 16.0;
+
+fn hash22(p: vec2<f32>) -> f32 {
+    var q = fract(vec3<f32>(p.xyx) * vec3<f32>(0.1031, 0.1030, 0.0973));
+    q = q + dot(q, q.yzx + 33.33);
+    return fract((q.x + q.y) * q.z);
+}
+
+// Каустики как в underwater.wesl (ячейки Вороного, светлые края).
+fn caustics(p: vec2<f32>, t: f32) -> f32 {
+    let q = p / CAUSTIC.x;
+    let cell = floor(q);
+    var f1 = 8.0;
+    var f2 = 8.0;
+    for (var y = -1; y <= 1; y++) {
+        for (var x = -1; x <= 1; x++) {
+            let c = cell + vec2<f32>(f32(x), f32(y));
+            let pt = c + 0.5 + 0.4 * sin(t * CAUSTIC.y + 6.28 * hash22(c));
+            let d = length(q - pt);
+            if (d < f1) {
+                f2 = f1;
+                f1 = d;
+            } else if (d < f2) {
+                f2 = d;
+            }
+        }
+    }
+    return 1.0 - smoothstep(0.0, 0.12, f2 - f1);
+}
+
 // Обычный свет StandardMaterial. В альфу пишется метка для пиксельного фильтра экрана
 // (pixel.wesl): 1 — обводить как всё, 0.9 — не обводить. Вдали листва и трава мельче
 // пикселя, контуры превращали их в кашу, поэтому фильтр с расстоянием гаснет.
@@ -26,6 +66,17 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     var color = pbr_input.material.base_color;
     if ((pbr_input.material.flags & STANDARD_MATERIAL_FLAGS_UNLIT_BIT) == 0u) {
         color = apply_pbr_lighting(pbr_input);
+        // Морская трава: пиксельные каустики (ступенькой на сетке мира), к глубине слабее.
+        // Множитель к освещённому цвету: ночью свет слабый, и блики гаснут вместе с ним.
+        // Только из-под воды: сверху блики по дну рисует сама вода (water.wesl).
+        let under = WATER_Y - in.world_position.y;
+        if (under > 0.0 && view.world_position.y < WATER_Y) {
+            let q = floor(in.world_position.xz * TEXELS) / TEXELS;
+            let fade = 1.0 - smoothstep(0.0, CAUSTIC.w, under);
+            if (caustics(q, globals.time) * fade > 0.5) {
+                color = vec4<f32>(color.rgb * (1.0 + CAUSTIC.z * 1.4), color.a);
+            }
+        }
     }
     color = main_pass_post_lighting_processing(pbr_input, color);
     let dist = length(view.world_position - in.world_position.xyz);
@@ -64,14 +115,25 @@ fn vertex(vertex_in: Vertex) -> VertexOutput {
         let phase = base.x * 0.21 + base.y * 0.17;
         let gust = 0.65 + 0.35 * sin(t * 0.31 + base.x * 0.013 + base.y * 0.011);
         let swing = 0.55 + sin(t * wind.w + phase) * 0.6 + sin(t * wind.w * 2.3 + phase * 1.7) * 0.2;
-        if (press > 0.0 && wp.y < 14.6) {
-            // Под водой: широкая медленная волна вместо ветра.
-            let k = wp.x * 0.4 + wp.z * 0.3 + wp.y * 0.8;
-            wp.x += (sin(t * 1.0 + k) * 1.5 + sin(t * 2.2 + k * 1.8) * 0.5) * sway;
-            wp.z += (cos(t * 0.8 + k * 1.2) * 1.3 + sin(t * 1.8 + k) * 0.4) * sway;
+        let air = wind.xy * swing * wind.z * gust * sway;
+        // Морская трава: вместо ветра — течение. Медленная волна идёт по дну (соседние пучки
+        // качаются почти вместе), поверх — мягкая вторая волна и постоянный снос по течению.
+        // У самой глади (SEA_BLEND) ветер плавно сменяется течением.
+        let under = select(0.0, clamp((WATER_Y - wp.y) / SEA_BLEND, 0.0, 1.0), press > 0.0);
+        if (under > 0.0) {
+            let k = dot(wp.xz, vec2<f32>(0.23, 0.17)) + dot(wp.xz, CURRENT) * 0.35;
+            let s1 = sin(t * SEA_SPEED * 2.0 - k);
+            let s2 = sin(t * SEA_SPEED * 3.3 - k * 1.9 + 1.3);
+            let across = vec2<f32>(-CURRENT.y, CURRENT.x);
+            let sea = (CURRENT * (0.55 + 0.8 * s1 + 0.25 * s2) + across * (0.45 * cos(t * SEA_SPEED * 1.6 - k * 1.3))) * sway;
+            let d = mix(air, sea, under);
+            wp.x += d.x;
+            wp.z += d.y;
+            // Травинка не тянется: наклонённый кончик опускается.
+            wp.y -= dot(d, d) * 1.2 * under;
         } else {
-            wp.x += wind.x * swing * wind.z * gust * sway;
-            wp.z += wind.y * swing * wind.z * gust * sway;
+            wp.x += air.x;
+            wp.z += air.y;
         }
 
         // Приминание: травинки отклоняются от следов игрока и прижимаются к земле.

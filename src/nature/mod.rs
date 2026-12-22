@@ -1075,10 +1075,7 @@ pub fn spawn_nature(
         maple_bark_mat,
         trunk_mat: trunk_mat.clone(),
     });
-    commands.insert_resource(NatureMats {
-        trunk: trunk_mat.clone(),
-        grass: grass_mat.clone(),
-    });
+    commands.insert_resource(NatureMats { grass: grass_mat.clone() });
 }
 
 /// Модель клёна одного варианта.
@@ -1307,21 +1304,9 @@ pub(crate) fn spawn_grass(
     meshes: &mut Assets<Mesh>,
     chunk: IVec2,
     g: GrassMeshes,
-    trunk_mat: &Handle<FoliageMaterial>,
     grass_mat: &Handle<FoliageMaterial>,
 ) {
     let center = chunk_center(chunk);
-    if !g.corals.is_empty() {
-        commands.spawn((
-            CoralChunk(chunk),
-            crate::world::ChunkOf(chunk),
-            Mesh3d(meshes.add(models::with_final_aabb(g.corals.build()))),
-            MeshMaterial3d(trunk_mat.clone()),
-            Transform::from_translation(center),
-            VisibilityRange::abrupt(0.0, GRASS_DISTANCE),
-            bevy::light::NotShadowCaster,
-        ));
-    }
     if g.grass.is_empty() {
         return;
     }
@@ -1350,7 +1335,6 @@ fn chunk_center(chunk: IVec2) -> Vec3 {
 /// Материалы растительности для пересборки травы.
 #[derive(Resource)]
 pub(crate) struct NatureMats {
-    pub(crate) trunk: Handle<FoliageMaterial>,
     pub(crate) grass: Handle<FoliageMaterial>,
 }
 
@@ -1361,12 +1345,8 @@ pub struct GrassChunk {
     tufts: usize,
 }
 
-#[derive(Component)]
-pub struct CoralChunk(IVec2);
-
 pub(crate) struct GrassMeshes {
     grass: models::Builder,
-    corals: models::Builder,
     tufts: usize,
 }
 
@@ -1409,6 +1389,62 @@ pub fn grass_chunk_of(p: Vec3) -> IVec2 {
     (p.xz() / CHUNK as f32).floor().as_ivec2()
 }
 
+/// Сколько пучков морской травы в клетке сетки травы (0, 1 или 2) на глубине `depth` (м воды).
+/// Пятна ковра по шуму с песчаными полянами между ними; глубже `seagrass_depth.1` трава редеет
+/// и сходит на нет, глубокий песок остаётся открытым.
+fn seagrass_tufts(x: f32, z: f32, depth: f32, roll: f32) -> usize {
+    let f = crate::underwater::config::cfg();
+    let (shallow, deep) = f.seagrass_depth;
+    let blend = f.depth_blend.max(0.05);
+    let smooth = |a: f32, b: f32, v: f32| {
+        let t = ((v - a) / (b - a)).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    };
+    // Вход у берега — за `depth_blend`, уход в глубину — шире (пятна редеют постепенно).
+    let zone = smooth(shallow, shallow + blend, depth) * (1.0 - smooth(deep, deep + 1.5 + blend * 2.0, depth));
+    if zone <= 0.0 {
+        return 0;
+    }
+    // Крупные пятна ковра и мелкая рябь по краю: края не круглые.
+    let patch = terrain::fbm(x * 0.055, z * 0.055, 2, 77) + 0.12 * (terrain::fbm(x * 0.4, z * 0.4, 1, 79) - 0.5);
+    // Глубже пятна меньше: порог выше.
+    let need = 0.5 + 0.2 * (1.0 - zone);
+    let cover = smooth(need, need + 0.08, patch) * zone;
+    let want = cover * f.seagrass.density.max(0.0);
+    want.floor() as usize + usize::from(roll < want.fract())
+}
+
+/// Вид пучка морской травы: размеры и цвета корня/кончика (sRGB).
+struct SeaTuft {
+    width: f32,
+    height: f32,
+    root: [f32; 3],
+    tip: [f32; 3],
+}
+
+/// Пучок морской травы на глубине `depth`. У самого берега (`seagrass.shore_blend`) плавно
+/// переходит в обычную траву: выше, светлее, цвет травы суши. Кончик всегда под водой.
+fn seagrass_look(x: f32, z: f32, depth: f32, rng: &mut models::Rng) -> Option<SeaTuft> {
+    let f = crate::underwater::config::cfg();
+    let sg = &f.seagrass;
+    let (a, b) = sg.shore_blend;
+    let sea = ((depth - a) / (b - a).max(0.01)).clamp(0.0, 1.0);
+    let sea = sea * sea * (3.0 - 2.0 * sea);
+    let land = terrain::grass_color(x.round() as i32, z.round() as i32);
+    let mix = |l: [f32; 3], w: [f32; 3]| [l[0] + (w[0] - l[0]) * sea, l[1] + (w[1] - l[1]) * sea, l[2] + (w[2] - l[2]) * sea];
+    // Пятнами чуть темнее/светлее: ковёр не однотонный.
+    let k = 0.86 + 0.28 * terrain::fbm(x * 0.3, z * 0.3, 1, 78);
+    let shade = |c: [f32; 3]| c.map(|v| (v * k).min(1.0));
+    let land_h = rng.range(0.33, 0.85);
+    let sea_h = rng.range(sg.height.0, sg.height.1);
+    let height = (land_h + (sea_h - land_h) * sea).min(depth - 0.06);
+    if height < 0.08 {
+        return None;
+    }
+    let width = height * rng.range(0.9, 1.3) + (1.0 - sea) * 0.2;
+    Some(SeaTuft { width, height, root: shade(mix([land[0] * 0.8, land[1] * 0.8, land[2] * 0.8], sg.base)), tip: shade(mix(land, sg.tip)) })
+}
+
 /// Трава и водоросли чанка. Пучки в скошенных кругах и на выкопанной земле пропускаются,
 /// у каждого пучка свои случайные числа: вырез не меняет соседей.
 pub(crate) fn grass_chunk(chunk: IVec2, cuts: &[Vec3]) -> GrassMeshes {
@@ -1416,7 +1452,6 @@ pub(crate) fn grass_chunk(chunk: IVec2, cuts: &[Vec3]) -> GrassMeshes {
     let sea = SEA_LEVEL as f32 + 0.6;
     let center = chunk_center(chunk);
     let mut b = models::Builder::default();
-    let mut corals = models::Builder::default();
     let mut tufts = 0;
     let test = crate::testworld::active();
     // Есть ли в этом чанке вообще постройки: в диком чанке каждый пучок их не ищет.
@@ -1463,7 +1498,7 @@ pub(crate) fn grass_chunk(chunk: IVec2, cuts: &[Vec3]) -> GrassMeshes {
             if built && (built_over(Vec3::new(x, y, z), 0.4, 0.75) || crate::building::grid::door_at(Vec3::new(x, y + 0.15, z))) {
                 continue;
             }
-            // Водоросли: редкими пятнами на дне от полуметра до четырёх метров глубины.
+            // Морская трава (подводный вариант этой же травы): густой ковёр пятнами на мелководье.
             if ground == Ground::Underwater {
                 // Низина ниже моря, но без воды (не соединена с морем): сухой песок, ничего не растёт.
                 if !crate::water::is_sea(x, z) {
@@ -1474,24 +1509,16 @@ pub(crate) fn grass_chunk(chunk: IVec2, cuts: &[Vec3]) -> GrassMeshes {
                     continue;
                 }
                 let depth = sea - y;
-                let patch = terrain::fbm(x * 0.08, z * 0.08, 2, 77);
-                // Самый высокий пучок — 0,86 высоты на единицу `tall`: кончики всегда на 0,25 м под водой.
-                let tall = ((depth - 0.25) / 0.86).min(1.8);
-                // Глубже 4 м пятна чаще и крупнее, чтобы дно не было пустыми дюнами.
-                let deep = depth > 4.0;
-                let need = if deep { 0.52 } else { 0.62 };
-                if (0.5..30.0).contains(&depth) && tall > 0.35 && patch > need && roll < 0.45 {
-                    let shade = 0.8 + 0.4 * terrain::fbm(x * 0.3, z * 0.3, 1, 78);
-                    let color = [0.16 * shade, 0.46 * shade, 0.28 * shade];
-                    models::grass_tuft(&mut b, Vec3::new(x, y, z) - center, &mut rng, color, tall);
-                    tufts += 1;
-                } else if (0.4..30.0).contains(&depth)
-                    && patch > if deep { 0.44 } else { 0.56 }
-                    && roll < 0.55
-                    && rng.next() < 0.4
-                {
-                    // Кораллы между водорослями и по краям их пятен.
-                    models::coral(&mut corals, Vec3::new(x, y + 0.02, z) - center, &mut rng);
+                let n = seagrass_tufts(x, z, depth, roll);
+                for k in 0..n {
+                    // Второй пучок той же клетки — со сдвигом (гуще травы на суше в `density` раз).
+                    let off = if k == 0 { Vec2::ZERO } else { Vec2::new(rng.range(-0.22, 0.22), rng.range(-0.22, 0.22)) };
+                    let (sx, sz) = (x + off.x, z + off.y);
+                    let sy = if k == 0 { y } else { terrain::surface_y(sx, sz) - 0.03 };
+                    if let Some(t) = seagrass_look(sx, sz, sea - sy, &mut rng) {
+                        models::sea_tuft(&mut b, Vec3::new(sx, sy, sz) - center, &mut rng, t.width, t.height, t.root, t.tip);
+                        tufts += 1;
+                    }
                 }
                 continue;
             }
@@ -1518,14 +1545,13 @@ pub(crate) fn grass_chunk(chunk: IVec2, cuts: &[Vec3]) -> GrassMeshes {
             if terrain::amber_weight(x, z) > 0.15 + 0.7 * cell_rng(cx * 64 + gx, cz * 64 + gz, 57).next() {
                 models::amber_tuft(&mut b, at, &mut rng, color);
             } else {
-                models::grass_tuft(&mut b, at, &mut rng, color, 1.0);
+                models::grass_tuft(&mut b, at, &mut rng, color);
             }
             tufts += 1;
         }
     }
     GrassMeshes {
         grass: b,
-        corals,
         tufts,
     }
 }
@@ -1540,7 +1566,6 @@ fn rebuild_grass(
     mut cuts: ResMut<GrassCuts>,
     mut gain: MessageWriter<crate::inventory::Gain>,
     mut grass: Query<(Entity, &mut GrassChunk, &Mesh3d)>,
-    corals: Query<(Entity, &CoralChunk)>,
     mats: Res<NatureMats>,
     mut meshes: ResMut<Assets<Mesh>>,
     stream: Res<crate::world::stream::Stream>,
@@ -1605,21 +1630,16 @@ fn rebuild_grass(
             }
         }
     }
-    // После копания меняется высота: заново и трава, и кораллы.
+    // После копания меняется высота: трава заново.
     for ch in regrow {
         for (e, gc, _) in &grass {
             if gc.chunk == ch {
                 commands.entity(e).despawn();
             }
         }
-        for (e, cc) in &corals {
-            if cc.0 == ch {
-                commands.entity(e).despawn();
-            }
-        }
         let list = cuts.0.get(&ch).map(Vec::as_slice).unwrap_or(&[]);
         let g = grass_chunk(ch, list);
-        spawn_grass(&mut commands, &mut meshes, ch, g, &mats.trunk, &mats.grass);
+        spawn_grass(&mut commands, &mut meshes, ch, g, &mats.grass);
     }
     if cut_total > 0 {
         // Одна трава за три пучка, но хотя бы одна.
@@ -1761,6 +1781,28 @@ mod tests {
         assert!(o.push_out_at(p, 0.3, 10.0).distance(at) > 0.79);
         assert_eq!(o.push_out_at(p, 0.3, 25.0), p);
         assert!(o.furniture_top(p, 0.3, 20.0).is_none());
+    }
+
+    /// Морская трава: у самой кромки и в глубине её нет, на мелководье — ковёр пятнами; кончик под водой.
+    #[test]
+    fn seagrass_thins_with_depth_and_stays_under_water() {
+        let _g = terrain::lock_seed(0);
+        let f = crate::underwater::config::cfg();
+        let count = |d: f32| (0..600).map(|k| seagrass_tufts(k as f32 * 1.7, k as f32 * 0.9, d, (k as f32 * 0.37).fract())).sum::<usize>();
+        assert_eq!(count(f.seagrass_depth.0 - 0.05), 0);
+        assert_eq!(count(f.seagrass_depth.1 + 1.6 + f.depth_blend * 2.0), 0);
+        let shallow = count(f.seagrass_depth.0 + f.depth_blend + 0.3);
+        assert!(shallow > 100 && shallow < 600 * 3, "ковёр с полянами: {shallow}");
+        assert!(count(f.seagrass_depth.1 + 1.0) < shallow);
+        let mut r = Rng::new(5);
+        for d in [0.3, 0.5, 1.0, 3.0] {
+            for k in 0..20 {
+                if let Some(t) = seagrass_look(k as f32, 2.0, d, &mut r) {
+                    assert!(t.height > 0.0 && t.height <= d - 0.05, "{d}: {}", t.height);
+                    assert!(t.root.iter().chain(&t.tip).all(|c| c.is_finite()));
+                }
+            }
+        }
     }
 
     /// Под блоком, который висит чуть над землёй, и вплотную к нему трава не растёт; снесли — вернулась.

@@ -3,7 +3,7 @@
 //! ДАННЫЕ. Мир: сетка высот `terrain`, вода — плоскость `WATER_Y` в клетках `water::is_sea`, чанк 32 м,
 //! карта конечная и рельеф всегда загружен. Декор — чистая функция (зерно, чанк, природный рельеф):
 //! `placement::chunk_instances` даёт список `Inst` с постоянными номерами. `stream` держит чанки рядом
-//! с камерой (до `KELP_DIST`): при переходе камеры в другой чанк строит очередь и разбирает её
+//! с камерой (до `lod.kelp_dist` в underwater_flora.ron): при переходе камеры в другой чанк строит очередь и разбирает её
 //! с бюджетом мс на кадр; стоит камера — не делает ничего.
 //!
 //! МЕШИ. Меш рельефа общий с копанием и с другим материалом, поэтому декор отдельно: на чанк два меша
@@ -23,14 +23,18 @@
 //! СОХРАНЕНИЕ. Строки `uw …` в файле мира: только `Changes`. Нет строк — ничего не менялось.
 //! Поиск под прицелом: сетка 4 м внутри чанка, проверяются клетки рядом с игроком.
 
+pub mod config;
 mod coral;
 pub mod data;
 mod decor_mesh;
 mod fauna;
 pub mod flora;
+mod garden;
 pub mod interact;
 mod kelp;
 pub mod placement;
+mod rock;
+pub mod shape;
 pub mod vents;
 pub mod wrecks;
 
@@ -59,6 +63,30 @@ pub struct UwPiece;
 /// Перемешанный генератор случайных чисел.
 pub fn dice(seed: u64) -> crate::nature::models::Rng {
     placement::rng(&[seed])
+}
+
+/// Кластеры зарослей по чанкам (Update 6.3): для будущих рыб и поиска пути. Заполняет `stream`.
+#[derive(Resource, Default, Debug)]
+pub struct FloraMap {
+    pub clusters: HashMap<IVec2, Vec<placement::Cluster>>,
+}
+
+impl FloraMap {
+    /// Кластеры, задевающие круг (центр, радиус).
+    pub fn near(&self, p: Vec2, r: f32) -> impl Iterator<Item = &placement::Cluster> {
+        let lo = ((p - r - 8.0) / CHUNK as f32).floor().as_ivec2();
+        let hi = ((p + r + 8.0) / CHUNK as f32).floor().as_ivec2();
+        (lo.y..=hi.y)
+            .flat_map(move |z| (lo.x..=hi.x).map(move |x| IVec2::new(x, z)))
+            .filter_map(|c| self.clusters.get(&c))
+            .flatten()
+            .filter(move |k| k.center.distance(p) < k.radius + r)
+    }
+
+    /// Открытая вода над песком (не внутри кластера): тут рыбам можно плыть низко.
+    pub fn is_open(&self, p: Vec3) -> bool {
+        self.near(p.xz(), 0.0).all(|k| p.y > k.top)
+    }
 }
 
 /// Счётчики для отладки.
@@ -157,6 +185,8 @@ const SIDE: i32 = CHUNK / CELL;
 
 struct ChunkDecor {
     list: Vec<Inst>,
+    /// Далеко от камеры: кораллов и ламинарии меньше (`lod.thin_*` в underwater_flora.ron).
+    thin: bool,
     cells: Vec<Vec<u16>>,
     vent: Option<Vec3>,
     decor: Option<Entity>,
@@ -281,7 +311,7 @@ fn center(c: IVec2) -> Vec2 {
     (c.as_vec2() + 0.5) * CHUNK as f32
 }
 
-fn generate(chunk: IVec2, obstacles: &Obstacles, builds: &[Vec3], avoid: &[(Vec2, f32)]) -> Vec<Inst> {
+fn generate(chunk: IVec2, obstacles: &Obstacles, builds: &[Vec3], avoid: &[(Vec2, f32)]) -> (Vec<Inst>, Vec<placement::Cluster>) {
     let heights = Heights::of(chunk);
     // Камень сверху или рядом, постройка ближе двух метров — занято.
     let free = |p: Vec3, r: f32| {
@@ -291,12 +321,20 @@ fn generate(chunk: IVec2, obstacles: &Obstacles, builds: &[Vec3], avoid: &[(Vec2
             && builds.iter().all(|b| b.distance(p) > BUILD_CLEAR + r)
     };
     let s = Seabed { seed: terrain::world_seed(), height: &|x, z| heights.at(x, z), water: &wet, free: &free, avoid };
-    let mut list = placement::chunk_instances(&s, chunk);
+    let (mut list, clusters) = placement::chunk_content(&s, chunk);
     if let Some(v) = ruin_vent(chunk) {
         list.retain(|i| i.kind != Kind::Vent && i.pos.distance(v.pos) > 1.4);
         list.push(v);
     }
-    list
+    (list, clusters)
+}
+
+/// Остаётся ли предмет в дальнем (разреженном) чанке: камни и мелочь — всегда, флора — по номеру.
+fn kept_far(i: &Inst, keep: f32) -> bool {
+    if i.id < placement::FLORA_ID || i.kind == Kind::Rock {
+        return true;
+    }
+    (placement::hash(&[i.id as u64, 31]) >> 40) as f32 / (1u64 << 24) as f32 <= keep
 }
 
 /// Руины и лодка: внутри дно занято ими, заросли начинаются у края.
@@ -367,31 +405,42 @@ fn stream(
     mut meshes: ResMut<Assets<Mesh>>,
     mut vis: Query<&mut Visibility, With<UwPiece>>,
     mut stats: ResMut<Stats>,
+    mut flora: ResMut<FloraMap>,
 ) {
     let Ok(cam) = cam.single() else { return };
+    let lod = config::cfg().lod;
     let eye = cam.translation().xz();
     let here = chunk_of(cam.translation());
     if chunks.last != Some(here) {
         chunks.last = Some(here);
-        let far = |c: IVec2| center(c).distance(eye) > KELP_DIST + CHUNK as f32;
+        let far = |c: IVec2| center(c).distance(eye) > lod.kelp_dist + CHUNK as f32;
         chunks.map.retain(|c, d| {
             if far(*c) {
                 drop_chunk(&mut commands, d);
+                flora.clusters.remove(c);
             }
             !far(*c)
         });
-        let r = (KELP_DIST / CHUNK as f32).ceil() as i32;
+        // Перешёл порог разрежения — пересобрать.
+        let flip: Vec<IVec2> = chunks.map.iter().filter(|(c, d)| d.thin != (center(**c).distance(eye) > lod.thin_from)).map(|(c, _)| *c).collect();
+        for c in flip {
+            if let Some(d) = chunks.map.get_mut(&c) {
+                d.thin = !d.thin;
+            }
+            chunks.mark(c);
+        }
+        let r = (lod.kelp_dist / CHUNK as f32).ceil() as i32;
         let mut want: Vec<IVec2> = (-r..=r)
             .flat_map(|z| (-r..=r).map(move |x| here + IVec2::new(x, z)))
-            .filter(|c| c.min_element() >= -WORLD_RADIUS && c.max_element() < WORLD_RADIUS && center(*c).distance(eye) <= KELP_DIST && !chunks.map.contains_key(c))
+            .filter(|c| c.min_element() >= -WORLD_RADIUS && c.max_element() < WORLD_RADIUS && center(*c).distance(eye) <= lod.kelp_dist && !chunks.map.contains_key(c))
             .collect();
         // Ближние — в конце: очередь разбирается с хвоста.
         want.sort_by(|a, b| center(*b).distance_squared(eye).total_cmp(&center(*a).distance_squared(eye)));
         chunks.queue = want;
-        // Мелочь дальше DECOR_DIST не рисуем, ламинарию — дальше.
+        // Мелочь и кораллы дальше decor_dist не рисуем, ламинарию — дальше.
         for (c, d) in &chunks.map {
             if let Some(mut v) = d.decor.and_then(|e| vis.get_mut(e).ok()) {
-                v.set_if_neq(if center(*c).distance(eye) <= DECOR_DIST { Visibility::Inherited } else { Visibility::Hidden });
+                v.set_if_neq(if center(*c).distance(eye) <= lod.decor_dist { Visibility::Inherited } else { Visibility::Hidden });
             }
         }
     }
@@ -405,7 +454,8 @@ fn stream(
     loop {
         let next = chunks.stale.pop().or_else(|| chunks.queue.pop());
         let Some(c) = next else { break };
-        let list = generate(c, &obstacles, &spots, &avoid);
+        let (list, clusters) = generate(c, &obstacles, &spots, &avoid);
+        flora.clusters.insert(c, clusters);
         let mut cells = vec![Vec::new(); (SIDE * SIDE) as usize];
         for (k, i) in list.iter().enumerate() {
             let l = ((i.pos.xz() - (c * CHUNK).as_vec2()) / CELL as f32).floor().as_ivec2().clamp(IVec2::ZERO, IVec2::splat(SIDE - 1));
@@ -414,7 +464,8 @@ fn stream(
         let vent = list.iter().find(|i| i.kind == Kind::Vent).map(|i| i.pos);
         let old = chunks.map.remove(&c);
         let (decor, kelp) = old.map_or((None, None), |o| (o.decor, o.kelp));
-        chunks.map.insert(c, ChunkDecor { list, cells, vent, decor, kelp });
+        let thin = center(c).distance(eye) > lod.thin_from;
+        chunks.map.insert(c, ChunkDecor { list, thin, cells, vent, decor, kelp });
         chunks.mark(c);
         if start.elapsed().as_secs_f32() * 1000.0 > GEN_BUDGET_MS {
             break;
@@ -430,7 +481,8 @@ fn stream(
         drop_chunk(&mut commands, d);
         let origin = center(c).extend(0.0).xzy();
         let gone = changes.removed.get(&c);
-        let (decor, kelp) = decor_mesh::chunk_meshes(&d.list, origin, |i| gone.is_none_or(|g| !g.contains_key(&i.id)));
+        let keep = if d.thin { lod.thin_keep } else { 1.0 };
+        let (decor, kelp) = decor_mesh::chunk_meshes(&d.list, origin, |i| gone.is_none_or(|g| !g.contains_key(&i.id)) && kept_far(i, keep));
         let mut spawn = |g: decor_mesh::Geo, mode: usize, pad: f32, show: bool| {
             (!g.is_empty()).then(|| {
                 let (mesh, aabb) = g.build(pad);
@@ -448,13 +500,25 @@ fn stream(
                     .id()
             })
         };
-        d.decor = spawn(decor, 0, 0.1, center(c).distance(eye) <= DECOR_DIST);
-        d.kelp = spawn(kelp, 1, 1.0, true);
+        d.decor = spawn(decor, 0, 0.6, center(c).distance(eye) <= lod.decor_dist);
+        d.kelp = spawn(kelp, 1, 1.8, true);
         built += 1;
     }
     stats.rebuilds += built as u32;
     stats.peak = stats.peak.max(built as u32);
     stats.instances = chunks.map.values().map(|d| d.list.len()).sum();
+}
+
+/// Настройки флоры перечитаны: всё вокруг пересчитать и пересобрать.
+fn restream(flora: Res<config::Flora>, mut chunks: ResMut<Chunks>, mut map: ResMut<FloraMap>) {
+    if !flora.is_changed() || flora.is_added() {
+        return;
+    }
+    let all: Vec<IVec2> = chunks.map.keys().copied().collect();
+    for c in all {
+        chunks.mark_stale(c);
+    }
+    map.clusters.clear();
 }
 
 /// Копание и постройки меняют, где что может стоять.
@@ -539,19 +603,22 @@ impl Plugin for UnderwaterContentPlugin {
             .init_resource::<Chunks>()
             .init_resource::<Sites>()
             .init_resource::<Stats>()
+            .init_resource::<FloraMap>()
+            .init_resource::<config::Flora>()
             .init_resource::<fauna::Shoals>()
             .init_resource::<interact::Aimed>()
             .init_resource::<interact::Dice>()
             .init_resource::<vents::InPlume>()
             .init_resource::<wrecks::NoteUi>()
             .add_message::<vents::PlumeEntered>()
-            .add_systems(Startup, (decor_mesh::setup, vents::setup, interact::setup, fauna::setup, flora::setup))
+            .add_systems(Startup, (config::setup.before(decor_mesh::setup), decor_mesh::setup, vents::setup, interact::setup, fauna::setup, flora::setup))
             .add_systems(PostStartup, wrecks::setup)
             .add_systems(PreUpdate, wrecks::gate.after(InputSystems))
             .add_systems(
                 Update,
                 (
-                    (find_sites, watch, regrow.run_if(crate::menu::playing), stream, decor_mesh::sync).chain(),
+                    (config::reload, find_sites, watch, regrow.run_if(crate::menu::playing), restream, stream, decor_mesh::sync).chain(),
+                    garden::command.after(stream),
                     (vents::stream, wrecks::stream, interact::stream_oysters, interact::animate_oysters, fauna::update.run_if(crate::sky::ticking), flora::lilies).after(stream),
                     vents::breathe.before(crate::survival::SurvivalSystems),
                     (interact::aim, interact::aim_oysters, wrecks::aim).in_set(Aiming),
@@ -633,6 +700,7 @@ mod debug {
             }
         };
         match what.as_str() {
+            w if w.starts_with("garden") => {}
             "shallow" => go(find(from, 0), 0.2),
             "mid" => go(find(from, 1), 0.8),
             "deep" => go(find(from, 2), 1.0),

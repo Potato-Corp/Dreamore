@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use std::io::{self, Read};
 
 /// Версия протокола. Разные версии друг к другу не подключаются.
-pub const VERSION: u32 = 24;
+pub const VERSION: u32 = 25;
 /// Порт по умолчанию (TCP).
 pub const DEFAULT_PORT: u16 = 47_310;
 /// Больше кадр не бывает: снимок мира с раскопками — единицы мегабайт.

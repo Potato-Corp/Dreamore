@@ -104,3 +104,62 @@ fn branch(g: &mut Geo, r: &mut Rng, at: Vec3, dir: Vec3, len: f32, w: f32, left:
         }
     }
 }
+
+// ---------- Update 6.3: шесть видов кораллов (гладкие формы + палитра, shape.rs) ----------
+
+/// Коралл вида `i.kind` (CoralBranch … CoralSoft): форма из `i.variant` (≥ 3 на вид), палитра вида,
+/// разброс яркости, наклона и свечения — тоже из варианта; `i.size` — масштаб. Строится в своих
+/// осях (Y вверх, низ на песке), потом ставится по нормали дна (`place`).
+pub fn species(g: &mut Geo, i: &Inst, at: Vec3) {
+    use super::placement::Kind;
+    let from = g.len();
+    let key = i.kind.palette_key();
+    let (shapes, glowing) = match i.kind {
+        Kind::CoralBranch => (branch::SHAPES, true),
+        Kind::CoralBrain => (brain::SHAPES, false),
+        Kind::CoralPlate => (plate::SHAPES, false),
+        Kind::CoralFan => (fan::SHAPES, false),
+        Kind::CoralTube => (tube::SHAPES, true),
+        _ => (soft::SHAPES, true),
+    };
+    let mut c = kit::Ctx::new(i, key, shapes, glowing);
+    // Размер вида при size = 1 (по колено — по пояс, как в референсах).
+    c.s *= match i.kind {
+        Kind::CoralBranch => 1.6,
+        Kind::CoralBrain => 1.4,
+        Kind::CoralPlate => 1.3,
+        Kind::CoralFan => 1.15,
+        Kind::CoralTube => 1.5,
+        _ => 1.5,
+    };
+    let h = match i.kind {
+        Kind::CoralBranch => branch::build(g, &mut c),
+        Kind::CoralBrain => brain::build(g, &mut c),
+        Kind::CoralPlate => plate::build(g, &mut c),
+        Kind::CoralFan => fan::build(g, &mut c),
+        Kind::CoralTube => tube::build(g, &mut c),
+        _ => soft::build(g, &mut c),
+    };
+    // Изгиб: верх чуть уведён в сторону (у мозговика — нет, он сплошной).
+    if !matches!(i.kind, Kind::CoralBrain) {
+        let a = c.range(0.0, std::f32::consts::TAU);
+        let k = c.range(0.0, 0.12) * h;
+        kit::bend(g, from, Vec3::new(a.cos(), 0.0, a.sin()) * k, h);
+    }
+    if matches!(i.kind, Kind::CoralSoft) {
+        let phase = c.range(0.0, 1.0);
+        kit::sway(g, from, h, phase);
+    }
+    g.transform(from, place(i), at);
+}
+
+mod branch;
+mod brain;
+mod fan;
+pub(super) mod kit;
+mod plate;
+mod soft;
+mod tube;
+
+#[cfg(test)]
+mod tests;

@@ -1027,160 +1027,44 @@ pub fn rock(rng: &mut Rng, shape: RockShape, color: RockColor) -> Rock {
 
 
 
-// ---------- Кораллы ----------
-
-/// Яркие сказочные цвета кораллов.
-const CORAL_COLORS: [[f32; 3]; 6] = [
-    [1.00, 0.45, 0.60],
-    [1.00, 0.60, 0.30],
-    [0.72, 0.48, 0.98],
-    [1.00, 0.86, 0.38],
-    [0.42, 0.88, 0.92],
-    [0.95, 0.35, 0.40],
-];
-
-/// Гранёная четырёхсторонняя палочка от `a` до `b`, сужается от `r0` к `r1`.
-fn prism(b: &mut Builder, a: Vec3, c: Vec3, r0: f32, r1: f32, color: [f32; 3], cap: bool) {
-    let dir = (c - a).normalize_or(Vec3::Y);
-    let side = dir.any_orthonormal_vector();
-    let other = dir.cross(side);
-    let ring = |p: Vec3, r: f32, k: usize| {
-        let ang = k as f32 * TAU / 4.0 + PI / 4.0;
-        p + (side * ang.cos() + other * ang.sin()) * r
-    };
-    let dark = [color[0] * 0.75, color[1] * 0.75, color[2] * 0.75];
-    for k in 0..4 {
-        let (p00, p01) = (ring(a, r0, k), ring(a, r0, k + 1));
-        let (p10, p11) = (ring(c, r1, k), ring(c, r1, k + 1));
-        let col = if k % 2 == 0 { color } else { dark };
-        b.flat(p00, p11, p10, col);
-        b.flat(p00, p01, p11, col);
-        if cap {
-            // Тёмная «дырка» сверху у трубок-губок.
-            b.flat(
-                c,
-                p10,
-                p11,
-                [color[0] * 0.4, color[1] * 0.4, color[2] * 0.4],
-            );
-        }
-    }
-}
-
-/// Ветвистый коралл: веточка раздваивается, ветки тянутся вверх.
-#[allow(clippy::too_many_arguments)]
-fn coral_branch(
-    b: &mut Builder,
-    rng: &mut Rng,
-    from: Vec3,
-    dir: Vec3,
-    len: f32,
-    r: f32,
-    color: [f32; 3],
-    depth: u32,
-) {
-    let to = from + dir * len;
-    prism(b, from, to, r, r * 0.7, color, false);
-    if depth == 0 {
-        // Светлый кончик.
-        let tip = [
-            (color[0] + 0.3).min(1.0),
-            (color[1] + 0.3).min(1.0),
-            (color[2] + 0.3).min(1.0),
-        ];
-        prism(b, to, to + dir * r * 2.0, r * 0.7, r * 0.2, tip, false);
-        return;
-    }
-    for _ in 0..2 {
-        let turn = Vec3::new(rng.range(-0.8, 0.8), 0.0, rng.range(-0.8, 0.8));
-        let next = (dir + turn + Vec3::Y * 0.6).normalize();
-        let next_len = len * rng.range(0.6, 0.85);
-        coral_branch(b, rng, to, next, next_len, r * 0.75, color, depth - 1);
-    }
-}
-
-/// Маленький коралл у дна. `at` — точка на дне.
-pub fn coral(b: &mut Builder, at: Vec3, rng: &mut Rng) {
-    let color =
-        CORAL_COLORS[(rng.next() * CORAL_COLORS.len() as f32) as usize % CORAL_COLORS.len()];
-    let size = rng.range(0.7, 1.3);
-    match (rng.next() * 3.0) as u32 {
-        0 => {
-            let stems = rng.range(1.0, 3.0) as usize;
-            for _ in 0..stems {
-                let dir = Vec3::new(rng.range(-0.4, 0.4), 1.0, rng.range(-0.4, 0.4)).normalize();
-                coral_branch(b, rng, at, dir, 0.16 * size, 0.04 * size, color, 2);
-            }
-        }
-        1 => {
-            // Круглый «мозговой» коралл, полусфера на дне.
-            let r = 0.22 * size;
-            blob(
-                b,
-                rng,
-                1,
-                at,
-                Vec3::new(r, r * 0.75, r),
-                0.12,
-                Some(at.y),
-                [[0.0; 2]; 3],
-                move |light, _| {
-                    let k = if light > 0.4 {
-                        1.0
-                    } else if light > -0.1 {
-                        0.8
-                    } else {
-                        0.6
-                    };
-                    [color[0] * k, color[1] * k, color[2] * k]
-                },
-            );
-        }
-        _ => {
-            // Трубки-губки разной высоты.
-            for _ in 0..rng.range(2.0, 5.0) as usize {
-                let off = Vec3::new(rng.range(-0.12, 0.12), 0.0, rng.range(-0.12, 0.12)) * size;
-                let h = rng.range(0.15, 0.4) * size;
-                let tilt = Vec3::new(rng.range(-0.05, 0.05), h, rng.range(-0.05, 0.05));
-                prism(
-                    b,
-                    at + off,
-                    at + off + tilt,
-                    0.05 * size,
-                    0.06 * size,
-                    color,
-                    true,
-                );
-            }
-        }
-    }
-}
-
 // ---------- Трава ----------
 
 /// Пучок травы: две скрещённые плоскости с пиксельной текстурой травинок.
-/// `tall` — во сколько раз выше обычного (водоросли выше травы).
-pub fn grass_tuft(b: &mut Builder, at: Vec3, rng: &mut Rng, color: [f32; 3], tall: f32) {
+pub fn grass_tuft(b: &mut Builder, at: Vec3, rng: &mut Rng, color: [f32; 3]) {
     let angle = rng.range(0.0, PI);
     let size = rng.range(0.55, 0.95);
-    let height = size * rng.range(0.6, 0.9) * tall;
+    let height = size * rng.range(0.6, 0.9);
     let shade = rng.range(0.9, 1.15);
     let col = [color[0] * shade, color[1] * shade, color[2] * shade];
+    crossed(b, at, angle, size, height, col, col);
+}
+
+/// Морская трава — подводный вариант того же пучка (та же текстура, меш и материал): ниже, уже,
+/// от тёмного корня к яркому кончику. `width`, `height` — в метрах, цвета — sRGB.
+pub fn sea_tuft(b: &mut Builder, at: Vec3, rng: &mut Rng, width: f32, height: f32, root: [f32; 3], tip: [f32; 3]) {
+    let angle = rng.range(0.0, PI);
+    let shade = rng.range(0.88, 1.12);
+    let k = |c: [f32; 3]| c.map(|v| (v * shade).min(1.0));
+    crossed(b, at, angle, width, height, k(root), k(tip));
+}
+
+/// Две скрещённые плоскости травы: корень цвета `root`, кончики `tip`.
+fn crossed(b: &mut Builder, at: Vec3, angle: f32, size: f32, height: f32, root: [f32; 3], tip: [f32; 3]) {
     for k in 0..2 {
         let a = angle + k as f32 * PI / 2.0;
         let d = Vec3::new(a.cos(), 0.0, a.sin()) * size * 0.5;
         let (l, r) = (at - d, at + d);
         let (lt, rt) = (l + Vec3::Y * height, r + Vec3::Y * height);
         // Нормаль вверх: трава освещается как земля, без тёмных изнанок.
-        for (p, uv) in [
-            (l, [GRASS_U.0, 1.0]),
-            (r, [GRASS_U.1, 1.0]),
-            (rt, [GRASS_U.1, 0.0]),
-            (l, [GRASS_U.0, 1.0]),
-            (rt, [GRASS_U.1, 0.0]),
-            (lt, [GRASS_U.0, 0.0]),
+        for (p, uv, c) in [
+            (l, [GRASS_U.0, 1.0], root),
+            (r, [GRASS_U.1, 1.0], root),
+            (rt, [GRASS_U.1, 0.0], tip),
+            (l, [GRASS_U.0, 1.0], root),
+            (rt, [GRASS_U.1, 0.0], tip),
+            (lt, [GRASS_U.0, 0.0], tip),
         ] {
-            b.vertex(p, Vec3::Y, uv, col);
+            b.vertex(p, Vec3::Y, uv, c);
         }
     }
 }
@@ -1220,10 +1104,16 @@ pub fn amber_tuft(b: &mut Builder, at: Vec3, rng: &mut Rng, color: [f32; 3]) {
 }
 
 /// Качание травы: корни (uv.y = 1) стоят, кончики (uv.y = 0) гуляют и приминаются.
-pub fn grass_sway(_p: Vec3, uv: [f32; 2]) -> [f32; 2] {
+/// Под водой (по высоте вершины, плавно у самой глади) размах морской травы из underwater_flora.ron.
+pub fn grass_sway(p: Vec3, uv: [f32; 2]) -> [f32; 2] {
     let tip = 1.0 - uv[1];
-    [0.12 * tip, tip]
+    let under = ((crate::water::WATER_Y - p.y) / SEA_SWAY_BLEND).clamp(0.0, 1.0);
+    let amp = 0.12 + (crate::underwater::config::cfg().seagrass.sway_amplitude - 0.12) * under;
+    [amp * tip, tip]
 }
+
+/// Над сколькими метрами под гладью ветер сменяется течением (как в foliage.wesl).
+pub const SEA_SWAY_BLEND: f32 = 0.3;
 
 /// Текстура 256x128: слева обычная трава, справа янтарная (`GRASS_U`, `AMBER_U`).
 /// Сглаженная фильтрация, без крупных пиксельных ступенек.

@@ -1,12 +1,13 @@
 //! Материал подводного мира и сборка одного меша на чанк из списка предметов.
 
+use super::config::{MAX_PALETTES, cfg};
 use super::placement::{Inst, Kind};
 use crate::nature::models::Rng;
 use crate::pixel::PixelSettings;
 use crate::sky::linear;
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::primitives::Aabb;
-use bevy::mesh::PrimitiveTopology;
+use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::pbr::{ExtendedMaterial, MaterialExtension};
 use bevy::prelude::*;
 use bevy::render::render_resource::{AsBindGroup, ShaderType};
@@ -15,10 +16,25 @@ use std::f32::consts::{PI, TAU};
 
 // ---------- материал ----------
 
-#[derive(Clone, Debug, Default, ShaderType)]
+#[derive(Clone, Debug, ShaderType)]
 pub struct UwUniform {
     pub a: Vec4,
     pub b: Vec4,
+    /// Каустики: размер ячейки, скорость, сила, уровень воды.
+    pub c: Vec4,
+    /// Вид флоры: ступеней света, ободок, множитель плотности текселей, глубина затухания каустик.
+    pub d: Vec4,
+    /// Качание ламинарии и мягких кораллов (`Sway`): скорость, размах, вторая волна, течение.
+    pub e: Vec4,
+    pub f: Vec4,
+    /// Палитры `underwater_flora.ron` по 4 цвета: основа, тень, блик, акцент (линейные).
+    pub pal: [Vec4; MAX_PALETTES * 4],
+}
+
+impl Default for UwUniform {
+    fn default() -> Self {
+        Self { a: Vec4::ZERO, b: Vec4::ZERO, c: Vec4::ZERO, d: Vec4::ZERO, e: Vec4::ZERO, f: Vec4::ZERO, pal: [Vec4::ZERO; MAX_PALETTES * 4] }
+    }
 }
 
 #[derive(Asset, AsBindGroup, TypePath, Clone, Debug)]
@@ -52,9 +68,16 @@ pub struct UwMats(pub [Handle<UwMaterial>; 4]);
 /// `night` — 0 днём, 1 ночью: светящаяся флора ярче, ламинария мерцает (просьба 2026-12-04).
 fn uniform(s: &PixelSettings, mode: usize, night: f32) -> UwUniform {
     let flags = (s.texel_snap as u32) | ((s.light_banding as u32) << 1) | ((s.dither as u32) << 3);
+    let f = cfg();
+    let (l, k) = (f.look, f.look.caustics);
     UwUniform {
         a: Vec4::new(s.texel_density, s.light_bands as f32, s.dither_strength, flags as f32),
         b: Vec4::new(mode as f32, 0.8, 0.6, night),
+        c: Vec4::new(k.size, k.speed, k.strength, crate::water::WATER_Y),
+        d: Vec4::new(l.bands.clamp(2, 4) as f32, l.rim, l.texel_scale, k.depth),
+        e: Vec4::new(f.kelp_sway.speed, f.kelp_sway.amplitude, f.kelp_sway.wave, f.kelp_sway.current),
+        f: Vec4::new(f.soft_coral_sway.speed, f.soft_coral_sway.amplitude, f.soft_coral_sway.wave, f.soft_coral_sway.current),
+        pal: f.palette_table(),
     }
 }
 
@@ -70,9 +93,16 @@ pub fn setup(mut commands: Commands, s: Res<PixelSettings>, mut mats: ResMut<Ass
 /// Ручки пиксельного облика (pixel.ron, F1/F2…) действуют и на дно.
 /// Ночь меняет материал ступенями по 0,1 (материал, меняющийся каждый кадр, дорог: Bevy
 /// пересчитывает рамки всех мешей с ним).
-pub fn sync(s: Res<PixelSettings>, h: Res<UwMats>, cycle: Res<crate::sky::DayCycle>, mut night: Local<Option<f32>>, mut mats: ResMut<Assets<UwMaterial>>) {
+pub fn sync(
+    s: Res<PixelSettings>,
+    h: Res<UwMats>,
+    cycle: Res<crate::sky::DayCycle>,
+    flora: Res<super::config::Flora>,
+    mut night: Local<Option<f32>>,
+    mut mats: ResMut<Assets<UwMaterial>>,
+) {
     let k = (crate::map::night_k(cycle.time) * 10.0).round() / 10.0;
-    if !s.is_changed() && *night == Some(k) {
+    if !s.is_changed() && !flora.is_changed() && *night == Some(k) {
         return;
     }
     *night = Some(k);
@@ -93,6 +123,7 @@ pub struct Geo {
     pub(super) uv: Vec<[f32; 2]>,
     pub(super) data: Vec<[f32; 2]>,
     pub(super) c: Vec<[f32; 4]>,
+    pub(super) idx: Vec<u32>,
     pub glow: f32,
     pub tag: [f32; 2],
 }
@@ -106,12 +137,24 @@ impl Geo {
         self.p.len()
     }
 
+    /// Вершина и её номер в списке треугольников (по три подряд — треугольник, как раньше).
     pub fn vertex(&mut self, p: Vec3, n: Vec3, uv: [f32; 2], data: [f32; 2], color: [f32; 4]) {
+        let k = self.raw(p, n, uv, data, color);
+        self.idx.push(k);
+    }
+
+    /// Вершина без треугольника (общие вершины гладких форм, см. shape.rs).
+    pub fn raw(&mut self, p: Vec3, n: Vec3, uv: [f32; 2], data: [f32; 2], color: [f32; 4]) -> u32 {
         self.p.push(p.to_array());
         self.n.push(n.to_array());
         self.uv.push(uv);
         self.data.push(data);
         self.c.push(color);
+        (self.p.len() - 1) as u32
+    }
+
+    pub fn index(&mut self, t: [u32; 3]) {
+        self.idx.extend(t);
     }
 
     /// Плоский треугольник, нормаль — от точки `inside`.
@@ -193,7 +236,8 @@ impl Geo {
             .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, self.n)
             .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, self.uv)
             .with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, self.data)
-            .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, self.c);
+            .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, self.c)
+            .with_inserted_indices(Indices::U32(self.idx));
         (mesh, Aabb::from_min_max(lo - pad, hi + pad))
     }
 }
@@ -287,7 +331,7 @@ impl Geo {
         }
     }
 
-    fn transform(&mut self, from: usize, q: Quat, at: Vec3) {
+    pub(super) fn transform(&mut self, from: usize, q: Quat, at: Vec3) {
         for k in from..self.p.len() {
             self.p[k] = (at + q * Vec3::from_array(self.p[k])).to_array();
             self.n[k] = (q * Vec3::from_array(self.n[k])).to_array();
@@ -310,7 +354,7 @@ pub fn chunk_meshes(list: &[Inst], origin: Vec3, keep: impl Fn(&Inst) -> bool) -
             Kind::Pebble => pebble(&mut decor, i, at),
             Kind::Coral => super::coral::build(&mut decor, i, at),
             Kind::Vent => super::vents::crack(&mut decor, i, at),
-            Kind::Kelp => super::kelp::stalk(&mut kelp, i, at),
+            Kind::Kelp => super::kelp::tuft(&mut kelp, i, at),
             Kind::Grass => super::flora::grass(&mut kelp, i, at),
             Kind::Anemone => super::flora::anemone(&mut kelp, i, at),
             Kind::Fan => super::flora::fan(&mut kelp, i, at),
@@ -320,6 +364,8 @@ pub fn chunk_meshes(list: &[Inst], origin: Vec3, keep: impl Fn(&Inst) -> bool) -
             Kind::Plate => super::flora::plate(&mut decor, i, at),
             Kind::Weed => super::flora::weed(&mut kelp, i, at),
             Kind::Tower => super::flora::tower(&mut kelp, i, at),
+            Kind::CoralBranch | Kind::CoralBrain | Kind::CoralPlate | Kind::CoralFan | Kind::CoralTube | Kind::CoralSoft => super::coral::species(&mut decor, i, at),
+            Kind::Rock => super::rock::build(&mut decor, i, at),
             Kind::Lily => {}
             // Устрицы — отдельные сущности рядом с игроком.
             Kind::Oyster => {}

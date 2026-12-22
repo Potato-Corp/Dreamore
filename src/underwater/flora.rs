@@ -293,32 +293,45 @@ pub fn tower(g: &mut Geo, i: &Inst, at: Vec3) {
 }
 
 /// Кувшинка: толстый круглый лист с вырезом, у части — цветок. Плавает сама (`lilies`).
+/// Кувшинка (Update 6.3, гладкая): лист — круг с вырезом и загнутым краем, жилки и кромка — акцентом;
+/// цветок — два ряда ложечек-лепестков и пушистая серединка. Цвет — палитры `lily_*` из underwater_flora.ron.
+/// `flower`: нет цветка, розовый (зелёный канал < 0.85) или белый.
 pub fn lily_mesh(flower: Option<[f32; 3]>) -> Mesh {
+    use super::shape::Paint;
+    use std::f32::consts::PI;
+    let f = super::config::cfg();
     let mut g = Geo::default();
-    let n = 14;
-    let pt = |k: usize, r: f32, y: f32| {
-        // Вырез сектором.
-        let a = 0.28 + k as f32 / n as f32 * (TAU - 0.56);
-        Vec3::new(a.cos() * r, y, a.sin() * r)
-    };
-    for k in 0..n {
-        let c = if k % 2 == 0 { [0.26, 0.58, 0.24] } else { [0.32, 0.66, 0.28] };
-        // Край загнут вверх.
-        g.tri([Vec3::Y * 0.02, pt(k, 0.42, 0.02), pt(k + 1, 0.42, 0.02)], Vec3::NEG_Y, c);
-        g.quad([pt(k, 0.42, 0.02), pt(k + 1, 0.42, 0.02), pt(k + 1, 0.5, 0.07), pt(k, 0.5, 0.07)], Vec3::NEG_Y, mul(c, 1.2));
-        g.quad([pt(k, 0.5, 0.07), pt(k + 1, 0.5, 0.07), pt(k + 1, 0.42, -0.04), pt(k, 0.42, -0.04)], Vec3::ZERO, mul(c, 0.7));
-    }
+    let leaf = f.palette("lily_leaf");
+    // Лист: u — по кругу (без выреза), v — от середины к краю.
+    let cut = 0.3;
+    g.grid(28, 6, false, false, |u, v| {
+        let a = cut + u * (TAU - 2.0 * cut);
+        let wave = 1.0 + 0.04 * (a * 5.0).sin() + 0.025 * (a * 11.0 + 1.0).sin();
+        let r = 0.47 * v * wave;
+        let y = 0.02 + 0.012 * (1.0 - v) + 0.06 * v.powi(5);
+        let vein = (u * 9.0).fract();
+        let accent = if v > 0.9 || (v > 0.15 && v < 0.85 && (vein < 0.08 || vein > 0.92)) { 1.0 } else { 0.0 };
+        (Vec3::new(a.cos() * r, y, a.sin() * r), Paint::new(leaf).accent(accent))
+    });
     if let Some(c) = flower {
-        for (m, r, y, tone) in [(8, 0.26, 0.12, 1.0), (6, 0.17, 0.2, 1.12)] {
+        let petal = f.palette(if c[1] < 0.85 { "lily_pink" } else { "lily_white" });
+        for (m, len, lift, turn, width) in [(9, 0.24, 0.55, 0.0, 0.085), (7, 0.17, 0.95, 0.35, 0.07)] {
             for k in 0..m {
-                let a = k as f32 / m as f32 * TAU + y * 3.0;
-                let (o, s) = (Vec3::new(a.cos(), 0.0, a.sin()), Vec3::new(-a.sin(), 0.0, a.cos()) * 0.07);
-                let tip = o * r + Vec3::Y * (y + 0.06);
-                let mid = o * r * 0.6 + Vec3::Y * y * 0.7;
-                g.quad([Vec3::Y * 0.015, mid + s, tip, mid - s], Vec3::NEG_Y * 2.0, mul(c, tone));
+                let a = k as f32 / m as f32 * TAU + turn;
+                let (o, side) = (Vec3::new(a.cos(), 0.0, a.sin()), Vec3::new(-a.sin(), 0.0, a.cos()));
+                // Лепесток-ложечка: шире к середине, кончик острый и поднят, края чуть вверх (чашечка).
+                g.grid(4, 6, false, false, |u, v| {
+                    let w = (PI * v.powf(0.8)).sin() * width * (1.0 - 0.3 * v);
+                    let x = (u - 0.5) * 2.0;
+                    let along = o * (0.03 + len * v) + Vec3::Y * (0.05 + len * lift * v * v);
+                    let cup = Vec3::Y * 0.03 * x * x * (PI * v).sin();
+                    (along + side * x * w + cup, Paint::new(petal).accent(if v > 0.78 { 1.0 } else { 0.0 }))
+                });
             }
         }
-        g.ball(Vec3::Y * 0.13, Vec3::splat(0.06), 4, 6, -1.0, |_| [1.0, 0.84, 0.3]);
+        // Серединка: бугристая, тычинки — акцентом.
+        let mid = f.palette("lily_center");
+        g.blob(Vec3::Y * 0.1, Vec3::new(0.06, 0.045, 0.06), 6, 10, -0.6, |d| 1.0 + 0.12 * (d.x * 17.0).sin() * (d.z * 15.0).cos(), |d| Paint::new(mid).accent(if d.y > 0.55 { 1.0 } else { 0.0 }));
     }
     g.build(0.0).0
 }

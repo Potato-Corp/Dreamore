@@ -205,13 +205,13 @@ pub fn stream_chunks(
         }
         commands.spawn((
             Mesh3d(meshes.add(b.terrain)),
-            MeshMaterial3d(terrain_mat.0.clone()),
+            MeshMaterial3d(terrain_mat.1.clone()),
             Transform::from_xyz((c.x * CHUNK) as f32, 0.0, (c.y * CHUNK) as f32),
             TerrainChunk(c),
             ChunkOf(c),
         ));
         if let Some(grass) = b.grass {
-            nature::spawn_grass(&mut commands, &mut meshes, c, grass, &mats.trunk, &mats.grass);
+            nature::spawn_grass(&mut commands, &mut meshes, c, grass, &mats.grass);
         }
         let mut keys = Vec::with_capacity(b.plan.len());
         for p in &b.plan {
@@ -337,8 +337,8 @@ mod tests {
             .init_resource::<Unloaded>()
             .init_resource::<Obstacles>()
             .insert_resource(NatureKit::for_test())
-            .insert_resource(NatureMats { trunk: Handle::default(), grass: Handle::default() })
-            .insert_resource(TerrainMat(Handle::default()))
+            .insert_resource(NatureMats { grass: Handle::default() })
+            .insert_resource(TerrainMat(Handle::default(), Handle::default()))
             .insert_resource(super::super::edge::EdgeMat(Handle::default()))
             .add_systems(Update, (unload_chunks, stream_chunks).chain());
         app.world_mut().spawn((Player::at_rest(), Transform::from_xyz(0.5, 20.0, 0.5)));
